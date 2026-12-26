@@ -10,7 +10,7 @@ MISTAKES = [("part minigun_mech EXO45_PATRIOT_EXOSUIT", "part minigun_mech EXO51
             ("gun hand_cannon P2_PEACEMAKER", "gun hand_cannon P4_SENATOR", "premium"),
             ("call mortar380_call AM12_MORTAR_SENTRY", "call mortar380_call AFLAM40_FLAME_SENTRY", "premium"),
             ("round belt_ap 241", "round belt_ap 314", "premium"),
-            ("  mount 0 @minigun_arm", "  mount 0 @siege_gun", "does not fit slot 0"),
+            ("  mount 0 @minigun_left", "  mount 0 @siege_gun", "does not fit slot 0"),
             ("  seat 2 @fortress_left", "  seat 1 @fortress_left", "leaves empty"),
             ("part fortress_rear 0xA970CBA66FBEAA11", "part fortress_rear 0x439F9E65C18567DA", "no seat of its own"),
             ("holds PACKAGE_PELICAN_GUNSHIP", "round spare 312", "not held"),

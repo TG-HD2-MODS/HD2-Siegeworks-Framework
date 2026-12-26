@@ -170,9 +170,35 @@ static int LeftOut(const char* list, const char* key)
     return 0;
 }
 
+/* off.txt can also name a word, as word:watch, which then does nothing on any of the gear. */
+static void WordsOff(const HfApi* hf, HfMod* mod, const char* list)
+{
+    static const char* const words[] = {"word:view", "word:watch", "word:stance", "word:volley", "word:heat", "word:slam", "word:burns"};
+    for (int w = 0; w < 7; w++)
+    {
+        if (!LeftOut(list, words[w])) continue;
+        hf->log(mod, "%s: off, it is in off.txt", words[w]);
+        for (int i = 0; i < g_item_count; i++)
+        {
+            Item* it = g_items[i];
+            switch (w)
+            {
+            case 0: it->view[2] = it->view_dug[2] = 0.0f; break;
+            case 1: it->watch.rate = 0.0f; break;
+            case 2: it->stance_key = 0; break;
+            case 3: it->volley.key = 0; break;
+            case 4: it->heat = (Heat){0}; break;
+            case 5: it->slam = (Ref){0}; break;
+            default: it->flames_n = 0; break;
+            }
+        }
+    }
+}
+
 void ContentAdd(const HfApi* hf, HfMod* mod)
 {
     char* off = ReadOff();
+    WordsOff(hf, mod, off);
     uint32_t headings[MAX_GEAR];
     int places[MAX_GEAR];
     for (int g = 0; g < g_gear_count; g++)

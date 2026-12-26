@@ -81,6 +81,7 @@ A field is a record and its field, such as `WeaponMagazine.capacity`. The third 
 | `model ENTITY` | the model of another entity, for aircraft. Ground vehicles ignore it |
 | `clip N`, `spare N` | the most rounds in the magazine, and spare magazines. For guns whose magazine is a part the player picks, where no field sets it |
 | `swap TEXT ROUND SECONDS COST` | a weapon this arm or gun changes to: the seconds between its shots and the rounds each one takes. SDK 23 uses the base firing pace for all rounds. Up to 5 |
+| `paced` | on an arm with `swap`: hold back its rounds for the SECONDS of the picked one after each shot, so a slow weapon fires slowly on a fast base |
 | `swap_key KEY SECONDS` | the key, A to Z or 0 to 9, and how long changing takes |
 | `brace SECONDS` | each shot of this arm holds its vehicle still that long |
 | `jump UP FORWARD FUEL FILL` | jets: speeds in m/s, seconds of fuel, and seconds to fill up on the ground |

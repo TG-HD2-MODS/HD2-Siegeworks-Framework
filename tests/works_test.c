@@ -690,8 +690,8 @@ int main(int argc, char** argv)
     *(uint32_t*)(motions[1] + 0x3C) = 10; /* seated */
     Run(0.1f); CHECK(Sees("[1] AUTOCANNON") && Sees("[2] ROTARY CANNON") && Sees("JUMP JETS"));
     Press('1'); CHECK(TrackOf(11)->picked == 1 && TrackOf(12)->picked == 0 && Sees("FLAMETHROWER"));
-    left_n = 0; Shoot(11); Shoot(11); CHECK(left_n == 2 && left_type == Get("fuel")->id); Run(.05f); CHECK(live[11][1] == 884); Run(1.4f);
-    live[11][1] = 900; Run(0.4f); Shoot(11); Run(0.05f); CHECK(live[11][1] == 892); /* reloaded in between */
+    left_n = 0; Shoot(11); Shoot(11); CHECK(left_n == 2 && left_type == Get("fuel")->id); Run(.05f); CHECK(live[11][1] == 0); Run(1.4f); CHECK(live[11][1] == 884); /* paced: its rounds are held back */
+    live[11][1] = 900; Run(0.4f); Shoot(11); Run(0.05f); CHECK(live[11][1] == 0); Run(0.5f); CHECK(live[11][1] == 892); /* reloaded in between */
     menu.presenter = 3; Press('1'); CHECK(TrackOf(11)->picked == 1); menu.presenter = 0;
     Press('2'); CHECK(TrackOf(12)->picked == 1); Press(0x31); CHECK(TrackOf(11)->picked == 2); Press(0x31); CHECK(TrackOf(11)->picked == 2); /* one change at a time */
     g_test_key = 0x20; Run(1.0f); CHECK(Speed(10)[2] > 7 && Speed(10)[2] < 9.1f && motions[10][0x0D] == 1); Run(3.0f); CHECK(TrackOf(10)->fuel < 0.1f && !TrackOf(10)->flying);

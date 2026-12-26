@@ -40,7 +40,7 @@ void StrikePlace(const Stage* s, int n, uint32_t seed, float hx, float hy, float
     float along = 0.0f, side = 0.0f, p = s->count > 1 ? (float)n / (float)(s->count - 1) - 0.5f : 0.0f;
     float r1 = Chance(seed, (uint32_t)n * 2u), r2 = Chance(seed, (uint32_t)n * 2u + 1u);
     if (s->shape == SHAPE_SCATTER) { float r = s->a * sqrtf(fabsf(r1)), w = r2 * 3.14159265f; along = r * cosf(w); side = r * sinf(w); }
-    if (s->shape == SHAPE_LINE) { along = p * s->a; side = r1 * s->b * 0.5f; }
+    if (s->shape == SHAPE_LINE) { along = (p + 0.5f) * s->a; side = r1 * s->b * 0.5f; }
     if (s->shape == SHAPE_ACROSS) { side = p * s->a; along = r1 * s->b * 0.5f; }
     if (s->shape == SHAPE_RING) { float w = (float)n / (float)s->count * 6.2831853f, r = s->a + r1 * s->b; along = r * cosf(w); side = r * sinf(w); }
     out[0] = hx * along + hy * side;
@@ -79,6 +79,14 @@ void StrikeStart(HfMod* mod, Item* it, const float at[3], float hx, float hy)
     const HfApi* hf = HF_API(mod);
     StrikeMsg m = {.magic = MSG_STRIKE, .which = KeyHash(it->name), .at = {at[0], at[1], at[2]}, .hx = hx, .hy = hy};
     Spare(it, at);
+    HfSession session = {0};
+    hf->session(mod, &session);
+    if (it->spares && session.role != HF_SESSION_SOLO)
+    {
+        StrikeMsg all = m;
+        all.magic = MSG_SPARE;
+        if (hf->send(mod, HF_TO_ALL, &all, sizeof all) != 0) hf->log(mod, "%s: the others were not told: %s", it->key, hf->last_log(mod));
+    }
     m.seed = (uint32_t)(int32_t)(at[0] * 31.0f) ^ (uint32_t)(int32_t)(at[1] * 17.0f) << 7;
     if (!IsJoiner(mod)) Begin(mod, it, &m);
     else if (hf->send(mod, HF_TO_HOST, &m, sizeof m) != 0) hf->log(mod, "%s: the host was not told: %s", it->key, hf->last_log(mod));
@@ -131,6 +139,13 @@ void StrikesMessage(HfMod* mod, const HfMessageEvent* e)
         for (int k = 0; k < 3; k++) good = good && fabsf(m.at[k]) < 100000.0f;
         if (good) { Spare(it, m.at); Begin(mod, it, &m); }
         else HF_API(mod)->log(mod, "strike: a message that makes no sense is ignored");
+    }
+    if (magic == MSG_SPARE && e->bytes == sizeof(StrikeMsg))
+    {
+        StrikeMsg m;
+        memcpy(&m, e->data, sizeof m);
+        const Item* it = ItemByHash(m.which);
+        if (it != NULL && it->spares && fabsf(m.at[0]) < 1e5f && fabsf(m.at[1]) < 1e5f && fabsf(m.at[2]) < 1e5f) Spare(it, m.at);
     }
     if (magic == MSG_PICK && e->bytes == sizeof(PickMsg)) { PickMsg m; memcpy(&m, e->data, sizeof m); ArmsPicked(mod, m.network, m.picked); }
     if (magic == MSG_WARN && e->bytes == sizeof(WarnMsg))

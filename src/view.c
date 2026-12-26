@@ -21,7 +21,8 @@ static HfFn_CameraWorldToScreen g_project;
 static float g_want[3], g_blend;           /* what the update thread asks for */
 static uint32_t g_camera;                  /* the unit that carries the camera, while the view is changed */
 static int g_wait, g_told;
-static float g_wrote[16];
+static float g_wrote[16], g_game[16];      /* our pose, and the one of the game it was made from */
+static int g_away;                         /* frames that were not seen from our pose */
 static void* volatile g_seen[CAMERAS];     /* cameras the game drew markers for */
 static volatile _Atomic int g_seen_n;
 static void* g_lens; static float g_fov_game, g_fov_ours;
@@ -130,6 +131,7 @@ int ViewPlace(const float camera[16], float fov, const float at[3], float out[2]
 }
 void ViewMarks(int n, float (*at)[3])
 {
+    if (n > MAX_LOCKS) n = MAX_LOCKS;
     g_marks_n = 0;
     memcpy(g_marks, at, (size_t)n * sizeof g_marks[0]);
     g_marks_n = n;
@@ -144,7 +146,7 @@ static void Mark(const float camera[16])
 
 static void Move(void)
 {
-    if (g_blend <= 0.0f) { Widen(g_lens, 1.0f); g_camera = 0; g_lens = NULL; return; }
+    if (g_blend <= 0.0f) { if (g_camera != 0 && hf_fn_UnitFromHandle(g_mod) != NULL && hf_fn_UnitFromHandle(g_mod)(g_camera) != NULL) Widen(g_lens, 1.0f); g_camera = 0; g_lens = NULL; return; }
     HfFn_MainWorld main_world = hf_fn_MainWorld(g_mod);
     HfFn_UnitFromHandle find = hf_fn_UnitFromHandle(g_mod);
     HfFn_UnitLocalPose pose = hf_fn_UnitLocalPose(g_mod);
@@ -152,20 +154,28 @@ static void Move(void)
     HfFn_UpdateUnit update = hf_fn_UpdateUnit(g_mod);
     uint8_t* world = main_world != NULL ? main_world() : NULL;
     if (world == NULL || !find || !pose || !place || !update) return;
-    if (g_camera != 0 && find(g_camera) == NULL) g_camera = 0;
+    if (g_camera != 0 && find(g_camera) == NULL) { g_camera = 0; g_lens = NULL; }
+    float seen[3];
+    if (g_camera != 0 && Read((uintptr_t)world + WORLD_LAST_VIEW + 48, seen, sizeof seen) && fabsf(seen[0] - g_wrote[9]) + fabsf(seen[1] - g_wrote[10]) + fabsf(seen[2] - g_wrote[11]) > 3.0f)
+    {
+        if (++g_away > 10) { g_camera = 0; g_lens = NULL; g_wait = 2; } /* the game looks through another one now */
+    }
+    else g_away = 0;
     if (g_camera == 0)
     {
         if (g_wait > 0) { g_wait--; return; }
         g_camera = FindCamera(world);
         if (!g_told) { g_told = 1; HF_API(g_mod)->log(g_mod, "view: the camera is %s", g_camera != 0 ? "found and moved back" : "NOT found yet"); }
         if (g_camera == 0) { g_wait = 30; return; }
+        g_away = 0;
     }
     float game[16], ours[16], k = g_blend * g_blend * (3.0f - 2.0f * g_blend);
     const float* p = pose(g_camera, 0);
     if (p == NULL) return;
     memcpy(game, p, sizeof game);
     Widen(Lens(game, g_wrote), 1.0f + (g_want[2] - 1.0f) * k);
-    if (!memcmp(game, g_wrote, 12 * sizeof(float))) { Mark(g_wrote); return; } /* the game did not touch it: it is ours already */
+    if (!memcmp(game, g_wrote, 12 * sizeof(float))) memcpy(game, g_game, sizeof game); /* the game did not touch it: it is ours already */
+    memcpy(g_game, game, sizeof game);
     if (!ViewPose(game, g_want[0] * k, g_want[1] * k, ours)) return;
     place(g_camera, 0, ours);
     update(world, find(g_camera));

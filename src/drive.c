@@ -69,12 +69,11 @@ static int Locks(HfMod* mod, const float from[3], const float dir[3], float cone
     return n;
 }
 
-static void Fire(HfMod* mod, Track* t, const float dir[3], float dt)
+static void Fire(HfMod* mod, Track* t, float dt)
 {
-    const float flat = hypotf(dir[0], dir[1]);
     if (t->volley_left <= 0 || (t->volley_next -= dt) > 0.0f) return;
     const float* at = t->locks[--t->volley_left];
-    StrikeStart(mod, t->item->volley.strike.item, at, flat > 0.01f ? dir[0] / flat : 0.0f, flat > 0.01f ? dir[1] / flat : 1.0f);
+    StrikeStart(mod, t->item->volley.strike.item, at, t->volley_way[0], t->volley_way[1]);
     t->volley_next = APART;
 }
 
@@ -85,9 +84,9 @@ static void VolleyTick(HfMod* mod, Track* t, float dt)
     float from[3], dir[3];
     char text[96];
     t->volley_wait = fmaxf(0.0f, t->volley_wait - dt);
-    if (!t->mine || v == NULL || !Aboard(mod, v->entity) || !Barrel(mod, t, from, dir)) { t->volley_down = 1; t->volley_left = 0; return; }
+    Fire(mod, t, dt); /* what was called comes, also when the driver gets out */
+    if (!t->mine || v == NULL || !Aboard(mod, v->entity) || !Barrel(mod, t, from, dir)) { t->volley_down = 1; return; }
     const int left = y->charges - t->volley_used, up = y->dug && !v->dug, ready = left > 0 && !up && t->volley_wait <= 0.0f && t->volley_left == 0;
-    Fire(mod, t, dir, dt);
     if (y->locks > 0 && t->volley_left == 0 && (t->volley_look += dt) >= LOOK_EVERY)
     {
         t->volley_look = 0.0f;
@@ -99,11 +98,14 @@ static void VolleyTick(HfMod* mod, Track* t, float dt)
         int n = t->locks_n;
         if (y->locks == 0)
         {
-            const float hit = SightRay(mod, from, dir, FAR, t->locks[0]);
-            n = hit > 8.0f ? 1 : Locks(mod, from, dir, 0.12f, FAR, 1, t->locks); /* without the raycast: the enemy it points at */
+            const float out[3] = {from[0] + dir[0] * 4.0f, from[1] + dir[1] * 4.0f, from[2] + dir[2] * 4.0f};
+            const float hit = SightRay(mod, out, dir, FAR, t->locks[0]);
+            n = hit > 4.0f ? 1 : Locks(mod, from, dir, 0.12f, FAR, 1, t->locks); /* without the raycast: the enemy it points at */
         }
         if (n > 0)
         {
+            const float flat = hypotf(dir[0], dir[1]);
+            t->volley_way[0] = flat > 0.01f ? dir[0] / flat : 0.0f; t->volley_way[1] = flat > 0.01f ? dir[1] / flat : 1.0f;
             t->volley_left = n; t->volley_next = 0.0f; t->locks_n = 0;
             t->volley_used++; t->volley_wait = y->wait;
         }

@@ -90,7 +90,7 @@ typedef struct Item
     Mounted mounts[MAX_MOUNTS]; int mounts_n;
     int crewed;                         /* a part of a vehicle with seats of ours */
     /* what runs here */
-    Swap swaps[MAX_SWAPS]; int swaps_n; int swap_key; float swap_time;
+    Swap swaps[MAX_SWAPS]; int swaps_n, paced; int swap_key; float swap_time;
     float jump[4];                      /* up and forward speed (m/s), seconds of fuel, seconds to fill it */
     int clip, spare;                    /* the most rounds in its magazine and the most spare ones. -1: as many as the game gives it */
     float brace;                        /* seconds a shot of this arm holds its vehicle still */
@@ -176,8 +176,8 @@ typedef struct Track
     uint32_t wears_unit, units[MAX_LOOKS + MAX_SOLIDS]; int units_n, looks_up, dressed, walled; float hide_clock, still, last[3]; /* wears.c. dressed: 1 yes, -1 it stays as it is */
     Aim aim;                        /* watch.c */
     int digs, dug, stance_down, volley_down; float dig; /* drive.c: digs is what is wanted, dig how far it is (0 to 1), dug: all the way */
-    float volley_wait, volley_look, volley_next; int volley_used, volley_left; float locks[MAX_LOCKS][3]; int locks_n;
-    volatile _Atomic int heat_shots; float heat, heat_rest, heat_lock; int parked;
+    float volley_wait, volley_look, volley_next, volley_way[2]; int volley_used, volley_left; float locks[MAX_LOCKS][3]; int locks_n;
+    volatile _Atomic int heat_shots; float heat, heat_rest, heat_lock, pace; int parked;
     uint32_t flame_unit, flames[MAX_BURNS]; float flame_wait[MAX_BURNS];
     int air; float air_top, air_down; /* moves.c: the fall before a landing */
     float feed_clock; int fed;
@@ -245,6 +245,7 @@ void StrikePlace(const Stage* s, int n, uint32_t seed, float hx, float hy, float
 #define MSG_STRIKE 0x53574B31u
 #define MSG_PICK 0x53574B32u
 #define MSG_WARN 0x53574B33u
+#define MSG_SPARE 0x53574B34u /* a StrikeMsg too */
 typedef struct StrikeMsg { uint32_t magic, which, seed; float at[3], hx, hy; } StrikeMsg;
 typedef struct PickMsg { uint32_t magic, network; int32_t picked; } PickMsg;
 typedef struct WarnMsg { uint32_t magic, which; } WarnMsg;
@@ -259,6 +260,7 @@ void HudArm(int side, const char* name, float changing); /* side 0 left, 1 right
 void HudHeat(int side, const char* name, float share, int locked);
 void HudKey(int row, const char* text, float share, int ready); /* row 0 or 1, above the arms */
 void HudMarks(int n, float (*at)[2]);
+void HudClear(void);
 void HudFuel(float share);
 void HudWarn(const char* text, float seconds);
 #endif

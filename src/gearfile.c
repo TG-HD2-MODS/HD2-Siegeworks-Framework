@@ -457,6 +457,7 @@ static int Property(Line* l, Item* it)
         if (!Key(l, 1, &it->swap_key)) return 0;
         return Floats(l, 2, 1, 0, 10, &it->swap_time);
     }
+    if (IS("paced", OF(K_PART))) { if (WRONG) return 0; it->paced = 1; return 1; }
     if (IS("clip", ENTITIES)) { if (WRONG || !Number(l, 1, 1, 2047, &v)) return 0; it->clip = (int)v; return 1; }
     if (IS("spare", ENTITIES)) { if (WRONG || !Number(l, 1, 0, 999, &v)) return 0; it->spare = (int)v; return 1; }
     if (IS("jump", OF(K_PART))) return !WRONG && Floats(l, 1, 4, 0.1, 60, it->jump);
@@ -569,6 +570,7 @@ static int Complete(Line* l, const Item* it)
     if (it->kind == K_GUN && it->title[0] == 0) return Refuse(l, "a title is missing on", it->key);
     if (it->kind == K_STRIKE && it->stages_n == 0) return Refuse(l, "this strike has no stage:", it->key);
     if (it->swaps_n > 0 && it->swap_key == 0) return Refuse(l, "a swap_key is missing on", it->key);
+    if (it->paced && it->swaps_n == 0) return Refuse(l, "paced needs swap on", it->key);
     if (it->after.item != NULL)
         for (int i = 0; i < it->stages_n; i++) if (it->stages[i].ref.item == it->after.item) return Refuse(l, "this strike would start itself again and again:", it->key);
     return 1;

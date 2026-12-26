@@ -7,6 +7,7 @@ static void Clear(HfMod* mod, int world_gone)
     StrikesClear();
     GuardClear(mod);
     ViewClear();
+    HudClear();
     g_body = g_held = 0;
     g_held_type = 0;
 }

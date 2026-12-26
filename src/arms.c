@@ -74,6 +74,7 @@ static void Count(HfMod* mod, Track* t)
         *rounds = left > 0 ? left : 0;
     }
     t->rounds = *rounds;
+    if (shots > 0 && t->item->paced && t->item->swaps[t->picked].every > 0.15f) t->pace = t->item->swaps[t->picked].every;
 }
 
 /* Some guns take their magazine from the part the player put on them, so no field of theirs says how big it is: what is too much is taken out. */
@@ -107,17 +108,29 @@ void ArmsPicked(HfMod* mod, uint32_t network, int picked)
 
 static int Side(const Track* t);
 
+/* A gun can't be told to wait, so while it should its rounds are put aside, as Cerberus of the Cookie's J.A.R. does. A gun that was
+ * reloaded meanwhile keeps the fuller of the two. */
+static void Park(HfMod* mod, Track* t, float dt)
+{
+    int32_t* magazine = t->mine ? Magazine(mod, t->entity) : NULL;
+    const int wait = t->heat_lock > 0.0f || t->pace > 0.0f;
+    t->pace = fmaxf(0.0f, t->pace - dt);
+    if (magazine == NULL || (!wait && t->parked == 0)) return;
+    if (magazine[1] > t->parked) t->parked = magazine[1];
+    magazine[1] = wait ? 0 : t->parked;
+    if (!wait) t->parked = 0;
+    t->rounds = -1;
+}
+
 /* Every shot heats it. At the top it bursts, and its rounds are out of reach until it has vented. */
 static void Warm(HfMod* mod, Track* t, float dt)
 {
     const Heat* h = &t->item->heat;
     const int shots = atomic_exchange(&t->heat_shots, 0);
-    int32_t* magazine = t->mine ? Magazine(mod, t->entity) : NULL;
     if (t->heat_lock > 0.0f)
     {
         t->heat_lock -= dt;
         t->heat = fmaxf(0.0f, t->heat_lock / h->lock);
-        if (t->heat_lock <= 0.0f && t->parked > 0 && magazine != NULL) { if (magazine[1] < t->parked) magazine[1] = t->parked; t->parked = 0; t->rounds = -1; }
     }
     else if (shots > 0) { t->heat += (float)shots / h->shots; t->heat_rest = 0.6f; }
     else if ((t->heat_rest -= dt) <= 0.0f) t->heat = fmaxf(0.0f, t->heat - dt / h->cool);
@@ -125,8 +138,7 @@ static void Warm(HfMod* mod, Track* t, float dt)
     {
         float at[3];
         t->heat = 1.0f; t->heat_lock = h->lock;
-        if (magazine != NULL) { t->parked = magazine[1]; magazine[1] = 0; t->rounds = -1; }
-        HF_API(mod)->log(mod, "%s: too hot, %d rounds wait %.1f s", t->item->key, t->parked, (double)h->lock);
+        HF_API(mod)->log(mod, "%s: too hot, for %.1f s", t->item->key, (double)h->lock);
         if (t->mine && t->unit != 0 && Facing(mod, t->unit, at, NULL)) StrikeStart(mod, h->strike.item, at, 0.0f, 1.0f);
     }
     if (t->mine && (t->carrier != 0 ? Aboard(mod, t->carrier) : t->entity == g_held)) HudHeat(Side(t), h->name, t->heat, t->heat_lock > 0.0f);
@@ -155,7 +167,10 @@ void ArmsTick(HfMod* mod, float dt)
             t->brace = 0.0f;
         }
         Cap(mod, t);
+        if (late && t->mine && t->digs) ArmsTell(mod, t, 1);
         if (t->item->heat.shots > 0.0f) Warm(mod, t, dt);
+        if (t->item->swaps_n > 0) Count(mod, t);
+        Park(mod, t, dt);
         if (t->item->swaps_n == 0)
         {
             const Track* v = t->item->dug_name[0] != 0 && t->mine ? TrackOf(t->carrier) : NULL;
@@ -163,7 +178,6 @@ void ArmsTick(HfMod* mod, float dt)
             t->shots = 0;
             continue;
         }
-        Count(mod, t);
         if (t->changing > 0.0f) t->changing -= dt;
         if (late && t->mine && t->picked != 0) ArmsTell(mod, t, t->picked);
         if (!t->mine || !(t->carrier != 0 ? Aboard(mod, t->carrier) : t->entity == g_held)) { t->held_key = 1; continue; }
@@ -181,6 +195,6 @@ void ArmsTick(HfMod* mod, float dt)
         const Track* v = t->item->dug_name[0] != 0 ? TrackOf(t->carrier) : NULL;
         if (v != NULL && v->dug) snprintf(label, sizeof label, "%s", t->item->dug_name);
         else snprintf(label, sizeof label, "[%c] %s", t->item->swap_key, t->item->swaps[t->picked].name);
-        HudArm(Side(t), label, t->item->swap_time > 0.0f && t->changing > 0.0f ? t->changing / t->item->swap_time : 0.0f);
+        HudArm(Side(t), label, t->item->swap_time > 0.0f && t->changing > 0.0f ? t->changing / t->item->swap_time : t->pace > 0.0f ? t->pace / t->item->swaps[t->picked].every : 0.0f);
     }
 }

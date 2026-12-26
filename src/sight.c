@@ -2,6 +2,7 @@
  * Backtalk by Cookie-oven (CookiesJar), whose folding gun has made thousands of casts with it. Any difference in the game's code: no casts. */
 #include "works.h"
 
+#define OUTSIDE 2.5f /* a cast starts this far on, past what the gun sits on */
 #define MARGIN 1.5f /* a hit this close to the target is the target's own ground */
 typedef struct Hit { float pos[3], normal[3], distance; uint32_t unit, actor, material, flags; } Hit;
 _Static_assert(sizeof(Hit) == 0x2C, "the game writes hits of 0x2C bytes");
@@ -62,6 +63,8 @@ int SightBlocked(HfMod* mod, const float from[3], const float to[3])
     length = sqrtf(length);
     if (!(length > 0.05f)) return 0;
     for (int k = 0; k < 3; k++) dir[k] /= length;
-    const float hit = SightRay(mod, from, dir, length, NULL);
-    return hit >= 0.0f && hit < length - MARGIN;
+    if (length < OUTSIDE + MARGIN) return 0;
+    const float start[3] = {from[0] + dir[0] * OUTSIDE, from[1] + dir[1] * OUTSIDE, from[2] + dir[2] * OUTSIDE};
+    const float hit = SightRay(mod, start, dir, length - OUTSIDE, NULL);
+    return hit >= 0.0f && hit < length - OUTSIDE - MARGIN;
 }

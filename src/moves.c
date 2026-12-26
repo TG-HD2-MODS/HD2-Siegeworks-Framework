@@ -29,7 +29,7 @@ static void Jump(HfMod* mod, Track* t, float dt)
     Body b;
     int aboard = Aboard(mod, t->entity);
     if (!BodyOf(mod, t->entity, &b)) return;
-    if (t->item->slam.item != NULL && Landed(t, b.record[AIRBORNE] != 0, b.at[2], b.velocity[2]))
+    if (t->item->slam.item != NULL && Landed(t, b.record[AIRBORNE] != 0, b.at[2], b.velocity[2]) && aboard) /* not when it is delivered */
     {
         const float at[3] = {b.at[0], b.at[1], b.at[2]};
         HF_API(mod)->log(mod, "%s: lands hard", t->item->key);

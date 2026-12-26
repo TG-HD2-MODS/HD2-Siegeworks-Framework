@@ -23,6 +23,7 @@ void HudArm(int side, const char* name, float changing)
     g_view.arm_for[side] = KEEP;
     Unlock();
 }
+void HudClear(void) { Lock(); memset(&g_view, 0, sizeof g_view); Unlock(); }
 void HudFuel(float share) { Lock(); g_view.fuel = share; g_view.fuel_for = KEEP; Unlock(); }
 void HudHeat(int side, const char* name, float share, int locked)
 {

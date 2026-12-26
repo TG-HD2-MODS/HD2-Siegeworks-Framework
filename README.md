@@ -21,7 +21,7 @@ They only do something while you use gear that has the feature, and never while 
 
 ## Leaving something out
 
-If one piece of gear gives trouble, it can be left out without touching the mod. Make the file `%LOCALAPPDATA%\HellForgeSiegeworks\off.txt` and write its name from `gear.txt` in it, one a line, such as `jump_mech`. What needs it is left out too. In co-op everyone needs the same list.
+If one piece of gear gives trouble, it can be left out without touching the mod. Make the file `%LOCALAPPDATA%\HellForgeSiegeworks\off.txt` and write its name from `gear.txt` in it, one a line, such as `jump_mech`. What needs it is left out too. In co-op everyone needs the same list. Also there: a word for the whole of the gear, `word:view` (cameras), `word:watch` (guns that aim by themselves), `word:stance` (digging in), `word:volley`, `word:heat`, `word:slam` or `word:burns` (fire and smoke).
 
 ## When something is wrong
 

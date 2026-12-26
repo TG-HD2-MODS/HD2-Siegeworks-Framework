@@ -84,7 +84,7 @@ uint32_t Worn(HfMod* mod)
 int MenuOpen(HfMod* mod)
 {
     const HfMenuStates* m = hf_global_MenuStates(mod);
-    return m == NULL || m->presenter != 0 || m->depth != 0;
+    return m == NULL || m->presenter != 0; /* not depth: that is 1 to 5, also with no menu open */
 }
 
 int IsJoiner(HfMod* mod)

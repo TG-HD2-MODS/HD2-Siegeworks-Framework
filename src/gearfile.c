@@ -148,7 +148,7 @@ static int EditLine(Line* l, Item* it)
         char* end;
         e->op = EDIT_SET;
         e->number = strtod(l->word[2], &end);
-        if (*end != 0 || end == l->word[2])
+        if (*end != 0 || end == l->word[2] || !isfinite(e->number) || (e->field.type == HF_TYPE_U64 && e->number != 0.0)) /* an id is not read as a double, which has too few digits for it */
         {
             if (!Reference(l, 2, NULL, &e->ref)) return 0;
         }

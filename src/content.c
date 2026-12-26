@@ -240,6 +240,20 @@ void ContentIcons(HfMod* mod)
 
 static int g_rows, g_entities; /* what is loaded */
 
+/* The numbers set and scaled in a row of the game's tables. */
+static void RowEdits(HfMod* mod, Item* it, uint8_t* row)
+{
+    for (int k = 0; k < it->edits_n; k++)
+    {
+        Edit* e = &it->edits[k];
+        if (e->op == EDIT_SCALE) { Scale(mod, it, e, row); continue; }
+        HfValue v = ValueOf(e);
+        HF_API(mod)->log(mod, "%s: %s.%u %g -> %g", it->key, e->name, e->field.offset, Get(row + e->field.offset, &e->field), v.number);
+        if (e->field.type == HF_TYPE_U64) memcpy(row + e->field.offset, &v.u64, sizeof v.u64); /* an id, which a double cannot hold */
+        else Put(row + e->field.offset, &e->field, v.number);
+    }
+}
+
 /* A part that fires a beam of the file's: which type its base fires is only in its record, so the rest of that beam's row is copied now. */
 static void Beams(HfMod* mod)
 {
@@ -249,7 +263,7 @@ static void Beams(HfMod* mod)
     for (int i = 0; i < g_item_count; i++)
     {
         const Item* it = g_items[i];
-        const Item* beam = it->beams.item;
+        Item* beam = it->beams.item;
         if (it->kind != K_PART || it->id == 0 || beam == NULL) continue;
         uint32_t* type = hf->record(mod, it->entity, HfBeamWeapon_INFO, sizeof(HfBeamWeapon)); /* the record starts with the type */
         HfBeamSettings* to = (HfBeamSettings*)hf->beam_row((uint32_t)beam->id);
@@ -260,6 +274,8 @@ static void Beams(HfMod* mod)
         if (beam->radius[0] > 0.0f) to->radius = beam->radius[0];
         if (beam->radius[1] > 0.0f) to->length = beam->radius[1];
         if (RefId(beam->hurt) != 0) to->damage = (uint32_t)RefId(beam->hurt);
+        for (int k = 0; k < beam->edits_n; k++) beam->edits[k].written = 0;
+        RowEdits(mod, beam, (uint8_t*)to); /* the copy above went over them */
         hf->log(mod, "%s: its beam is like %u, %.0f m long, damage %u", it->key, *type, (double)to->length, to->damage);
         *type = (uint32_t)beam->id;
     }
@@ -276,14 +292,7 @@ void ContentRows(HfMod* mod)
         uint32_t id = (uint32_t)it->id;
         uint8_t* row = (uint8_t*)(it->kind == K_HURT ? hf->damage_row(id) : it->kind == K_BLAST ? hf->explosion_row(id) : it->kind == K_ROUND ? hf->projectile_row(id) : hf->beam_row(id));
         if (row == NULL) { hf->log(mod, "%s: its row is NOT there, so its numbers are the base's", it->key); continue; }
-        for (int k = 0; k < it->edits_n; k++)
-        {
-            Edit* e = &it->edits[k];
-            if (e->op == EDIT_SCALE) { Scale(mod, it, e, row); continue; }
-            HfValue v = ValueOf(e);
-            hf->log(mod, "%s: %s.%u %g -> %g", it->key, e->name, e->field.offset, Get(row + e->field.offset, &e->field), v.number);
-            Put(row + e->field.offset, &e->field, v.number);
-        }
+        RowEdits(mod, it, row);
     }
     Beams(mod);
 }

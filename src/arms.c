@@ -55,8 +55,9 @@ static void Count(HfMod* mod, Track* t)
     int shots = t->shots, lost = t->lost;
     t->shots -= shots;
     t->lost -= lost;
-    int32_t* rounds = t->mine ? Magazine(mod, t->entity) : NULL;
-    if (rounds++ == NULL) { t->rounds = -1; return; }
+    int32_t* magazine = t->mine ? Magazine(mod, t->entity) : NULL;
+    if (magazine == NULL) { t->rounds = -1; return; }
+    int32_t* rounds = magazine + 1;
     if (t->rounds >= 0 && (shots > 0 || lost > 0) && *rounds <= t->rounds) /* more: it was just reloaded */
     {
         int left = t->rounds - shots * t->item->swaps[t->picked].cost;

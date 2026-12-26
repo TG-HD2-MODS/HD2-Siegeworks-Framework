@@ -110,8 +110,8 @@ static HfWeaponMagazines magazines; static int32_t live[ROOM][3];
 static HfMotionManager motion; static uint8_t descriptor[ROOM][0x20]; static void* descriptors[ROOM]; static uint8_t motions[ROOM][0x84]; static uint8_t places[ROOM][0xA4];
 static float poses[ROOM][16];
 static HfMenuStates menu; static HfLocalUser me;
-static int others; /* whose they are: entities from this number on belong to another machine */
-static int Authority(HfMod* m, uint32_t e) { return (int)e < others; }
+static int others, cannot_tell; /* whose they are: entities from this number on belong to another machine */
+static int Authority(HfMod* m, uint32_t e) { return cannot_tell ? -1 : (int)e < others; }
 static float* Speed(uint32_t e) { return (float*)motions[e]; }
 static void Put(uint32_t e, uint64_t type, float x, float y, float z)
 {
@@ -261,6 +261,7 @@ int main(int argc, char** argv)
     memcpy(manager + 0xF1AEB0, &map, sizeof map); memcpy(mounts_blob + 0x20, &map, sizeof map); memcpy(bags_blob + 0x28, &map, sizeof map); memcpy((uint8_t*)&magazines + 0x20, &map, sizeof map);
     void* p = mounted; memcpy(mounts_blob + 0x48, &p, 8); p = bags; memcpy(bags_blob + 0x50, &p, 8); magazines.live = live;
     motion.count = ROOM; motion.descriptors = descriptors; motion.records = motions; motion.positions = places;
+    menu.depth = 1; /* as it is with no menu open: 1 to 5 */
     me.peer = 77; others = ROOM; game_beam.length = 200; game_beam.radius = 0.05f; game_beam.damage = 1;
     for (int i = 0; i < 128; i++) for (int k = 0; k < 64; k++) { ((float*)hurts[i])[k] = 10; ((float*)blasts[i])[k] = 10; ((float*)shots[i])[k] = 10; }
 
@@ -283,6 +284,17 @@ int main(int argc, char** argv)
     Refused(H "part a 5\npart b 6\n  seat 2 @a attach 0 0 1\n", "a seat is"); Refused(H "part b 6\n  seat 2 7 attach 0 0 1 90\n", "a part of the file"); Refused(H "part a 5\npart b 6\n  seat 5 @a attach 0 0 1 90\n", "not a number");
     Refused(H "part a 5\npart b 6\n  seat 2 @a attach 0 0 1 90\n  seat 3 @a attach 0 0 1 90\n", "a part of its own"); Refused(H "part a 5\npart b 6\n  mount 2 7\n  seat 2 @a attach 0 0 1 90\n", "two things on one slot");
 
+    Refused(H "round a 13\n  set ProjectileSettings.lifetime nan\n", "no name");
+    /* an id goes into a row whole: all 8 bytes, and not by way of a double */
+    {
+        static Gear g; char why[256] = ""; int before = g_item_count; strcpy(g.mod, "t");
+        CHECK(GearParse(&g, H "round a 13\n  set ProjectileSettings.spawn_effect 0xA970CBA66FBEAA11\n", why, sizeof why) && g_item_count == before + 1);
+        Item* it = g_items[before]; it->id = 360; n_shot++; ContentRows(MOD); n_shot--;
+        CHECK(((HfProjectileSettings*)shots[0])->spawn_effect == 0xA970CBA66FBEAA11ull);
+        for (int k = 0; k < 64; k++) ((float*)shots[0])[k] = 10;
+        g_item_count = before;
+    }
+
     mods[0] = (HfModInfo){.id = "tg.super-heavy-gear", .folder = argv[1]};
     mods[1] = (HfModInfo){.id = "tg.siegeworks", .folder = "."};
     mods[2] = (HfModInfo){.id = "tg.siege-burner", .folder = argv[2]};
@@ -292,9 +304,12 @@ int main(int argc, char** argv)
     int not_added = 0;
     for (int i = 0; i < g_item_count; i++) if (g_items[i]->id == 0) not_added++;
     CHECK(not_added == 0);
+    Item* beam = Get("heavy_beam"); /* a number of the file's own in a beam's row outlasts the copy of its base's beam */
+    beam->edits[beam->edits_n++] = (Edit){.op = EDIT_SCALE, .field = HF_FIELD(BeamSettings, radius), .name = "BeamSettings.radius", .number = 2};
     rows_ready(MOD, HF_EVENT_PROJECTILES_READY, NULL);
     entities_ready(MOD, HF_EVENT_ENTITIES_READY, NULL);
     CHECK(complaints == 0);
+    CHECK(fabsf(beams[0].radius - 2 * beam->radius[0]) < 0.001f);
     CHECK(fabsf(beams[0].length - 300) < 0.1f && beams[0].damage == Get("heavy_beam_hurt")->id && *(uint32_t*)Record(MOD, Get("heavy_laser")->entity, HfBeamWeapon_INFO, 4) == 31);
     /* the game loads its data again: nothing is scaled twice */
     {
@@ -398,7 +413,7 @@ int main(int argc, char** argv)
     role = HF_SESSION_HOST; Deliver(); Run(8); CHECK(booms_n == 70 && sent_to == HF_TO_ALL && sent_n == sizeof(WarnMsg));
     sent[4] ^= 1; sent_n = sizeof(StrikeMsg); { StrikeMsg s = {MSG_STRIKE, 12345, 0, {0, 0, 0}, 1, 0}; memcpy(sent, &s, sizeof s); } booms_n = 0; Deliver(); Run(8); CHECK(booms_n == 0);
     { StrikeMsg s = {MSG_STRIKE, KeyHash("tg.super-heavy-gear/spinal_run"), 0, {NAN, 0, 0}, 1, 0}; memcpy(sent, &s, sizeof s); } Deliver(); Run(8); CHECK(booms_n == 0);
-    Put(41, left->entity, 0, 0, 5); Run(0.5f); { PickMsg k = {MSG_PICK, 5041, 2}; memcpy(sent, &k, sizeof k); sent_n = sizeof k; } Deliver(); CHECK(TrackOf(41)->picked == 2); left_n = 0; Shoot(41); Shoot(41); CHECK(left_n == 2 && left_type == Get("jump_bolt")->id);
+    Put(41, left->entity, 0, 0, 5); Run(0.5f); { PickMsg k = {MSG_PICK, 5041, 2}; memcpy(sent, &k, sizeof k); sent_n = sizeof k; } Deliver(); CHECK(TrackOf(41)->picked == 2); cannot_tell = 1; Run(0.5f); CHECK(TrackOf(41)->mine == 0); cannot_tell = 0; left_n = 0; Shoot(41); Shoot(41); CHECK(left_n == 2 && left_type == Get("jump_bolt")->id);
     { PickMsg k = {MSG_PICK, 5041, 99}; memcpy(sent, &k, sizeof k); } Deliver(); CHECK(TrackOf(41)->picked == 2);
     sends = 0; Put(11, left->entity, 0, 0, 5); Put(10, jump->entity, 0, 0, 5); *(uint32_t*)(motions[1] + 0x3C) = 10; Run(0.5f); Press('1'); CHECK(sends >= 1 && sends <= 2 && sent_n == sizeof(PickMsg)); sends = 0; Run(21); CHECK(sends == 2 || sends == 3); /* told again every 10 s for who comes later */
     State(HF_STATE_SHIP); Run(1);

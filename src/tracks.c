@@ -52,7 +52,8 @@ void TracksTick(HfMod* mod, float dt)
             memset(t, 0, sizeof *t);
             continue;
         }
-        t->mine = hf->is_authority(mod, t->entity) != 0;
+        int mine = hf->is_authority(mod, t->entity);
+        if (mine >= 0) t->mine = mine; /* -1 is that HellForge cannot tell: then what it said when the thing came stays */
         if (t->carrier != 0 && TrackOf(t->carrier) == NULL) t->carrier = 0;
         for (int k = 0; k < MAX_TRACKS && t->carrier == 0 && (t->item->swaps_n > 0 || t->item->brace > 0.0f || t->item->crewed); k++)
         {

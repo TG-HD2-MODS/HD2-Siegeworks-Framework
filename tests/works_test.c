@@ -146,23 +146,23 @@ static void Destroy(void* w, const uint32_t* u, uint32_t n) { gone += (int)n; }
 static void Link(void* w, uint32_t c, int32_t cn, uint32_t p, uint32_t n) { linked++; }
 static const char* const joint_names[] = {"wheel", "drum", "shell", "plume"};
 typedef struct TestNode { float pose[15], rotation[4]; int reads, writes; } TestNode;
-static TestNode nodes[2][4]; /* handles 1050 and 1051 */
+static TestNode all_nodes[ROOM][4], (*const nodes)[4] = all_nodes + 50; /* of every unit; most checks use the handles 1050 and 1051 */
 static uint32_t rides_on[ROOM]; static int placed, stuck, no_node; /* what a gun is mounted on; stuck: the game puts it back each time */
+static TestNode* TestJoint(uint32_t u, int n)
+{
+    CHECK(Unit(u) && u >= 1000 && u < 1000 + ROOM && n >= 0 && n < 4);
+    return &all_nodes[u-1000][n];
+}
 static void SetPose(uint32_t u, int32_t n, const float* p)
 {
     if (u >= 2000) return;
-    if (u == 1050) { CHECK(n >= 0 && n < 4); nodes[0][n].writes++; memcpy(nodes[0][n].pose, p, 60); return; }
+    if (u == 1050 || n > 0) { TestNode* j = TestJoint(u, n); j->writes++; memcpy(j->pose, p, 60); return; }
     CHECK(n == 0 && rides_on[u - 1000] != 0);
     placed++;
     if (stuck) return;
     const float* v = poses[rides_on[u - 1000]]; float* to = poses[u - 1000];
     for (int r = 0; r < 4; r++) for (int c = 0; c < 4; c++) to[r * 4 + c] = p[r * 3] * v[c] + p[r * 3 + 1] * v[4 + c] + p[r * 3 + 2] * v[8 + c] + (r == 3) * v[12 + c];
     to[14] += 1.0f;
-}
-static TestNode* TestJoint(uint32_t u, int n)
-{
-    CHECK(Unit(u) && u >= 1050 && u <= 1051 && n >= 0 && n < 4);
-    return &nodes[u-1050][n];
 }
 static int pose_late;
 static const float* LocalPose(uint32_t u, int n) { TestNode* j = TestJoint(u, n); j->reads++; return pose_late && n == 0 ? NULL : j->pose; }
@@ -365,7 +365,7 @@ static void Turns(void)
     Item* it = g_items[before];
     it->id = it->entity = 123;
     map_rows[50][0] = map_rows[50][1] = 50;
-    memset(nodes, 0, sizeof nodes);
+    memset(all_nodes, 0, sizeof all_nodes);
     TestNode* wheel = nodes[0];
     wheel->pose[0] = wheel->pose[4] = wheel->pose[8] = 1;
     HfSpawnEvent spawn = {.resource = 123, .entity = 50};
@@ -405,7 +405,7 @@ static void Copies(void)
     CHECK(set_n == sets + 1 && set_to[sets].number == (double)(uint32_t)(Hash("wheel") >> 32));
     it->id = it->entity = 123;
     map_rows[50][0] = map_rows[50][1] = 50;
-    memset(nodes, 0, sizeof nodes);
+    memset(all_nodes, 0, sizeof all_nodes);
     const float drum[15] = {0, 1, 0, 0, 0, 1, 1, 0, 0, 3, 4, 5, 1, 1, 1}, twin[15] = {0, -1, 0, 0, 0, -1, 1, 0, 0, 7, -8, 15, 1, 1, 1};
     memcpy(nodes[0][1].pose, drum, sizeof drum);
     HfSpawnEvent spawn = {.resource = 123, .entity = 50};
@@ -560,7 +560,7 @@ int main(int argc, char** argv)
 
     /* the fortress: three seats set in the data, looked at in the world, moved when the game has them elsewhere, and safe from their own tank */
     {
-        Item *tank = Get("fortress"), *gun[3] = {Get("fortress_left"), Get("fortress_right"), Get("fortress_rear")}, *cannon = Get("twin_cannon");
+        Item *tank = Get("fortress"), *gun[3] = {Get("fortress_left"), Get("fortress_right"), Get("fortress_rear")}, *cannon = Get("fortress_guns");
         const double node = (double)(uint32_t)(Hash("attach") >> 32);
         CHECK(SetTo(tank->entity, (HfField)HF_FIELD(Mount, slot2_attach_node)) == node && SetTo(tank->entity, (HfField)HF_FIELD(Mount, slot4_attach_node)) == node && SetTo(tank->entity, (HfField)HF_FIELD(Mount, slot0_attach_node)) == -12345);
         Put(20, tank->entity, 40, 0, 0); Put(21, cannon->entity, 40, 0, 2);
@@ -569,8 +569,8 @@ int main(int argc, char** argv)
         mounted[20][0] = 21; placed = 0; Run(3);
         CHECK(placed >= 3 && TrackOf(21)->seated == -1);
         for (uint32_t i = 0; i < 3; i++) CHECK(TrackOf(22 + i)->carrier == 20 && TrackOf(22 + i)->seated == 1);
-        CHECK(fabsf(poses[22][12] - 41.7f) < 0.01f && fabsf(poses[22][13] + 1.5f) < 0.01f && fabsf(poses[22][14] - 3.05f) < 0.01f && poses[22][5] < -0.99f); /* left of the tank, facing left */
-        CHECK(poses[24][4] > 0.99f && fabsf(poses[24][12] - 43.7f) < 0.01f); /* behind, facing back */
+        CHECK(fabsf(poses[22][12] - 41.46f) < 0.01f && fabsf(poses[22][13] + 1.76f) < 0.01f && fabsf(poses[22][14] - 2.36f) < 0.01f && poses[22][5] < -0.99f); /* left of the tank, facing left */
+        CHECK(poses[24][4] > 0.99f && fabsf(poses[24][12] - 45.25f) < 0.01f); /* behind, facing back */
         CHECK(!Harms(22, 5020, 0x7FFF) && !Harms(22, 5021, 0x7FFF) && !Harms(20, 0x7FFF, 5023) && Harms(22, 5030, 0x7FFF) && Harms(22, 0x7FFF, 0x7FFF) && Harms(1, 5020, 0x7FFF) && Hit(22, -1, 0) == -1);
         /* a seat is corrected each frame even if the game keeps moving it; a missing joint is reported once */
         int was = complaints, shush = quiet; quiet = 1;

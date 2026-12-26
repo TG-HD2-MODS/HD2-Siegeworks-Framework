@@ -109,12 +109,14 @@ def check(game, gear):
         bad.append(f"{gear.folder.name}: {item['key']}: {text}")
 
     loaded = {value(w, "PACKAGE") for w in gear.holds}
-    units = {}
+    units, models = {}, {}
     for patch in gear.data["patches"]:
         loaded |= {int(a, 16) for a in patch.get("archives", [])}
         for r in patch["resources"]:
             if r.get("type") == "unit":
-                units[r["name"]] = (int(r["copy"], 0), len(patch.get("archives", [])))
+                units[r["name"]] = (int(r["copy"], 0), bool(patch.get("archives") or patch.get("load") == "session" and patch.get("package") == r["name"]))
+            elif "model" in r and "physics" in r:
+                models[r["name"]] = int(r["physics"], 0)
     used = set()
     for item in gear.items:
         kind, base = item["kind"], item["base"] and value(item["base"], KINDS[item["kind"]])
@@ -138,8 +140,11 @@ def check(game, gear):
             if what in ("PROJECTILE", "EXPLOSION") and kind != "strike" and packages and not any(int(p, 0) in loaded for p in packages):
                 refuse(item, f"{what.lower()} {word} needs package {packages[0]}, which is not held")
         if kind == "gun":
-            entity = game.names.get("ENTITY_" + item["base"].removeprefix("ITEM_"))
+            entity = base if item["base"].startswith("0x") else game.names.get("ENTITY_" + item["base"].removeprefix("ITEM_"))
             copy, archives = units.pop(f"{gear.id}/{item['key']}", (None, 0))
+            name = f"{gear.id}/{item['key']}"
+            if name in models:
+                copy, archives = models[name], True
             if copy is None or copy != MODEL.get(entity, entity) or not archives:
                 refuse(item, "its model is not in hellforge-data.json, or is another gun's")
         for words in item["lines"]:

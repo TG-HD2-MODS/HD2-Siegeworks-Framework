@@ -74,9 +74,10 @@ A field is a record and its field, such as `WeaponMagazine.capacity`. The third 
 | `seat SLOT PART NODE X Y Z TURN` | an extra seat: a manned gun on a slot the game leaves empty. See below |
 | `beams BEAM` | the beam it fires |
 | `flies PLAN` | an aircraft's flight plan, or how its gun aims |
+| `own_look` | use the part's own model, with the same mod id and key as the part. Choose either this or `model` |
 | `model ENTITY` | the model of another entity, for aircraft. Ground vehicles ignore it |
 | `clip N`, `spare N` | the most rounds in the magazine, and spare magazines. For guns whose magazine is a part the player picks, where no field sets it |
-| `swap TEXT ROUND SECONDS COST` | a weapon this arm or gun changes to: the seconds between its shots and the rounds each one takes. Shots that come sooner do not leave, unless they are only a frame early, which the next shot makes up for. Up to 5 |
+| `swap TEXT ROUND SECONDS COST` | a weapon this arm or gun changes to: the seconds between its shots and the rounds each one takes. SDK 23 uses the base firing pace for all rounds. Up to 5 |
 | `swap_key KEY SECONDS` | the key, A to Z or 0 to 9, and how long changing takes |
 | `brace SECONDS` | each shot of this arm holds its vehicle still that long |
 | `jump UP FORWARD FUEL FILL` | jets: speeds in m/s, seconds of fuel, and seconds to fill up on the ground |
@@ -85,9 +86,27 @@ A field is a record and its field, such as `WeaponMagazine.capacity`. The third 
 | `armor SHARE`, `slow SHARE` | for a backpack: what is left of the damage and of the sprint |
 | `wears MODEL NODE X Y Z TURN SIZE` | a model of yours that moves with a node of it (`-` for the whole) |
 | `untag TAG` | takes a tag of its base off, such as `NO_KILL_CREDIT` |
-| `bare` | hides its own model, when yours is on |
+| `bare [magazine muzzle optic underbarrel]` | guns only. Remove the named attachments from the base gun. `bare` alone removes all four. |
+| `hide_base` | hide the base model when a `wears` model is on. Older gear used `bare` for this. |
 
-Swapping changes the round, not the gun: give the arm the fastest rate of fire any of its weapons needs, and let `SECONDS` slow the others down. Keep the game's own weapon as the base of the arm, because the sound and muzzle flash stay.
+The game controls the firing interval, including during a swap. SDK 23 exposes the rate used at spawn but has no writable live interval. Keep the game's own weapon as the base of the arm, because the sound and muzzle flash stay.
+
+## Moving parts
+
+On a gun or part, up to twelve lines can move named joints in its model. A joint can turn and slide at the same time. Use one word per joint for each of turning, sliding and showing.
+
+| Word | What it does | Example |
+| --- | --- | --- |
+| `spins JOINT AXIS TURNS UP DOWN` | Turn at 0.1 to 60 turns a second while firing. UP and DOWN give the seconds to reach full speed or stop (0 to 10). | `spins barrel -y 12 0.4 1` |
+| `steps JOINT AXIS DEGREES TIME` | Turn 0.1 to 360 degrees per shot over 0.01 to 2 seconds. Quick shots add up. | `steps drum x 60 0.2` |
+| `kicks JOINT X Y Z OUT BACK` | Slide up to 2 metres either way along each parent axis. OUT and BACK take 0 to 2 seconds each. A fresh shot starts wherever the joint has reached. | `kicks bolt 0 -0.12 0 0.04 0.1` |
+| `counts JOINT N` | Show the joint while at least N rounds remain (1 to 1000). It also shows when the count is unknown. | `counts shell 3` |
+| `opens JOINT AXIS DEGREES FROM TO` | Guns only. Ease open over 0.15 seconds starting at FROM, then ease shut over the last 0.15 seconds before TO. Both times are seconds into the reload. A negative angle swings the other way. | `opens breech x -45 0.2 1.4` |
+| `jets JOINT` | Show the joint while the part flies. The part needs a `jump` line. | `jets plume` |
+
+A breech closes as soon as the reload stops. Each machine follows the reload state it can see for each gun. SDK 23 reports whether a reload is busy, so the clock starts when that machine first sees it.
+
+Turn about the joint's own x, y or z axis. A minus sign reverses the turn. A barrel keeps spinning up for a quarter second after a shot, or twice the last gap between shots if longer, up to one second. Beam and flame weapons skip the projectile fire hook, so their shots cannot drive `spins`, `steps` or `kicks`.
 
 ## Extra seats
 
@@ -104,7 +123,7 @@ part my_tank TD220_BASTION_MK_XVI
 - The node `attach` of the Bastion is in its middle, 1.16 m above the ground. Its roof is 2.05 m above that, from 1.2 to 4.5 m behind it and 2.1 m to each side.
 - Empty slots: 2, 3 and 4 on the Bastion, the Patriot and the Emancipator, 1 to 4 on the FRV and the Pelicans. The Maelstrom has none.
 - A vehicle with such seats and the guns on it can't hurt each other.
-- The log says for each seat how far off it was and whether it was moved to its place.
+- The mount names the vehicle joint. Each frame the gun takes its offset and turn on that joint. A missing joint is reported in the log.
 
 ## Words for a call
 

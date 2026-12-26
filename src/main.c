@@ -19,6 +19,8 @@ static void Tick(HfMod* mod, float dt, void* user)
         TracksTick(mod, dt);
         ArmsTick(mod, dt);
         MovesTick(mod, dt);
+        MotionsTick(mod, dt);
+        CopiesTick(mod);
         SeatsTick(mod, dt);
         WearsTick(mod, dt);
         GuardTick(mod, dt);

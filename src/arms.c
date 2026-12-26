@@ -1,8 +1,7 @@
-/* Guns that swap rounds, and shots that brace what they are mounted on. The game asks which round a weapon fires, and it is told
- * the picked one; a shot that comes sooner than that round allows does not leave, and its round is given back. */
+/* Swapped rounds and the shots that brace their carrier. */
 #include "works.h"
+#include <stdatomic.h>
 
-#define LEEWAY 0.03f      /* seconds a shot may come early, at most a quarter of its time: the game fires on whole frames, so its shots are never evenly apart */
 #define TELL_AGAIN 10.0f /* seconds: for players who joined later */
 
 static HfFn_WeaponProjectileType g_type;
@@ -24,30 +23,25 @@ static void FireHook(void* projectiles, uint32_t weapon, uint8_t r8, uint64_t r9
     Track* t = TrackOf(weapon);
     if (t != NULL && (t->item->swaps_n > 0 || t->item->brace > 0.0f))
     {
-        const Swap* s = t->item->swaps_n > 0 ? &t->item->swaps[t->picked] : NULL;
-        if (s != NULL && t->mine)
-        {
-            float need = s->every + t->early, leeway = fminf(s->every * 0.25f, LEEWAY);
-            if (t->changing > 0.0f || t->since_shot < need - leeway) { t->lost++; return; }
-            t->early = fmaxf(need - t->since_shot, -leeway); /* the next shot makes up for it, so the pace is right on average */
-        }
-        t->since_shot = 0.0f;
         t->shots++;
         if (t->item->brace > 0.0f) t->brace = t->item->brace;
     }
+    if (t != NULL && t->item->motions_n > 0) t->motion_shots++;
     g_fire(projectiles, weapon, r8, r9, s5, type, s7, s8, s9, s10, s11);
 }
 
 void ArmsHook(const HfApi* hf, HfMod* mod)
 {
-    int swaps = 0, braces = 0;
-    for (int i = 0; i < g_item_count; i++) if (g_items[i]->id != 0) { swaps |= g_items[i]->swaps_n > 0; braces |= g_items[i]->brace > 0.0f; }
+    int swaps = 0, count = 0;
+    for (int i = 0; i < g_item_count; i++) if (g_items[i]->id != 0) { swaps |= g_items[i]->swaps_n > 0; count |= g_items[i]->brace > 0.0f || g_items[i]->motions_n > 0; }
+    for (int i = 0; i < g_item_count; i++) if (g_items[i]->id && g_items[i]->swaps_n)
+        hf->log(mod, "%s: SDK has no writable live fire interval, using the game pace during swaps and firing", g_items[i]->key);
     if (swaps && hf_hook_WeaponProjectileType(mod, TypeHook, &g_type, 0) != 0) hf->log(mod, "arms: rounds can NOT be swapped: %s", hf->last_log(mod));
-    if ((swaps || braces) && hf_hook_ProjectileFire(mod, FireHook, &g_fire, 0) != 0) hf->log(mod, "arms: shots are NOT counted, so nothing is timed or braced: %s", hf->last_log(mod));
+    if ((swaps || count) && hf_hook_ProjectileFire(mod, FireHook, &g_fire, 0) != 0) hf->log(mod, "arms: shots are NOT counted, so nothing is timed or braced: %s", hf->last_log(mod));
 }
 
 /* Spare magazines, then the rounds in the magazine, where the game keeps them. NULL: it has none, or they are not there. */
-static int32_t* Magazine(HfMod* mod, uint32_t weapon)
+int32_t* Magazine(HfMod* mod, uint32_t weapon)
 {
     HfWeaponMagazines* m = hf_global_WeaponMagazines(mod);
     uint32_t at;
@@ -55,16 +49,14 @@ static int32_t* Magazine(HfMod* mod, uint32_t weapon)
     return (int32_t*)((uint8_t*)m->live + (size_t)at * 12u);
 }
 
-/* A shot costs what its round costs, and one that did not leave costs nothing. */
+/* Charge the selected round for every shot the engine fired. */
 static void Count(HfMod* mod, Track* t)
 {
-    int shots = t->shots, lost = t->lost;
-    t->shots -= shots;
-    t->lost -= lost;
+    int shots = atomic_exchange(&t->shots, 0);
     int32_t* magazine = t->mine ? Magazine(mod, t->entity) : NULL;
     if (magazine == NULL) { t->rounds = -1; return; }
     int32_t* rounds = magazine + 1;
-    if (t->rounds >= 0 && (shots > 0 || lost > 0) && *rounds <= t->rounds) /* more: it was just reloaded */
+    if (t->rounds >= 0 && shots > 0 && *rounds <= t->rounds) /* more: it was just reloaded */
     {
         int left = t->rounds - shots * t->item->swaps[t->picked].cost;
         *rounds = left > 0 ? left : 0;
@@ -115,7 +107,6 @@ void ArmsTick(HfMod* mod, float dt)
     {
         Track* t = &g_tracks[i];
         if (t->entity == 0) continue;
-        t->since_shot += dt;
         if (t->item->brace > 0.0f && t->brace > 0.0f) /* handed to what carries it, which keeps it in moves.c */
         {
             Track* v = TrackOf(t->carrier);
@@ -134,7 +125,6 @@ void ArmsTick(HfMod* mod, float dt)
         {
             t->picked = (t->picked + 1) % t->item->swaps_n;
             t->changing = t->item->swap_time;
-            t->early = 0.0f;
             HF_API(mod)->log(mod, "%s: %s", t->item->key, t->item->swaps[t->picked].name);
             Tell(mod, t);
         }

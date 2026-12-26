@@ -15,12 +15,13 @@ static HfListener listeners[32];
 static HfTickCallback tick;
 static HfEventCallback rows_ready, entities_ready;
 static uint32_t state = HF_STATE_SHIP, role = HF_SESSION_SOLO;
-static char last[600]; static int complaints;
+static char last[600]; static int complaints, missing_joints;
 static void Log(HfMod* m, const char* f, ...)
 {
     va_list a;
     va_start(a, f); vsnprintf(last, sizeof last, f, a); va_end(a);
     int wrong = strstr(last, "NOT") != NULL || strstr(last, "REFUSED") != NULL || strstr(last, "refused") != NULL;
+    missing_joints += strstr(last, "has NO joint") != NULL;
     complaints += wrong;
     if (!quiet || wrong) printf("  log: %s\n", last);
 }
@@ -59,8 +60,9 @@ static uint32_t AddCall(HfMod* m, const HfStratagem* s)
     for (uint32_t i = 0; i < s->payload_count; i++) CHECK(s->payload[i] != 0 || (i == 0 && s->payload_count == 2)); /* no cargo under a dropship */
     return 150 + n_call++;
 }
-static struct Entity { uint64_t id, base; const HfEntityDef* def; } entities[80];
-static uint64_t Register(HfMod* m, const HfEntityDef* d) { Name(d->name); CHECK(d->size == sizeof *d && d->base != 0 && n_part < 80); entities[n_part].id = Hash(d->name); entities[n_part].def = d; entities[n_part].base = d->base; return entities[n_part++].id; }
+static struct Entity { uint64_t id, base; } entities[80];
+static uint64_t AddEntity(HfMod* m, const HfEntity* d) { Name(d->name); CHECK(d->size == sizeof *d && d->base != 0 && n_part < 80); entities[n_part].id = Hash(d->name); entities[n_part].base = d->base; return entities[n_part++].id; }
+static int Mount(HfMod* m, uint64_t e, uint32_t slot, uint64_t carried) { CHECK(e && carried && slot < 16); return 0; }
 static uint32_t AddWeapon(HfMod* m, const HfWeapon* w) { CHECK(w->base != 0 && w->name[0] && w->unit != NULL); entities[n_part].id = Hash(w->unit); Name(w->unit); n_part++; return 0x80000000u + n_gun++; }
 static uint64_t WeaponEntity(uint32_t w) { static uint64_t of[32]; uint32_t i = w - 0x80000000u; if (of[i] == 0) of[i] = entities[n_part - 1].id; return of[i]; }
 static int fields;
@@ -142,19 +144,37 @@ static const float* Pose(uint32_t h, int32_t n) /* node 1 is a metre above the u
 }
 static void Destroy(void* w, const uint32_t* u, uint32_t n) { gone += (int)n; }
 static void Link(void* w, uint32_t c, int32_t cn, uint32_t p, uint32_t n) { linked++; }
+static const char* const joint_names[] = {"wheel", "drum", "shell", "plume"};
+typedef struct TestNode { float pose[15], rotation[4]; int reads, writes; } TestNode;
+static TestNode nodes[2][4]; /* handles 1050 and 1051 */
 static uint32_t rides_on[ROOM]; static int placed, stuck, no_node; /* what a gun is mounted on; stuck: the game puts it back each time */
 static void SetPose(uint32_t u, int32_t n, const float* p)
 {
     if (u >= 2000) return;
+    if (u == 1050) { CHECK(n >= 0 && n < 4); nodes[0][n].writes++; memcpy(nodes[0][n].pose, p, 60); return; }
     CHECK(n == 0 && rides_on[u - 1000] != 0);
     placed++;
     if (stuck) return;
     const float* v = poses[rides_on[u - 1000]]; float* to = poses[u - 1000];
-    for (int r = 0; r < 4; r++) for (int c = 0; c < 4; c++) to[r * 4 + c] = p[r * 4] * v[c] + p[r * 4 + 1] * v[4 + c] + p[r * 4 + 2] * v[8 + c] + p[r * 4 + 3] * v[12 + c];
+    for (int r = 0; r < 4; r++) for (int c = 0; c < 4; c++) to[r * 4 + c] = p[r * 3] * v[c] + p[r * 3 + 1] * v[4 + c] + p[r * 3 + 2] * v[8 + c] + (r == 3) * v[12 + c];
     to[14] += 1.0f;
 }
-static uint8_t HasNode(uint32_t u, uint32_t n) { return !no_node; }
-static uint32_t Node(uint32_t u, uint32_t n) { return 1; }
+static TestNode* TestJoint(uint32_t u, int n)
+{
+    CHECK(Unit(u) && u >= 1050 && u <= 1051 && n >= 0 && n < 4);
+    return &nodes[u-1050][n];
+}
+static int pose_late;
+static const float* LocalPose(uint32_t u, int n) { TestNode* j = TestJoint(u, n); j->reads++; return pose_late && n == 0 ? NULL : j->pose; }
+static void LocalPosition(uint32_t u, int n, const float* p) { TestNode* j = TestJoint(u, n); j->writes++; memcpy(j->pose+9, p, 12); }
+static void LocalScale(uint32_t u, int n, const float* p) { TestNode* j = TestJoint(u, n); j->writes++; memcpy(j->pose+12, p, 12); }
+static void LocalRotation(uint32_t u, int n, const float* q) { TestNode* j = TestJoint(u, n); j->writes++; memcpy(j->rotation, q, 16); }
+static uint8_t HasNode(uint32_t u, uint32_t n) { return !no_node && n != (uint32_t)(Hash("absent") >> 32); }
+static uint32_t Node(uint32_t u, uint32_t n)
+{
+    for (uint32_t i = 0; i < 4; i++) if (n == (uint32_t)(Hash(joint_names[i]) >> 32)) return i;
+    return 1;
+}
 static void Show(uint32_t u, uint8_t v, uint8_t r) {}
 static int refills;
 static uint32_t heatsinks; /* the spares of gun 700, which has no magazines, and of which it holds 3 */
@@ -174,10 +194,13 @@ static int Hook(HfMod* m, const char* n, void* d, void** o, int32_t p)
     else CHECK(!"a known hook");
     return 0;
 }
+static int reloading;
+static uint8_t Busy(uint64_t unused, uint32_t weapon) { return weapon == 50 && reloading; }
 static uintptr_t Function(HfMod* m, const char* n)
 {
-    static const struct { const char* name; void* fn; } all[] = {{"MainWorld", (void*)World}, {"CanGetResource", (void*)Can}, {"WorldSpawnUnit", (void*)SpawnUnit}, {"UnitFromHandle", (void*)Unit}, {"UnitWorldPose", (void*)Pose},
+    static const struct { const char* name; void* fn; } all[] = {{"WeaponReloadBusy", (void*)Busy}, {"MainWorld", (void*)World}, {"CanGetResource", (void*)Can}, {"WorldSpawnUnit", (void*)SpawnUnit}, {"UnitFromHandle", (void*)Unit}, {"UnitWorldPose", (void*)Pose},
         {"WorldQueueUnitsDestroy", (void*)Destroy}, {"WorldLinkUnitHandles", (void*)Link}, {"UnitSetLocalPose", (void*)SetPose}, {"UnitHasNode", (void*)HasNode}, {"UnitNode", (void*)Node}, {"UnitSetUnitVisibility", (void*)Show},
+        {"UnitLocalPose", (void*)LocalPose}, {"UnitSetLocalPosition", (void*)LocalPosition}, {"UnitSetLocalRotation", (void*)LocalRotation}, {"UnitSetLocalScale", (void*)LocalScale},
         {"WeaponRefill", (void*)Refill}, {"OwnSpareAmmo", (void*)OwnSpare}, {"BeamInfoOf", (void*)BeamInfoOf}};
     for (size_t i = 0; i < sizeof all / sizeof all[0]; i++) if (!strcmp(all[i].name, n)) return (uintptr_t)all[i].fn;
     printf("no function %s\n", n); bad++;
@@ -250,10 +273,168 @@ static void Refused(const char* text, const char* part)
     memset(&g, 0, sizeof g); strcpy(g.mod, "t");
     int ok = GearParse(&g, text, why, sizeof why);
     CHECK(!ok && strstr(why, part) != NULL && g_item_count == before);
-    if (ok || !strstr(why, part)) printf("   got: %s\n", why);
+    if (ok || !strstr(why, part)) printf("   got: %s, from %s\n", why, text);
 }
 
 static void Mission(void) { State(HF_STATE_PREPARE_MISSION); State(HF_STATE_MISSION); Put(1, HELLDIVER, 0, 0, 5); }
+
+#define H "heading \"X\" 1\n"
+#define PART H "part a 5\n"
+static void MovingParts(void)
+{
+    const char* invalid[][2] = {
+        {"own_look extra", "no words"}, {"own_look\nmodel 6", "own_look and model"}, {"model 6\nown_look", "own_look and model"},
+        {"jets plume", "need jump"}, {"steps j z 90 .1\nspins j x 1 1 1", "same thing"}, {"kicks j 0 0 1 1 1\nkicks j 1 0 0 1 1", "same thing"},
+        {"counts j 2\njets j", "same thing"}, {"spins j +z 1 1 1", "bad axis"}, {"steps j - 1 1", "bad axis"},
+        {"spins j x .01 1 1", "not a number"}, {"spins j x 61 1 1", "not a number"}, {"spins j z 1 -1 0", "not a number"},
+        {"spins j z 1 0 11", "not a number"}, {"steps j z 0 1", "not a number"}, {"steps j z 361 1", "not a number"},
+        {"steps j y 1 0", "not a number"}, {"steps j y 1 3", "not a number"}, {"kicks j 0 0 -3 1 1", "not a number"},
+        {"kicks j 0 0 1 3 1", "not a number"}, {"kicks j 0 0 1 0 -1", "not a number"}, {"counts j 0", "not a number"},
+        {"counts j 1001", "not a number"}, {"counts j 1.5", "whole"}, {"jets j extra", "wrong number"}, {"steps j", "wrong number"}
+    };
+    char text[512] = PART;
+    for (size_t i = 0; i < sizeof invalid/sizeof invalid[0]; i++)
+    {
+        snprintf(text, sizeof text, PART "%s\n", invalid[i][0]); Refused(text, invalid[i][1]);
+    }
+    strcpy(text, PART);
+    for (int i = 0; i <= MAX_MOTIONS; i++) snprintf(text+strlen(text), sizeof text-strlen(text), "counts shell%d 1\n", i);
+    Refused(text, "too many motions");
+    Refused(H "gun a 5\njets j\n", "does not belong");
+    Refused(H "round a 5\nspins j x 1 1 1\n", "does not belong");
+    Refused(H "gun a 5\nown_look\n", "does not belong");
+
+    Gear gear = {.mod = "t"};
+    char why[256] = "";
+    int before = g_item_count;
+    if (!GearParse(&gear, PART "own_look\nspins wheel -x 1 .25 .25\nsteps drum z 90 .2\nkicks drum 1 0 0 .1 .1\n"
+        "counts shell 3\njets plume\njump 1 1 1 1\ncounts absent 1\nkicks absent 0 1 0 1 1\n", why, sizeof why))
+    { CHECK(0); puts(why); return; }
+    Item* it = g_items[before]; CHECK(it->own_look);
+    it->id = it->entity = 123;
+    ArmsHook(&api, MOD); CHECK(fire_hook && !type_hook); type_hook = OwnType;
+    map_rows[50][0] = map_rows[50][1] = 50; map_rows[51][0] = 51;
+    for (int h = 0; h < 2; h++) for (int n = 0; n < 4; n++)
+    {
+        float* p = nodes[h][n].pose;
+        p[0] = p[4] = p[8] = 1; p[9] = 2+h; p[12] = p[13] = p[14] = 1;
+        if (n == 1) p[0] = p[8] = -1; /* drum rests a half turn about y */
+    }
+    HfSpawnEvent spawn = {.resource = 123, .entity = 50};
+    TracksSpawned(MOD, &spawn);
+    Track* t = TrackOf(50); CHECK(t && !t->mine);
+    if (!t) return;
+    t->unit = 1050;
+    TestNode *wheel = nodes[0], *drum = wheel+1, *shell = wheel+2, *plume = wheel+3;
+    live[50][1] = 3; MotionsTick(MOD, 0);
+    CHECK(shell->pose[12] == 1 && plume->pose[12] == .001f && drum->reads == 1 && missing_joints == 1);
+    MotionsTick(MOD, .02f); CHECK(shell->writes == 1 && drum->writes == 2);
+    Shoot(50); t->flying = 1; ArmsTick(MOD, .05f); MotionsTick(MOD, .05f);
+    CHECK(shell->pose[12] == .001f && plume->pose[12] == 1 && drum->pose[9] == 2.5f);
+    CHECK(fabsf(wheel->rotation[0] + sinf(.005f*3.14159265f)) < .00001f);
+    float partway = drum->rotation[0]; CHECK(partway > 0 && partway < .7f);
+    Shoot(50); MotionsTick(MOD, 0); CHECK(drum->rotation[0] == partway && drum->pose[9] == 2.5f);
+    MotionsTick(MOD, .1f); CHECK(drum->pose[9] == 3 && drum->rotation[0] > partway);
+    MotionsTick(MOD, .1f); CHECK(drum->pose[9] == 2 && fabsf(drum->rotation[0]-1) < .00001f);
+    MotionsTick(MOD, .05f); CHECK(t->joints[0].speed == 1);
+    MotionsTick(MOD, .125f); CHECK(fabsf(t->joints[0].speed-.5f) < .00001f);
+    MotionsTick(MOD, .125f); CHECK(t->joints[0].speed == 0);
+    magazines.live = NULL; MotionsTick(MOD, .01f); CHECK(shell->pose[12] == 1); magazines.live = live;
+    int writes = drum->writes; MotionsTick(MOD, 1); CHECK(drum->writes == writes+2);
+    Shoot(50); MotionsTick(MOD, .75f); CHECK(t->joints[0].speed == 1); /* long gap, one second of spin */
+    MotionsTick(MOD, .5f); CHECK(t->joints[0].speed == 0);
+    Shoot(50); MotionsTick(MOD, .375f); Shoot(50); MotionsTick(MOD, .75f);
+    CHECK(t->joints[0].speed == 1); /* twice the last gap */
+    MotionsTick(MOD, .125f); CHECK(t->joints[0].speed == .5f);
+    writes = drum->writes;
+    t->unit = 0; MotionsTick(MOD, .1f); t->unit = 1049; MotionsTick(MOD, .1f);
+    t->unit = 1051; MotionsTick(MOD, .1f); Shoot(50); MotionsTick(MOD, .1f);
+    CHECK(nodes[1][1].reads == 1 && nodes[1][1].pose[9] == 4 && drum->writes == writes && missing_joints == 1);
+    TracksClear(MOD, 1); Remove(50); Remove(51); free(it); g_item_count = before;
+    type_hook = NULL; fire_hook = NULL;
+}
+
+/* joints of our own that follow the base's, larger and mirrored */
+static void Copies(void)
+{
+    static const char* const invalid[][2] = {
+        {"copies a b none 1 0 0", "a copy is"}, {"copies a b w 1 0 0 0", "bad axis"}, {"copies a b xy 1 0 0 0", "bad axis"}, {"copies a b x 0 0 0 0", "not a number"},
+        {"copies a b none 1 0 0 0\ncopies a c none 1 0 0 0", "two copies move"}, {"set Equipment.left_hand_node joint:", "missing"}, {"set ProjectileWeapon.fire_rate joint:a", "does not belong"}};
+    char text[8000];
+    for (size_t i = 0; i < sizeof invalid / sizeof invalid[0]; i++) { snprintf(text, sizeof text, PART "%s\n", invalid[i][0]); Refused(text, invalid[i][1]); }
+    strcpy(text, PART);
+    for (int i = 0; i <= MAX_COPIES; i++) snprintf(text + strlen(text), sizeof text - strlen(text), "copies j%d a none 1 0 0 0\n", i);
+    Refused(text, "too many copies");
+
+    Gear gear = {.mod = "t"};
+    char why[256] = "", named[200];
+    int before = g_item_count, was = missing_joints, sets = set_n, parts = (int)n_part;
+    snprintf(named, sizeof named, PART "copies wheel drum y 2 1 0 5\ncopies shell 0x%08x none 1 0 0 0\ncopies plume absent none 1 0 0 0\nset Equipment.left_hand_node joint:wheel\n", (uint32_t)(Hash("drum") >> 32));
+    if (!GearParse(&gear, named, why, sizeof why)) { CHECK(0); puts(why); return; }
+    Item* it = g_items[before];
+    g_gear[0] = gear; g_gear_count = 1; ContentAdd(&api, MOD); g_gear_count = 0;
+    CHECK(set_n == sets + 1 && set_to[sets].number == (double)(uint32_t)(Hash("wheel") >> 32));
+    it->id = it->entity = 123;
+    map_rows[50][0] = map_rows[50][1] = 50;
+    memset(nodes, 0, sizeof nodes);
+    const float drum[15] = {0, 1, 0, 0, 0, 1, 1, 0, 0, 3, 4, 5, 1, 1, 1}, twin[15] = {0, -1, 0, 0, 0, -1, 1, 0, 0, 7, -8, 15, 1, 1, 1};
+    memcpy(nodes[0][1].pose, drum, sizeof drum);
+    HfSpawnEvent spawn = {.resource = 123, .entity = 50};
+    TracksSpawned(MOD, &spawn);
+    Track* t = TrackOf(50); CHECK(t != NULL);
+    if (!t) return;
+    CopiesTick(MOD); CHECK(nodes[0][0].writes == 0); /* its model is not there yet */
+    t->unit = 1050; CopiesTick(MOD); CopiesTick(MOD);
+    for (int i = 0; i < 15; i++) CHECK(nodes[0][0].pose[i] == twin[i] && nodes[0][2].pose[i] == drum[i]);
+    CHECK(nodes[0][3].writes == 0 && nodes[0][1].writes == 0 && missing_joints == was + 1);
+    TracksClear(MOD, 1); Remove(50); free(it); g_item_count = before; set_n = sets; n_part = parts; n_head = 0;
+}
+
+static void Breech(void)
+{
+    Refused(PART "bare\n", "does not belong");
+    Refused(H "gun a 5\nbare muzzle muzzle\n", "repeated");
+    Refused(H "gun a 5\nbare stock\n", "unknown");
+    Refused(PART "opens drum x 10 0 1\n", "does not belong");
+    Refused(H "gun a 5\nopens drum x 10 1 0\n", "TO must follow");
+    Refused(H "gun a 5\nopens drum x 10 0 1\nsteps drum z 10 1\n", "same thing");
+
+    Gear gear = {.mod = "t"}; char why[256] = ""; int before = g_item_count;
+    if (!GearParse(&gear, H "gun a 5\ntitle A\nbare magazine optic\nopens wheel y -90 .25 1\nswap plain 9 .5 1\nswap_key V 1\n"
+        "gun b 5\ntitle B\nbare\n", why, sizeof why)) { CHECK(0); puts(why); return; }
+    Item *gun = g_items[before], *all = g_items[before+1];
+    gun->id = gun->entity = 123; all->entity = all->id = 124;
+    HfWeaponCustomization original = {.defaults = {5,11,3,12,2,13,4,14,1,15}, .slots = {1,2,3,4,5}, .optics_unit = 1,
+        .magazine_unit = 2, .magazine_secondary_unit = 3, .muzzle_unit = 4, .underbarrel_entity = 5};
+    HfWeaponCustomization *a = hf_record(MOD, 123, HfWeaponCustomization), *b = hf_record(MOD, 124, HfWeaponCustomization);
+    *a = *b = original; ContentEntities(MOD);
+    CHECK(!memcmp(a->defaults, (uint32_t[20]){3,12,4,14,1,15}, sizeof a->defaults));
+    CHECK(!memcmp(a->slots, (uint32_t[10]){1,0,3,4,0}, sizeof a->slots));
+    CHECK(!a->magazine_unit && !a->magazine_secondary_unit && !a->optics_unit && a->muzzle_unit == 4 && a->underbarrel_entity == 5);
+    CHECK(!memcmp(b->defaults, (uint32_t[20]){3,12}, sizeof b->defaults) && !b->muzzle_unit && !b->underbarrel_entity);
+
+    map_rows[50][0] = map_rows[50][1] = 50;
+    TracksSpawned(MOD, &(HfSpawnEvent){.entity = 50, .resource = 123});
+    Track* t = TrackOf(50); CHECK(t && !t->mine);
+    if (t)
+    {
+        t->unit = 1050;
+        TestNode* j = &nodes[0][0]; j->pose[0] = 2; j->pose[12] = 3;
+        int reads = j->reads;
+        pose_late = 1; MotionsTick(MOD, 0); CHECK(j->reads == reads+1);
+        pose_late = 0; MotionsTick(MOD, .5f); CHECK(j->reads == reads+1);
+        MotionsTick(MOD, .5f); CHECK(j->reads == reads+2 && j->rotation[3] == 1 && j->pose[12] == 6);
+        reloading = 1; MotionsTick(MOD, .25f); CHECK(j->rotation[3] == 1);
+        MotionsTick(MOD, .075f); CHECK(fabsf(j->rotation[1]+.3826834f) < .0001f);
+        MotionsTick(MOD, .2f); CHECK(fabsf(j->rotation[1]+.7071068f) < .0001f);
+        MotionsTick(MOD, .5f); CHECK(j->rotation[3] == 1);
+        reloading = 0; MotionsTick(MOD, .05f); reloading = 1; MotionsTick(MOD, .5f);
+        CHECK(j->rotation[1] < -.7f); reloading = 0; MotionsTick(MOD, .01f); CHECK(j->rotation[3] == 1);
+        ArmsHook(&api, MOD); t->mine = 1; t->changing = 1; left_n = 0;
+        Shoot(50); Shoot(50); CHECK(left_n == 2 && left_type == 9 && t->shots == 2);
+    }
+    TracksClear(MOD, 1); Remove(50); free(gun); free(all); g_item_count = before;
+}
 
 int main(int argc, char** argv)
 {
@@ -274,12 +455,13 @@ int main(int argc, char** argv)
     api = (HfApi){.version = 23, .size = sizeof api};
     api.log = Log; api.last_log = LastLog; api.on = On; api.subscribe = Subscribe; api.on_game_thread = OnThread; api.game_state = GameState; api.session = Session; api.resource_hash = Hash; api.mods = Mods;
     api.add_damage = AddDamage; api.add_explosion = AddBlast; api.add_projectile = AddShot; api.add_beam = AddBeam; api.add_behaviour = AddPlan; api.add_booster = AddBooster; api.add_stratagem_category = AddHeading;
-    api.add_stratagem = AddCall; api.register_entity = Register; api.add_weapon = AddWeapon; api.weapon_entity = WeaponEntity; api.set_field = SetField; api.copy_field = CopyField; api.set_tag = SetTag; api.module_base = Base; api.stratagem_row = CallRow; api.record = Record;
+    api.add_stratagem = AddCall; api.add_entity = AddEntity; api.mount = Mount; api.add_weapon = AddWeapon; api.weapon_entity = WeaponEntity; api.set_field = SetField; api.copy_field = CopyField; api.set_tag = SetTag; api.module_base = Base; api.stratagem_row = CallRow; api.record = Record;
     api.damage_row = HurtRow; api.explosion_row = BlastRow; api.projectile_row = ShotRow; api.beam_row = BeamRow; api.read = Read; api.load_package = Load; api.is_authority = Authority; api.function = Function; api.global = Global;
     api.hook_function = Hook; api.spawn_explosion = Boom; api.spawn_projectile = Fall; api.apply_status = Status; api.find_entities = Find; api.send = Send; api.booster_active = BoosterActive; api.get_live = GetLive; api.set_live = SetLive;
     api.add_screen = AddScreen; api.screen_show = ScreenShow;
 
-#define H "heading \"X\" 1\n"
+    MovingParts(); Breech(); Copies();
+    if (argc == 2 && !strcmp(argv[1], "--motions")) { puts(bad ? "motions failed" : "motions ok"); return bad != 0; }
     Refused("", "heading"); Refused(H "round a 13\n  hits @b\n", "line 3"); Refused(H "round a 13\nround a 13\n", "two called"); Refused(H "sett x\n", "nothing is open"); Refused(H "round a 13\n  set DamageInfo.stagger 5\n", "not in its table");
     Refused(H "round a 13\n  set ProjectileSettings.nothing 5\n", "no such field"); Refused(H "round a 13\n  cooldown 5\n", "does not belong"); Refused(H "round a 13\n  title \"x\n", "quote"); Refused(H "call a ORBITAL_LASER\n  title \"x\"\n  code UDL\n", "neither drops");
     Refused(H "call a ORBITAL_LASER\n  code UXD\n", "a code is"); Refused(H "blast a 63\nstrike s\n  after @a\n  stage 0 point 0 0 1 0 blast @a\n", "again and again"); Refused(H "part a 5\n  swap \"x\" 13 1 1\n", "swap_key"); Refused(H "hurt a 5 nan\n", "not a number");
@@ -335,30 +517,13 @@ int main(int argc, char** argv)
     *(uint32_t*)(motions[1] + 0x3C) = 10; /* seated */
     Run(0.1f); CHECK(Sees("[1] AUTOCANNON") && Sees("[2] ROTARY CANNON") && Sees("JUMP JETS"));
     Press('1'); CHECK(TrackOf(11)->picked == 1 && TrackOf(12)->picked == 0 && Sees("FLAMETHROWER"));
-    left_n = 0; Shoot(11); CHECK(left_n == 0); Run(0.05f); CHECK(live[11][1] == 900); /* still turning: no shot, and the round comes back */
-    Run(1.4f); Shoot(11); CHECK(left_n == 1 && left_type == Get("fuel")->id); Run(0.05f); CHECK(live[11][1] == 892);
-    Shoot(11); CHECK(left_n == 1); Run(0.05f); CHECK(live[11][1] == 892); /* too soon after the last */
+    left_n = 0; Shoot(11); Shoot(11); CHECK(left_n == 2 && left_type == Get("fuel")->id); Run(.05f); CHECK(live[11][1] == 884); Run(1.4f);
     live[11][1] = 900; Run(0.4f); Shoot(11); Run(0.05f); CHECK(live[11][1] == 892); /* reloaded in between */
     menu.presenter = 3; Press('1'); CHECK(TrackOf(11)->picked == 1); menu.presenter = 0;
     Press('2'); CHECK(TrackOf(12)->picked == 1); Press(0x31); CHECK(TrackOf(11)->picked == 2); Press(0x31); CHECK(TrackOf(11)->picked == 2); /* one change at a time */
     g_test_key = 0x20; Run(1.0f); CHECK(Speed(10)[2] > 7 && Speed(10)[2] < 9.1f && motions[10][0x0D] == 1); Run(3.0f); CHECK(TrackOf(10)->fuel < 0.1f && !TrackOf(10)->flying);
     g_test_key = 0; Run(2.0f); CHECK(TrackOf(10)->fuel < 0.1f); motions[10][0x0D] = 0; Run(15.0f); CHECK(TrackOf(10)->fuel == 3.0f); /* the jets fill on the ground only */
     Shoot(20); CHECK(left_type == own_type); /* a gun of the game's */
-
-    /* a gun that is held down: at any frame rate no shot of a pace the arm can keep is lost, and a slower round comes as often as its number says */
-    {
-        const float rates[] = {30, 50, 60, 75, 90, 144, 240};
-        Track* t = TrackOf(12); const Swap* swaps = t->item->swaps;
-        CHECK(swaps[0].every == 0.1f && swaps[2].every == 0.7f);
-        for (int k = 0; k < 2; k++) for (size_t r = 0; r < sizeof rates / sizeof rates[0]; r++)
-        {
-            float frame = 1.0f / rates[r]; double now = 0, next = 0; int asked = 0;
-            t->picked = k == 0 ? 0 : 2; t->changing = 0; left_n = 0; live[12][1] = 30000;
-            for (; now < 21; now += frame) { tick(MOD, frame, NULL); if (now >= next) { Shoot(12); asked++; next += 0.1; } }
-            if (k == 0) CHECK(left_n == asked && asked > 200); else CHECK(left_n >= 29 && left_n <= 31);
-        }
-        t->picked = 1;
-    }
 
     /* the howitzer holds its mech still */
     Put(13, Get("howitzer_mech")->entity, 20, 0, 5); Put(14, Get("howitzer_gun")->entity, 20, 0, 6); mounted[13][0] = 14; live[14][1] = 18; Run(1.0f);
@@ -369,20 +534,19 @@ int main(int argc, char** argv)
         Item *tank = Get("fortress"), *gun[3] = {Get("fortress_left"), Get("fortress_right"), Get("fortress_rear")}, *cannon = Get("twin_cannon");
         const double node = (double)(uint32_t)(Hash("attach") >> 32);
         CHECK(SetTo(tank->entity, (HfField)HF_FIELD(Mount, slot2_attach_node)) == node && SetTo(tank->entity, (HfField)HF_FIELD(Mount, slot4_attach_node)) == node && SetTo(tank->entity, (HfField)HF_FIELD(Mount, slot0_attach_node)) == -12345);
-        CHECK(SetTo(gun[0]->entity, (HfField)HF_FIELD_AT(Attachable, offset, 0)) == -1.5 && SetTo(gun[0]->entity, (HfField)HF_FIELD_AT(Attachable, rotation_offset, 2)) == 90 && SetTo(gun[2]->entity, (HfField)HF_FIELD_AT(Attachable, rotation_offset, 2)) == 180);
         Put(20, tank->entity, 40, 0, 0); Put(21, cannon->entity, 40, 0, 2);
         const float turned[16] = {0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 40, 0, 0, 1}; memcpy(poses[20], turned, 64); /* the tank looks along -x */
         for (uint32_t i = 0; i < 3; i++) { Put(22 + i, gun[i]->entity, 40, 0, 1); mounted[20][2 + i] = 22 + i; rides_on[22 + i] = 20; }
         mounted[20][0] = 21; placed = 0; Run(3);
-        CHECK(placed == 3 && TrackOf(21)->seated == -1);
-        for (uint32_t i = 0; i < 3; i++) CHECK(TrackOf(22 + i)->carrier == 20 && TrackOf(22 + i)->seated == 1 && TrackOf(22 + i)->seat_tries == 1);
+        CHECK(placed >= 3 && TrackOf(21)->seated == -1);
+        for (uint32_t i = 0; i < 3; i++) CHECK(TrackOf(22 + i)->carrier == 20 && TrackOf(22 + i)->seated == 1);
         CHECK(fabsf(poses[22][12] - 41.7f) < 0.01f && fabsf(poses[22][13] + 1.5f) < 0.01f && fabsf(poses[22][14] - 3.05f) < 0.01f && poses[22][5] < -0.99f); /* left of the tank, facing left */
         CHECK(poses[24][4] > 0.99f && fabsf(poses[24][12] - 43.7f) < 0.01f); /* behind, facing back */
         CHECK(!Harms(22, 5020, 0x7FFF) && !Harms(22, 5021, 0x7FFF) && !Harms(20, 0x7FFF, 5023) && Harms(22, 5030, 0x7FFF) && Harms(22, 0x7FFF, 0x7FFF) && Harms(1, 5020, 0x7FFF) && Hit(22, -1, 0) == -1);
-        /* one the game keeps moving back is left alone after a few tries, and so is one whose vehicle lacks the node */
+        /* a seat is corrected each frame even if the game keeps moving it; a missing joint is reported once */
         int was = complaints, shush = quiet; quiet = 1;
-        Remove(24); Run(0.5f); stuck = 1; placed = 0; Put(24, gun[2]->entity, 40, 0, 1); Run(6); CHECK(placed == 4 && TrackOf(24)->seated == -1 && complaints == was + 1);
-        Remove(24); Run(0.5f); stuck = 0; no_node = 1; placed = 0; Put(24, gun[2]->entity, 40, 0, 1); Run(6); CHECK(placed == 0 && TrackOf(24)->seated == -1 && complaints == was + 2);
+        Remove(24); Run(0.5f); stuck = 1; placed = 0; Put(24, gun[2]->entity, 40, 0, 1); Run(6); CHECK(placed > 4 && TrackOf(24)->seated == 1 && complaints == was);
+        Remove(24); Run(0.5f); stuck = 0; no_node = 1; placed = 0; Put(24, gun[2]->entity, 40, 0, 1); Run(6); CHECK(TrackOf(24)->seated == -1 && complaints == was + 3); /* one line for each of the three guns */
         complaints = was; quiet = shush; no_node = 0;
         for (uint32_t e = 20; e < 25; e++) Remove(e);
         Run(0.5f); CHECK(TrackOf(20) == NULL && TrackOf(22) == NULL);

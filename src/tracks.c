@@ -13,7 +13,7 @@ Track* TrackOf(uint32_t entity)
 /* Whether anything of it runs here. The rest is the game's own business once HellForge has added it. */
 static int Special(const Item* it)
 {
-    return it->swaps_n > 0 || it->jump[0] > 0.0f || it->brace > 0.0f || it->clip >= 0 || it->spare >= 0 || it->looks_n > 0 || it->bare || it->solids_n > 0 || it->feeds_n > 0 || it->mounts_n > 0 || it->crewed;
+    return it->motions_n > 0 || it->copies_n > 0 || it->swaps_n > 0 || it->jump[0] > 0.0f || it->brace > 0.0f || it->clip >= 0 || it->spare >= 0 || it->hide_base || it->looks_n > 0 || it->solids_n > 0 || it->feeds_n > 0 || it->mounts_n > 0 || it->crewed;
 }
 
 void TracksSpawned(HfMod* mod, const HfSpawnEvent* e)
@@ -25,7 +25,7 @@ void TracksSpawned(HfMod* mod, const HfSpawnEvent* e)
     {
         Track* t = &g_tracks[i];
         if (t->entity != 0) continue;
-        *t = (Track){.entity = e->entity, .network = e->network, .item = it, .mine = e->authority != 0, .since_shot = 1000.0f, .fuel = it->jump[2], .rounds = -1};
+        *t = (Track){.entity = e->entity, .network = e->network, .item = it, .mine = e->authority != 0, .fuel = it->jump[2], .rounds = -1};
         HF_API(mod)->log(mod, "%s: here, entity %u, %s", it->key, e->entity, t->mine ? "ours" : "another machine's");
         return;
     }

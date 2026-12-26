@@ -22,8 +22,9 @@ static const char* Missing(const Item* it)
     return NULL;
 }
 
-static HfValue ValueOf(const Edit* e)
+static HfValue ValueOf(HfMod* mod, const Edit* e)
 {
+    if (e->joint[0]) return (HfValue)HF_U32(JointId(mod, e->joint));
     uint64_t id = RefId(e->ref);
     int named = e->ref.item != NULL || e->ref.value != 0;
     HfValue v = {.type = e->field.type, .number = named ? (double)id : e->number, .u64 = named ? id : (uint64_t)e->number};
@@ -31,14 +32,18 @@ static HfValue ValueOf(const Edit* e)
 }
 
 /* The numbers set and taken, for HellForge to write whenever the game loads its entity data. One it refuses is left out and named, and the rest stays. */
-static void Change(const HfApi* hf, HfMod* mod, const Item* it)
+static void Change(const HfApi* hf, HfMod* mod, Item* it)
 {
     for (int i = 0; i < it->edits_n; i++)
     {
         const Edit* e = &it->edits[i];
-        HfValue v = ValueOf(e);
+        HfValue v = ValueOf(mod, e);
         int refused = e->op == EDIT_SET ? hf->set_field(mod, it->entity, &e->field, &v) : e->op == EDIT_TAKE ? hf->copy_field(mod, it->entity, RefId(e->ref), &e->field) : 0;
-        if (refused != 0) hf->log(mod, "%s: %s was NOT changed: %s", it->key, e->name, hf->last_log(mod));
+        if (refused != 0)
+        {
+            it->edits[i].refused = 1;
+            hf->log(mod, "%s line %u: %s was NOT changed: %s", it->name, e->field.line, e->name, hf->last_log(mod));
+        }
     }
 }
 
@@ -48,18 +53,40 @@ static void Untag(const HfApi* hf, HfMod* mod, const Item* it)
         if ((it->untag >> bit & 1) && hf->set_tag(mod, it->entity, 1ull << bit, 0) != 0) hf->log(mod, "%s: tag %d was NOT taken off: %s", it->key, bit, hf->last_log(mod));
 }
 
+static const char* const* Owned(Item* it)
+{
+    int n = 0;
+    if (it->bare_slots) it->owned[n++] = ((HfField)HF_FIELD(WeaponCustomization, optics_unit)).component;
+    if (it->mounts_n) it->owned[n++] = ((HfField)HF_FIELD(Mount, slot0_entity)).component;
+    for (int i = 0; i < it->edits_n; i++)
+    {
+        const char* name = it->edits[i].field.component;
+        int k = 0;
+        while (k < n && strcmp(name, it->owned[k])) k++;
+        if (k == n) it->owned[n++] = name;
+    }
+    it->owned[n] = NULL;
+    return it->owned;
+}
+
 static void AddPart(const HfApi* hf, HfMod* mod, Item* it)
 {
-    for (int i = 0; i < it->mounts_n; i++) it->mount_defs[i] = (HfMountDef){.slot = it->mounts[i].slot, .resource = RefId(it->mounts[i].ref)};
-    it->def = (HfEntityDef){.size = sizeof it->def, .name = it->name, .base = it->base.value, .own_all = 1, .mount = it->mounts_n > 0 ? it->mount_defs : NULL, .behaviour_id = (uint32_t)RefId(it->flies), .model_from = RefId(it->model),
-                            .title = Said(it->title), .designation = Said(it->named), .description = Said(it->about)};
-    it->id = it->entity = hf->register_entity(mod, &it->def);
-    if (it->id != 0) { Change(hf, mod, it); Untag(hf, mod, it); SeatsAdd(hf, mod, it); }
+    HfEntity part = {.size = sizeof part, .name = it->name, .base = it->base.value, .own_all = 1, .own_components = Owned(it),
+                     .behaviour = (uint32_t)RefId(it->flies), .model_from = RefId(it->model), .unit = it->own_look ? it->name : NULL,
+                     .title = Said(it->title), .designation = Said(it->named), .description = Said(it->about)};
+    it->entity = it->id = hf->add_entity(mod, &part);
+    if (!it->entity) return;
+    for (int i = 0; i < it->mounts_n; i++)
+    {
+        Mounted* m = &it->mounts[i];
+        if (hf->mount(mod, it->entity, m->slot, RefId(m->ref))) hf->log(mod, "%s: slot %u: %s", it->key, m->slot, hf->last_log(mod));
+    }
+    Change(hf, mod, it); Untag(hf, mod, it); SeatsAdd(hf, mod, it);
 }
 
 static void AddGun(const HfApi* hf, HfMod* mod, Item* it)
 {
-    HfWeapon w = {.size = sizeof w, .base = (uint32_t)it->base.value, .unit = it->name, .designation = Said(it->named), .name = it->title, .description = Said(it->about), .own_all = 1,
+    HfWeapon w = {.size = sizeof w, .base = (uint32_t)it->base.value, .unit = it->name, .own_components = Owned(it), .designation = Said(it->named), .name = it->title, .description = Said(it->about), .own_all = 1,
                   .projectile = (uint32_t)RefId(it->fires), .sound_from = (uint32_t)it->sounds.value, .beam = (uint32_t)RefId(it->beams)};
     it->id = hf->add_weapon(mod, &w);
     it->entity = it->id != 0 ? hf->weapon_entity((uint32_t)it->id) : 0;
@@ -247,7 +274,7 @@ static void RowEdits(HfMod* mod, Item* it, uint8_t* row)
     {
         Edit* e = &it->edits[k];
         if (e->op == EDIT_SCALE) { Scale(mod, it, e, row); continue; }
-        HfValue v = ValueOf(e);
+        HfValue v = ValueOf(mod, e);
         HF_API(mod)->log(mod, "%s: %s.%u %g -> %g", it->key, e->name, e->field.offset, Get(row + e->field.offset, &e->field), v.number);
         if (e->field.type == HF_TYPE_U64) memcpy(row + e->field.offset, &v.u64, sizeof v.u64); /* an id, which a double cannot hold */
         else Put(row + e->field.offset, &e->field, v.number);
@@ -297,6 +324,38 @@ void ContentRows(HfMod* mod)
     Beams(mod);
 }
 
+/* The SDK gives record() the gun's own copy after ENTITIES_READY, including after a data reload. */
+static void Bare(HfMod* mod, Item* it)
+{
+    HfWeaponCustomization* r = hf_record(mod, it->entity, HfWeaponCustomization);
+    int mask = it->bare_slots;
+    if (r)
+    {
+        int to = 0;
+        for (int k = 0; k < 10; k++)
+        {
+            uint32_t slot = r->defaults[k*2];
+            if (slot && (slot > 5 || !(mask & (1u << slot))))
+            {
+                r->defaults[to++] = slot;
+                r->defaults[to++] = r->defaults[k*2+1];
+            }
+            if (r->slots[k] <= 5 && (mask & (1u << r->slots[k]))) r->slots[k] = 0;
+        }
+        memset(r->defaults+to, 0, (20-to)*sizeof *r->defaults);
+        if (mask & 2) r->underbarrel_entity = 0;
+        if (mask & 4) r->optics_unit = 0;
+        if (mask & 16) r->muzzle_unit = 0;
+        if (mask & 32) r->magazine_unit = r->magazine_secondary_unit = 0;
+    }
+    if (!it->bare_logged)
+    {
+        if (r) HF_API(mod)->log(mod, "%s: took off%s%s%s%s", it->key, mask&2 ? " underbarrel" : "", mask&4 ? " optic" : "", mask&16 ? " muzzle" : "", mask&32 ? " magazine" : "");
+        else HF_API(mod)->log(mod, "%s: no WeaponCustomization record of its own", it->key);
+        it->bare_logged = 1;
+    }
+}
+
 void ContentEntities(HfMod* mod)
 {
     g_entities = 1;
@@ -305,13 +364,14 @@ void ContentEntities(HfMod* mod)
     {
         Item* it = g_items[i];
         if (it->entity == 0) continue;
+        if (it->bare_slots) Bare(mod, it);
         for (int k = 0; k < it->edits_n; k++)
         {
             Edit* e = &it->edits[k];
-            if (e->op != EDIT_SCALE) continue;
+            if (e->refused && e->op != EDIT_SCALE) continue;
             uint8_t* record = hf->record(mod, it->entity, e->field.component, e->field.layout, (uint32_t)e->record);
-            if (record == NULL) hf->log(mod, "%s: %s is NOT there to scale: %s", it->key, e->name, hf->last_log(mod));
-            else Scale(mod, it, e, record);
+            if (record == NULL) { if (!e->refused) hf->log(mod, "%s line %u: no own record for %s: %s", it->name, e->field.line, e->name, hf->last_log(mod)); e->refused = 1; }
+            else if (e->op == EDIT_SCALE) Scale(mod, it, e, record);
         }
     }
     Beams(mod);

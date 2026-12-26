@@ -149,7 +149,7 @@ void WearsTick(HfMod* mod, float dt)
         if (calls < 0) calls = Calls(mod, &e);
         if (!calls || e.unit(t->unit) == NULL) continue;
         if (it->looks_n > 0 && t->dressed == 0 && t->age > 0.3f) t->dressed = Dress(mod, &e, t);
-        if (it->bare && t->dressed > 0 && (t->hide_clock -= dt) <= 0.0f) { t->hide_clock = HIDE_EVERY; e.show(t->unit, 0, 1); } /* the game may show it again */
+        if (it->hide_base && t->dressed > 0 && (t->hide_clock -= dt) <= 0.0f) { t->hide_clock = HIDE_EVERY; e.show(t->unit, 0, 1); } /* the game may show it again */
         if (it->solids_n > 0 && !t->walled)
         {
             float at[3];

@@ -10,6 +10,7 @@ out=$(mktemp -d)
 mkdir "$out/save"
 python3 tools/gear.py "$forge" "$gear"/*
 python3 tests/gear_test.py "$forge" "$gear"
+python3 tests/pack_test.py
 python3 tools/gear_tables.py "$forge" src/tables.inc
 $ZIG cc -std=c11 -target x86_64-windows-gnu -shared -O2 -Wall -Werror -Wno-unused-parameter -s -I "$sdk" -o siegeworks.dll src/*.c -luser32
 rm -f ./*.lib ./*.pdb

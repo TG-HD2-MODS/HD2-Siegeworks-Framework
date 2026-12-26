@@ -1,6 +1,7 @@
 /* gear.txt: a line opens an item (`round KEY BASE`), the lines after it say what is different. Anything that is not understood
  * refuses the whole file, with the line. */
 #include "works.h"
+#include <float.h>
 
 Item* g_items[MAX_ITEMS];
 int g_item_count;
@@ -147,6 +148,14 @@ static int EditLine(Line* l, Item* it)
     {
         char* end;
         e->op = EDIT_SET;
+        if (!strncmp(l->word[2], "joint:", 6)) /* the game keeps a joint as half of its name's hash */
+        {
+            if (e->field.type != HF_TYPE_U32) return Refuse(l, "a joint does not belong in", l->word[1]);
+            l->word[2] += 6;
+            if (!Text(l, 2, e->joint, sizeof e->joint)) return 0;
+            it->edits_n++;
+            return 1;
+        }
         e->number = strtod(l->word[2], &end);
         if (*end != 0 || end == l->word[2] || !isfinite(e->number) || (e->field.type == HF_TYPE_U64 && e->number != 0.0)) /* an id is not read as a double, which has too few digits for it */
         {
@@ -189,6 +198,73 @@ static int StageLine(Line* l, Item* it)
     return 1;
 }
 
+static int MotionLine(Line* l, Item* it, MotionKind kind)
+{
+    static const int words[] = {6, 5, 6, 7, 3, 2};
+    if (!NeedKind(l, it, kind == JETS ? OF(K_PART) : kind == OPENS ? OF(K_GUN) : ENTITIES)) return 0;
+    if (l->n != words[kind]) return Refuse(l, "wrong number of words for", l->word[0]);
+    if (it->motions_n == MAX_MOTIONS) return Refuse(l, "too many motions on", it->key);
+    Motion* m = &it->motions[it->motions_n];
+    if (!Text(l, 1, m->joint, sizeof m->joint)) return 0;
+    for (int i = 0; i < it->motions_n; i++)
+    {
+        const Motion* other = &it->motions[i];
+        if (!strcmp(m->joint, other->joint) && ((kind <= OPENS && other->kind <= OPENS) ||
+            (kind >= COUNTS && other->kind >= COUNTS) || kind == other->kind))
+            return Refuse(l, "two motions change the same thing on", m->joint);
+    }
+    m->kind = kind;
+    it->motions_n++;
+    if (kind <= OPENS)
+    {
+        const char* axis = l->word[2];
+        int reverse = *axis == '-';
+        axis += reverse;
+        if (*axis < 'x' || *axis > 'z' || axis[1]) return Refuse(l, "bad axis:", l->word[2]);
+        m->axis = *axis - 'x';
+        if (kind == OPENS)
+        {
+            if (reverse) return Refuse(l, "use the sign on the angle for", m->joint);
+            if (!Floats(l, 3, 1, -FLT_MAX, FLT_MAX, &m->amount) || !Floats(l, 4, 1, 0, FLT_MAX, &m->out) ||
+                !Floats(l, 5, 1, 0, FLT_MAX, &m->back)) return 0;
+            if (m->back <= m->out) return Refuse(l, "TO must follow FROM on", m->joint);
+            it->opens = 1;
+            return 1;
+        }
+        if (!Floats(l, 3, 1, 0.1, kind == SPINS ? 60 : 360, &m->amount)) return 0;
+        if (reverse) m->amount = -m->amount;
+        if (kind == STEPS) return Floats(l, 4, 1, 0.01, 2, &m->out);
+        return Floats(l, 4, 1, 0, 10, &m->out) && Floats(l, 5, 1, 0, 10, &m->back);
+    }
+    if (kind == KICKS) return Floats(l, 2, 3, -2, 2, m->offset) && Floats(l, 5, 1, 0, 2, &m->out) && Floats(l, 6, 1, 0, 2, &m->back);
+    if (kind == COUNTS)
+    {
+        double n;
+        if (!Number(l, 2, 1, 1000, &n)) return 0;
+        if (n != (int)n) return Refuse(l, "rounds must be whole on", m->joint);
+        m->amount = (float)n;
+    }
+    return 1;
+}
+
+/* copies NEW OLD none|x|y|z SCALE X Y Z */
+static int CopyLine(Line* l, Item* it)
+{
+    if (!NeedKind(l, it, ENTITIES)) return 0;
+    if (l->n != 8) return Refuse(l, "a copy is: copies NEW OLD none|x|y|z SCALE X Y Z, not", l->word[0]);
+    if (it->copies_n == MAX_COPIES) return Refuse(l, "too many copies on", it->key);
+    Copy* c = &it->copies[it->copies_n];
+    if (!Text(l, 1, c->to, sizeof c->to) || !Text(l, 2, c->from, sizeof c->from)) return 0;
+    for (int i = 0; i < it->copies_n; i++) if (!strcmp(it->copies[i].to, c->to)) return Refuse(l, "two copies move", c->to);
+    const char* axis = l->word[3];
+    const int none = !strcmp(axis, "none");
+    if (!none && (axis[0] < 'x' || axis[0] > 'z' || axis[1])) return Refuse(l, "bad axis:", axis);
+    c->mirror = none ? -1 : axis[0] - 'x';
+    if (!Floats(l, 4, 1, 0.01, 100, &c->scale) || !Floats(l, 5, 3, -100, 100, c->at)) return 0;
+    it->copies_n++;
+    return 1;
+}
+
 static int Property(Line* l, Item* it)
 {
     const char* w = l->word[0];
@@ -208,6 +284,14 @@ static int Property(Line* l, Item* it)
     if (IS("beams", ENTITIES)) { if (WRONG || !Reference(l, 1, NULL, &it->beams)) return 0; return it->beams.item != NULL && it->beams.item->kind == K_BEAM ? 1 : Refuse(l, "not one of the file's beams:", l->word[1]); }
     if (IS("fires", OF(K_GUN))) return !WRONG && Reference(l, 1, "PROJECTILE", &it->fires);
     if (IS("sounds", OF(K_GUN))) return !WRONG && Reference(l, 1, "ITEM", &it->sounds);
+    if (!strcmp(w, "copies")) return CopyLine(l, it);
+    static const char* const motions[] = {"spins", "steps", "opens", "kicks", "counts", "jets"};
+    for (int i = SPINS; i <= JETS; i++) if (!strcmp(w, motions[i])) return MotionLine(l, it, (MotionKind)i);
+    if (IS("own_look", OF(K_PART)))
+    {
+        if (l->n != 1) return Refuse(l, "no words follow", w);
+        return it->own_look = 1;
+    }
     if (IS("model", OF(K_PART))) return !WRONG && Reference(l, 1, "ENTITY", &it->model);
     if (IS("mount", OF(K_PART)))
     {
@@ -290,7 +374,22 @@ static int Property(Line* l, Item* it)
         Look* k = &it->looks[it->looks_n++];
         return Text(l, 1, k->unit, sizeof k->unit) && Text(l, 2, k->node, sizeof k->node) && Floats(l, 3, 3, -50, 50, k->at) && Floats(l, 6, 1, -360, 360, &k->yaw) && Floats(l, 7, 1, 0.01, 100, &k->scale);
     }
-    if (IS("bare", ENTITIES)) { if (WRONG) return 0; it->bare = 1; return 1; }
+    if (IS("hide_base", ENTITIES)) { if (WRONG) return 0; return l->n == 1 ? (it->hide_base = 1) : Refuse(l, "no words follow", w); }
+    if (IS("bare", OF(K_GUN)))
+    {
+        if (WRONG) return 0;
+        if (l->n == 1 && !it->bare_slots) { it->bare_slots = 54; return 1; }
+        if (l->n == 1) return Refuse(l, "repeated bare slot on", it->key);
+        for (int k = 1; k < l->n; k++)
+        {
+            const char* w = l->word[k];
+            int slot = !strcmp(w, "underbarrel") ? 1 : !strcmp(w, "optic") ? 2 : !strcmp(w, "muzzle") ? 4 : !strcmp(w, "magazine") ? 5 : 0;
+            if (!slot) return Refuse(l, "unknown bare slot:", w);
+            if (it->bare_slots & (1 << slot)) return Refuse(l, "repeated bare slot:", w);
+            it->bare_slots |= 1 << slot;
+        }
+        return 1;
+    }
     if (IS("solid", OF(K_PART)))
     {
         if (WRONG) return 0;
@@ -358,6 +457,8 @@ static int Seats(Line* l, const Item* it)
 static int Complete(Line* l, const Item* it)
 {
     l->at = it->line;
+    if (it->own_look && (it->model.item || it->model.value)) return Refuse(l, "both own_look and model on", it->key);
+    for (int i = 0; i < it->motions_n; i++) if (it->motions[i].kind == JETS && it->jump[0] == 0) return Refuse(l, "jets need jump on", it->key);
     if (!Seats(l, it)) return 0;
     if (it->kind == K_CALL && it->runs.item == NULL && it->drops_n == 0) return Refuse(l, "this call neither drops nor runs anything:", it->key);
     if (it->kind == K_CALL && (it->title[0] == 0 || it->code[0] == 0)) return Refuse(l, "a title or a code is missing on", it->key);

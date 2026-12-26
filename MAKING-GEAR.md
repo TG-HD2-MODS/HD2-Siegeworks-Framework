@@ -99,6 +99,7 @@ On a gun or part, up to twelve lines can move named joints in its model. A joint
 | --- | --- | --- |
 | `spins JOINT AXIS TURNS UP DOWN` | Turn at 0.1 to 60 turns a second while firing. UP and DOWN give the seconds to reach full speed or stop (0 to 10). | `spins barrel -y 12 0.4 1` |
 | `steps JOINT AXIS DEGREES TIME` | Turn 0.1 to 360 degrees per shot over 0.01 to 2 seconds. Quick shots add up. | `steps drum x 60 0.2` |
+| `turns JOINT AXIS DEGREES` | Turn by this much for each step through the `swap` list, in the time `swap_key` gives. For a drum that brings the picked weapon to the front. | `turns drum y 120` |
 | `kicks JOINT X Y Z OUT BACK` | Slide up to 2 metres either way along each parent axis. OUT and BACK take 0 to 2 seconds each. A fresh shot starts wherever the joint has reached. | `kicks bolt 0 -0.12 0 0.04 0.1` |
 | `counts JOINT N` | Show the joint while at least N rounds remain (1 to 1000). It also shows when the count is unknown. | `counts shell 3` |
 | `opens JOINT AXIS DEGREES FROM TO` | Guns only. Ease open over 0.15 seconds starting at FROM, then ease shut over the last 0.15 seconds before TO. Both times are seconds into the reload. A negative angle swings the other way. | `opens breech x -45 0.2 1.4` |
@@ -179,7 +180,7 @@ A model may have a wheel, leg or barrel where the base has none, or a larger or 
 copies NEW OLD none|x|y|z SCALE X Y Z
 ```
 
-`NEW` takes `OLD`'s turn (mirrored across `x`, `y` or `z`, or unmirrored with `none`), `OLD`'s scale, and `OLD`'s local offset times `SCALE` (`0.01` to `100`, mirrored across that axis) from `X Y Z` (`-100` to `100`). An item has up to 64 of them.
+`NEW` takes `OLD`'s turn (mirrored across `x`, `y` or `z`, or unmirrored with `none`), `OLD`'s scale, and `OLD`'s local offset times `SCALE` (`0.01` to `100`, mirrored across that axis) from `X Y Z` (`-100` to `100`). An item has up to 192 of them.
 
 In `look.txt`, leave `X Y Z` out (`copies NEW OLD none|x|y|z SCALE`). `pack.py` fills in `X Y Z` so that `NEW` keeps its rest place in `model.glb` when `OLD` is at rest, and writes the full line into `gear.txt`.
 

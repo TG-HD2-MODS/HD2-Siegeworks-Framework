@@ -200,7 +200,7 @@ static int StageLine(Line* l, Item* it)
 
 static int MotionLine(Line* l, Item* it, MotionKind kind)
 {
-    static const int words[] = {6, 5, 6, 7, 3, 2};
+    static const int words[] = {6, 5, 4, 6, 7, 3, 2};
     if (!NeedKind(l, it, kind == JETS ? OF(K_PART) : kind == OPENS ? OF(K_GUN) : ENTITIES)) return 0;
     if (l->n != words[kind]) return Refuse(l, "wrong number of words for", l->word[0]);
     if (it->motions_n == MAX_MOTIONS) return Refuse(l, "too many motions on", it->key);
@@ -233,6 +233,7 @@ static int MotionLine(Line* l, Item* it, MotionKind kind)
         }
         if (!Floats(l, 3, 1, 0.1, kind == SPINS ? 60 : 360, &m->amount)) return 0;
         if (reverse) m->amount = -m->amount;
+        if (kind == TURNS) return 1; /* in the time swap_key gives */
         if (kind == STEPS) return Floats(l, 4, 1, 0.01, 2, &m->out);
         return Floats(l, 4, 1, 0, 10, &m->out) && Floats(l, 5, 1, 0, 10, &m->back);
     }
@@ -285,7 +286,7 @@ static int Property(Line* l, Item* it)
     if (IS("fires", OF(K_GUN))) return !WRONG && Reference(l, 1, "PROJECTILE", &it->fires);
     if (IS("sounds", OF(K_GUN))) return !WRONG && Reference(l, 1, "ITEM", &it->sounds);
     if (!strcmp(w, "copies")) return CopyLine(l, it);
-    static const char* const motions[] = {"spins", "steps", "opens", "kicks", "counts", "jets"};
+    static const char* const motions[] = {"spins", "steps", "turns", "opens", "kicks", "counts", "jets"};
     for (int i = SPINS; i <= JETS; i++) if (!strcmp(w, motions[i])) return MotionLine(l, it, (MotionKind)i);
     if (IS("own_look", OF(K_PART)))
     {
@@ -459,6 +460,7 @@ static int Complete(Line* l, const Item* it)
     l->at = it->line;
     if (it->own_look && (it->model.item || it->model.value)) return Refuse(l, "both own_look and model on", it->key);
     for (int i = 0; i < it->motions_n; i++) if (it->motions[i].kind == JETS && it->jump[0] == 0) return Refuse(l, "jets need jump on", it->key);
+    for (int i = 0; i < it->motions_n; i++) if (it->motions[i].kind == TURNS && it->swaps_n == 0) return Refuse(l, "turns need swap on", it->key);
     if (!Seats(l, it)) return 0;
     if (it->kind == K_CALL && it->runs.item == NULL && it->drops_n == 0) return Refuse(l, "this call neither drops nor runs anything:", it->key);
     if (it->kind == K_CALL && (it->title[0] == 0 || it->code[0] == 0)) return Refuse(l, "a title or a code is missing on", it->key);

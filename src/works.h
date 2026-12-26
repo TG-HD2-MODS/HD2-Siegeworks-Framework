@@ -11,14 +11,14 @@
 #include "hellforge_mod.h"
 #include "hellforge_content.h"
 
-#define WORKS_BUILD 3
+#define WORKS_BUILD 5
 #define MAX_ITEMS 320
 #define MAX_EDITS 28
 #define MAX_MOUNTS 6
 #define MAX_STAGES 10
 #define MAX_SWAPS 5
 #define MAX_MOTIONS 12
-#define MAX_COPIES 64
+#define MAX_COPIES 192
 #define MAX_LOOKS 4
 #define MAX_SOLIDS 8
 #define KEY_SIZE 40
@@ -42,7 +42,7 @@ typedef struct Stage { float at, a, b, every; int count; Shape shape; What what;
 
 typedef struct Swap { char name[32]; Ref round; float every; int cost; } Swap; /* every: seconds between shots, cost: rounds a shot */
 typedef struct Look { char unit[96], node[32]; float at[3], yaw, scale; } Look;
-typedef enum MotionKind { SPINS, STEPS, OPENS, KICKS, COUNTS, JETS } MotionKind;
+typedef enum MotionKind { SPINS, STEPS, TURNS, OPENS, KICKS, COUNTS, JETS } MotionKind;
 typedef struct Motion { MotionKind kind; char joint[64]; int axis, warned, unavailable; float amount, offset[3], out, back; } Motion;
 typedef struct Joint
 {

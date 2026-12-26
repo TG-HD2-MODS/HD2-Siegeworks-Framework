@@ -117,6 +117,25 @@ static void Advance(const Motion* m, Joint* j, int shots, float firing, float dt
     }
 }
 
+/* The joint shows which round is picked: always onward to the next one, also from the last back to the first. */
+static void Pick(const Motion* m, Joint* j, int picked, float seconds, float dt)
+{
+    float to = fmodf(picked*m->amount/360, 1);
+    if (isnan(j->written)) { j->value = j->start = to; j->speed = (float)picked; j->travel = 0; return; }
+    if (j->speed != (float)picked)
+    {
+        j->speed = (float)picked;
+        j->start = fmodf(j->value, 1); j->elapsed = 0;
+        j->travel = to - j->start;
+        if (j->travel*m->amount < 0) j->travel += copysignf(1, m->amount);
+    }
+    if (j->travel == 0) return;
+    j->elapsed += dt;
+    float x = seconds > 0 ? fminf(1, j->elapsed/seconds) : 1;
+    j->value = j->start + j->travel*x*x*(3-2*x);
+    if (x == 1) { j->start = j->value = to; j->travel = 0; }
+}
+
 static void Write(HfMod* mod, uint32_t unit, const Motion* m, Joint* j)
 {
     if (m->kind <= OPENS)
@@ -196,6 +215,7 @@ void MotionsTick(HfMod* mod, float dt)
                 if (!read) { int32_t* row = Magazine(mod, t->entity); rounds = row ? row[1] : -1; read = 1; }
                 j->value = rounds < 0 || rounds >= m->amount ? 1 : 0.001f;
             }
+            else if (m->kind == TURNS) Pick(m, j, t->picked, t->item->swap_time, dt);
             else if (m->kind == JETS) j->value = t->flying ? 1 : 0.001f;
             else if (m->kind == OPENS)
             {

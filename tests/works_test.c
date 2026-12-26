@@ -290,7 +290,8 @@ static void MovingParts(void)
         {"spins j z 1 0 11", "not a number"}, {"steps j z 0 1", "not a number"}, {"steps j z 361 1", "not a number"},
         {"steps j y 1 0", "not a number"}, {"steps j y 1 3", "not a number"}, {"kicks j 0 0 -3 1 1", "not a number"},
         {"kicks j 0 0 1 3 1", "not a number"}, {"kicks j 0 0 1 0 -1", "not a number"}, {"counts j 0", "not a number"},
-        {"counts j 1001", "not a number"}, {"counts j 1.5", "whole"}, {"jets j extra", "wrong number"}, {"steps j", "wrong number"}
+        {"counts j 1001", "not a number"}, {"counts j 1.5", "whole"}, {"jets j extra", "wrong number"}, {"steps j", "wrong number"},
+        {"turns j x 90", "need swap"}, {"turns j w 90", "bad axis"}, {"turns j x 0", "not a number"}, {"turns j x 90 1", "wrong number"}, {"turns j x 90\nsteps j x 9 1", "same thing"}
     };
     char text[512] = PART;
     for (size_t i = 0; i < sizeof invalid/sizeof invalid[0]; i++)
@@ -352,6 +353,34 @@ static void MovingParts(void)
     CHECK(nodes[1][1].reads == 1 && nodes[1][1].pose[9] == 4 && drum->writes == writes && missing_joints == 1);
     TracksClear(MOD, 1); Remove(50); Remove(51); free(it); g_item_count = before;
     type_hook = NULL; fire_hook = NULL;
+}
+
+/* a drum of three weapons: each step brings the next one to the front, and the last is followed by the first */
+static void Turns(void)
+{
+    Gear gear = {.mod = "t"};
+    char why[256] = "";
+    int before = g_item_count;
+    if (!GearParse(&gear, PART "turns wheel -y 120\nswap A 5 1 1\nswap B 6 1 1\nswap C 7 1 1\nswap_key 1 1\n", why, sizeof why)) { CHECK(0); puts(why); return; }
+    Item* it = g_items[before];
+    it->id = it->entity = 123;
+    map_rows[50][0] = map_rows[50][1] = 50;
+    memset(nodes, 0, sizeof nodes);
+    TestNode* wheel = nodes[0];
+    wheel->pose[0] = wheel->pose[4] = wheel->pose[8] = 1;
+    HfSpawnEvent spawn = {.resource = 123, .entity = 50};
+    TracksSpawned(MOD, &spawn);
+    Track* t = TrackOf(50); CHECK(t != NULL);
+    if (!t) return;
+    t->unit = 1050;
+    #define TURNED(turns) CHECK(fabsf(fabsf(wheel->rotation[1]) - fabsf(sinf((turns)*3.14159265f))) < .0001f)
+    MotionsTick(MOD, .1f); TURNED(0);
+    t->picked = 1; MotionsTick(MOD, .5f); TURNED(1/6.f); MotionsTick(MOD, .6f); TURNED(1/3.f);
+    t->picked = 2; MotionsTick(MOD, 2); TURNED(2/3.f);
+    t->picked = 0; MotionsTick(MOD, .5f); TURNED(5/6.f); /* onward, not back */
+    MotionsTick(MOD, 1); TURNED(0);
+    #undef TURNED
+    TracksClear(MOD, 1); Remove(50); free(it); g_item_count = before;
 }
 
 /* joints of our own that follow the base's, larger and mirrored */
@@ -460,7 +489,7 @@ int main(int argc, char** argv)
     api.hook_function = Hook; api.spawn_explosion = Boom; api.spawn_projectile = Fall; api.apply_status = Status; api.find_entities = Find; api.send = Send; api.booster_active = BoosterActive; api.get_live = GetLive; api.set_live = SetLive;
     api.add_screen = AddScreen; api.screen_show = ScreenShow;
 
-    MovingParts(); Breech(); Copies();
+    MovingParts(); Breech(); Turns(); Copies();
     if (argc == 2 && !strcmp(argv[1], "--motions")) { puts(bad ? "motions failed" : "motions ok"); return bad != 0; }
     Refused("", "heading"); Refused(H "round a 13\n  hits @b\n", "line 3"); Refused(H "round a 13\nround a 13\n", "two called"); Refused(H "sett x\n", "nothing is open"); Refused(H "round a 13\n  set DamageInfo.stagger 5\n", "not in its table");
     Refused(H "round a 13\n  set ProjectileSettings.nothing 5\n", "no such field"); Refused(H "round a 13\n  cooldown 5\n", "does not belong"); Refused(H "round a 13\n  title \"x\n", "quote"); Refused(H "call a ORBITAL_LASER\n  title \"x\"\n  code UDL\n", "neither drops");

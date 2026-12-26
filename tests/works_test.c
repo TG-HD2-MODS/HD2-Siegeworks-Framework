@@ -153,9 +153,10 @@ static TestNode* TestJoint(uint32_t u, int n)
     CHECK(Unit(u) && u >= 1000 && u < 1000 + ROOM && n >= 0 && n < 4);
     return &all_nodes[u-1000][n];
 }
+static float worn_pose[15];
 static void SetPose(uint32_t u, int32_t n, const float* p)
 {
-    if (u >= 2000) return;
+    if (u >= 2000) { memcpy(worn_pose, p, 60); return; }
     if (u == 1050 || n > 0) { TestNode* j = TestJoint(u, n); j->writes++; memcpy(j->pose, p, 60); return; }
     CHECK(n == 0 && rides_on[u - 1000] != 0);
     placed++;
@@ -509,6 +510,13 @@ int main(int argc, char** argv)
         g_item_count = before;
     }
 
+    /* names of joints the game has can be long */
+    {
+        static Gear g; char why[256] = ""; int before = g_item_count; strcpy(g.mod, "t");
+        CHECK(GearParse(&g, H "part a 5\n  copies wheel attach_fx_r_forward_down_thrusters_2 none 1 0 0 0\n", why, sizeof why));
+        g_item_count = before;
+    }
+
     mods[0] = (HfModInfo){.id = "tg.super-heavy-gear", .folder = argv[1]};
     mods[1] = (HfModInfo){.id = "tg.siegeworks", .folder = "."};
     mods[2] = (HfModInfo){.id = "tg.siege-burner", .folder = argv[2]};
@@ -619,6 +627,25 @@ int main(int argc, char** argv)
     CHECK(Hit(1, 100, 1) == 55 && Hit(1, -1, 1) == -1 && Hit(2, 100, 1) == 100 && fabs(sprint - 0.75) < 0.01);
     booster_on = (uint32_t)Get("heavy_crew")->id; Run(0.5f); CHECK(Hit(1, 100, 4) == 28 && fabs(recoil - 0.65) < 0.01);
     memset(bags[1], 0xFF, 0x30); booster_on = 0; Run(0.5f); CHECK(Hit(1, 100, 4) == 100 && sprint == 1.0);
+
+    /* a model that is worn: a turn, a place and a size on its node, put on again when the game changes the unit */
+    {
+        Item* it = Get("shield_wall"); const Item kept = *it; Gear* gear = &g_gear[1]; char package[96]; strcpy(package, gear->package); strcpy(gear->package, "p");
+        it->solids_n = 0; it->looks_n = 1; it->looks[0] = (Look){.unit = "m", .node = "-", .at = {1, 0, 3}, .yaw = 90, .scale = 2};
+        boxes = gone = 0; Put(40, it->entity, 90, 0, 0); Run(1);
+        CHECK(boxes == 1 && TrackOf(40)->dressed == 1);
+        CHECK(fabsf(worn_pose[1] - 1) < 0.001f && fabsf(worn_pose[3] + 1) < 0.001f && worn_pose[8] == 1 && worn_pose[9] == 1 && worn_pose[10] == 0 && worn_pose[11] == 3 && worn_pose[12] == 2 && worn_pose[14] == 2);
+        TrackOf(40)->wears_unit = 7; Run(0.1f); CHECK(boxes == 2 && gone == 1 && TrackOf(40)->looks_up == 1);
+        /* the game gives its number to other gear before the next look */
+        const Item* belt = Get("belt_rifle");
+        Remove(40); Put(40, belt->entity, 90, 0, 0); CHECK(gone == 2 && TrackOf(40)->item == belt && TrackOf(40)->units_n == 0);
+        Remove(40); Run(0.5f); *it = kept; strcpy(gear->package, package);
+    }
+    /* a friend's jump mech: its jets burn while it rises */
+    others = 45; Put(46, Get("jump_mech")->entity, 90, 0, 5); Run(1); CHECK(!TrackOf(46)->mine && !TrackOf(46)->flying);
+    for (int i = 0; i < 10; i++) { poses[46][14] += 0.8f; Run(0.1f); } CHECK(TrackOf(46)->flying);
+    for (int i = 0; i < 10; i++) { poses[46][14] += 0.1f; Run(0.1f); } CHECK(!TrackOf(46)->flying);
+    Remove(46); Run(0.5f); others = ROOM;
     State(HF_STATE_SHIP); CHECK(recoil == 1.0 && TrackOf(10) == NULL);
 
     /* a friend who joined: the strike is asked of the host, and another's arm shows what they picked */

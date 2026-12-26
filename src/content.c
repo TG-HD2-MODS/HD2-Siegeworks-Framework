@@ -7,12 +7,14 @@ uint64_t RefId(Ref ref)
     if (ref.item == NULL) return ref.value;
     return ref.item->kind == K_GUN || ref.item->kind == K_PART ? ref.item->entity : ref.item->id;
 }
+/* An item of the armory by its type, also when it is a gun of the file. */
+static uint32_t ItemId(Ref ref) { return (uint32_t)(ref.item != NULL ? ref.item->id : ref.value); }
 static const char* Said(const char* text) { return text[0] != 0 ? text : NULL; }
 
 /* The first thing it is made of that was not added, or NULL. */
 static const char* Missing(const Item* it)
 {
-    const Ref* const refs[] = {&it->hurt, &it->hits, &it->ends, &it->looks_like, &it->fires, &it->flies, &it->runs, &it->after, &it->beams};
+    const Ref* const refs[] = {&it->hurt, &it->hits, &it->ends, &it->looks_like, &it->fires, &it->flies, &it->runs, &it->after, &it->beams, &it->model, &it->sounds, &it->needs};
     for (size_t i = 0; i < sizeof refs / sizeof refs[0]; i++) if (!RefGood(*refs[i])) return refs[i]->item->key;
     for (int i = 0; i < it->mounts_n; i++) if (!RefGood(it->mounts[i].ref)) return it->mounts[i].ref.item->key;
     for (int i = 0; i < it->drops_n; i++) if (!RefGood(it->drops[i])) return it->drops[i].item->key;
@@ -87,7 +89,7 @@ static void AddPart(const HfApi* hf, HfMod* mod, Item* it)
 static void AddGun(const HfApi* hf, HfMod* mod, Item* it)
 {
     HfWeapon w = {.size = sizeof w, .base = (uint32_t)it->base.value, .unit = it->name, .own_components = Owned(it), .designation = Said(it->named), .name = it->title, .description = Said(it->about), .own_all = 1,
-                  .projectile = (uint32_t)RefId(it->fires), .sound_from = (uint32_t)it->sounds.value, .beam = (uint32_t)RefId(it->beams)};
+                  .projectile = (uint32_t)RefId(it->fires), .sound_from = ItemId(it->sounds), .beam = (uint32_t)RefId(it->beams)};
     it->id = hf->add_weapon(mod, &w);
     it->entity = it->id != 0 ? hf->weapon_entity((uint32_t)it->id) : 0;
     if (it->entity == 0) it->id = 0;
@@ -98,7 +100,7 @@ static void AddCall(const HfApi* hf, HfMod* mod, Item* it, uint32_t under, int p
 {
     static const uint64_t quiet[1] = {0x09F0FA5A99510465ull}; /* what the smoke strike sends, without what it would drop */
     HfStratagem s = {.size = sizeof s, .base = (uint32_t)it->base.value, .name = it->name, .title = it->title, .description = Said(it->about), .code = it->code, .cooldown = it->cooldown, .uses = it->uses,
-                     .payload = quiet, .payload_count = 1, .loads_item = (uint32_t)it->needs.value, .category = it->category, .beam = it->beacon, .flags = it->traits, .selection_category = under, .selection_order = place};
+                     .payload = quiet, .payload_count = 1, .loads_item = ItemId(it->needs), .category = it->category, .beam = it->beacon, .flags = it->traits, .selection_category = under, .selection_order = place};
     if (it->drops_n > 0)
     {
         for (int i = 0; i < it->drops_n; i++) it->payload[i] = RefId(it->drops[i]);
@@ -180,7 +182,7 @@ void ContentAdd(const HfApi* hf, HfMod* mod)
         uint32_t under = 0;
         snprintf(name, sizeof name, "%s/heading", gear->mod);
         HfStratagemCategory c = {sizeof c, .name = name, .title = gear->heading, .sort_order = gear->order};
-        for (int k = 0; k < g && under == 0; k++) if (!strcmp(g_gear[k].heading, gear->heading)) { under = headings[k]; place = places[k]; } /* gear of one heading stands together */
+        for (int k = g - 1; k >= 0 && under == 0; k--) if (!strcmp(g_gear[k].heading, gear->heading)) { under = headings[k]; place = places[k]; } /* gear of one heading stands together */
         if (under == 0) under = hf->add_stratagem_category(mod, &c);
         for (int i = gear->first; i < gear->first + gear->count; i++)
         {

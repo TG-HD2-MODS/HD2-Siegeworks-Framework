@@ -128,7 +128,7 @@ python3 tools/pack.py <mod folder> <output folder> [--weapons FOLDER] [--forge <
 ```
 
 - `--weapons FOLDER` adds another folder of `KEY/` subfolders (repeat it for more than one).
-- `--forge FOLDER` points to the HellForge source folder. `pack.py` needs it when `KEY`'s base is a HellForge name rather than `0x...`.
+- `--forge FOLDER` points to the HellForge source folder. `pack.py` needs it when `KEY`'s base is a HellForge name, or a gun given by its `ITEM` number.
 - For a `part` with `model.glb`, `pack.py` adds `own_look` to `gear.txt` if it is not already there. If a `gun` has no `model.glb` and no entry in `hellforge-data.json` yet, `pack.py` writes a `unit` copy of its base.
 - Model it in the base's own space, in metres, with the grip where the base has it: the hands and the clips stay the base's.
 
@@ -188,7 +188,7 @@ In `look.txt`, leave `X Y Z` out (`copies NEW OLD none|x|y|z SCALE`). `pack.py` 
 
 ### Naming a joint in set
 
-Fields that hold a 32-bit joint ID take `joint:NAME` (`NAME` up to 31 characters, or `0x...`). Siegeworks hashes `NAME` to the joint ID:
+Fields that hold a 32-bit joint ID take `joint:NAME` (`NAME` up to 63 characters, or `0x...`). Siegeworks hashes `NAME` to the joint ID:
 
 ```
 set ProjectileWeapon.fire_node joint:muzzle2

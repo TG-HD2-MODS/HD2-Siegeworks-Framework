@@ -68,6 +68,16 @@ class Game:
         self.rounds = {p["type"]: p for p in refs["projectiles"]}
         self.blasts = {e["type"]: e for e in refs["explosions"]}
 
+    def gun(self, base):
+        """The entity of a gun's base: HellForge's name for the item, the item's number, or already the entity's."""
+        if base.startswith("0x"):
+            value = int(base, 0)
+            if value >> 32:
+                return value
+            name = next((n for n, v in self.names.items() if v == value and n.startswith("ITEM_") and "ENTITY_" + n[5:] in self.names), "")
+            return self.names.get("ENTITY_" + name[5:])
+        return self.names.get("ENTITY_" + base.removeprefix("ITEM_"), self.names.get(base))
+
     def sold(self, label):
         """Whether a label such as "GP-20 Ultimatum (impact)" is a premium item's."""
         return any(label == s or label.startswith((s + " ", s + "/")) for s in self.sold_items)
@@ -140,7 +150,7 @@ def check(game, gear):
             if what in ("PROJECTILE", "EXPLOSION") and kind != "strike" and packages and not any(int(p, 0) in loaded for p in packages):
                 refuse(item, f"{what.lower()} {word} needs package {packages[0]}, which is not held")
         if kind == "gun":
-            entity = base if item["base"].startswith("0x") else game.names.get("ENTITY_" + item["base"].removeprefix("ITEM_"))
+            entity = game.gun(item["base"])
             copy, archives = units.pop(f"{gear.id}/{item['key']}", (None, 0))
             name = f"{gear.id}/{item['key']}"
             if name in models:

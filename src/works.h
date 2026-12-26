@@ -11,8 +11,8 @@
 #include "hellforge_mod.h"
 #include "hellforge_content.h"
 
-#define WORKS_BUILD 5
-#define MAX_ITEMS 320
+#define WORKS_BUILD 6
+#define MAX_ITEMS 1024
 #define MAX_EDITS 28
 #define MAX_MOUNTS 6
 #define MAX_STAGES 10
@@ -34,14 +34,14 @@ struct Item;
 typedef struct Ref { struct Item* item; uint64_t value; } Ref; /* another item of the file, or one of the game's ids. Both empty: none */
 
 typedef enum EditOp { EDIT_SET, EDIT_SCALE, EDIT_TAKE } EditOp;
-typedef struct Edit { EditOp op; HfField field; size_t record; const char* name; double number; Ref ref; char joint[32]; int written, refused; double last; } Edit; /* joint: a joint's name instead of a number */
+typedef struct Edit { EditOp op; HfField field; size_t record; const char* name; double number; Ref ref; char joint[64]; int written, refused; double last; } Edit; /* joint: a joint's name instead of a number */
 
 typedef enum Shape { SHAPE_POINT, SHAPE_SCATTER, SHAPE_LINE, SHAPE_ACROSS, SHAPE_RING, SHAPE_COUNT } Shape;
 typedef enum What { WHAT_BLAST, WHAT_SHELL, WHAT_BURN, WHAT_COUNT } What;
 typedef struct Stage { float at, a, b, every; int count; Shape shape; What what; Ref ref; } Stage; /* seconds, metres */
 
 typedef struct Swap { char name[32]; Ref round; float every; int cost; } Swap; /* every: seconds between shots, cost: rounds a shot */
-typedef struct Look { char unit[96], node[32]; float at[3], yaw, scale; } Look;
+typedef struct Look { char unit[96], node[64]; float at[3], yaw, scale; } Look;
 typedef enum MotionKind { SPINS, STEPS, TURNS, OPENS, KICKS, COUNTS, JETS } MotionKind;
 typedef struct Motion { MotionKind kind; char joint[64]; int axis, warned, unavailable; float amount, offset[3], out, back; } Motion;
 typedef struct Joint
@@ -49,15 +49,15 @@ typedef struct Joint
     int node, scaled_axes; float rest[4], at[3], scale[3];
     float value, start, travel, elapsed, speed, written;
 } Joint;
-typedef struct Copy { char to[32], from[32]; int mirror, warned; float scale, at[3]; } Copy; /* mirror: the axis it is mirrored along, or -1 */
+typedef struct Copy { char to[64], from[64]; int mirror, warned; float scale, at[3]; } Copy; /* mirror: the axis it is mirrored along, or -1 */
 typedef struct Solid { float at[3], half[3], yaw; } Solid;
 /* seat: a manned gun on a slot the game leaves empty, at a place of the vehicle's node (metres; turn: degrees, 0 faces its front). */
-typedef struct Mounted { uint32_t slot; Ref ref; int seat; char node[32]; float at[3], turn; } Mounted;
+typedef struct Mounted { uint32_t slot; Ref ref; int seat; char node[64]; float at[3], turn; } Mounted;
 
 typedef struct Item
 {
     Kind kind;
-    char key[KEY_SIZE], name[128];      /* name: the mod's id and the key, what HellForge knows it by */
+    char key[KEY_SIZE], name[144];      /* name: the mod's id and the key, what HellForge knows it by */
     int line;
     Ref base;
     float scale;                        /* a hurt's */
@@ -146,15 +146,15 @@ typedef struct Track
     volatile _Atomic int motion_shots;
     Joint joints[MAX_MOTIONS]; uint32_t motion_unit;
     float motion_age, firing_window, refresh, reload_time, unit_retry; int retry;
-    int16_t copy_to[MAX_COPIES], copy_from[MAX_COPIES]; uint32_t copy_unit; /* copies.c */
+    int16_t copy_to[MAX_COPIES], copy_from[MAX_COPIES]; uint32_t copy_unit; float copy_retry; /* copies.c */
     uint32_t carrier;
     int seated; /* seats.c: 1 placed, -1 missing joint or ordinary mount */
-    float fuel; int flying, held_key;  /* moves.c */
-    uint32_t units[MAX_LOOKS + MAX_SOLIDS]; int units_n, looks_up, dressed, walled; float hide_clock, still, last[3]; /* wears.c. dressed: 1 yes, -1 it stays as it is */
+    float fuel; int flying, held_key; float high, high_clock;  /* moves.c */
+    uint32_t wears_unit, units[MAX_LOOKS + MAX_SOLIDS]; int units_n, looks_up, dressed, walled; float hide_clock, still, last[3]; /* wears.c. dressed: 1 yes, -1 it stays as it is */
     float feed_clock; int fed;
     float age;
 } Track;
-#define MAX_TRACKS 128
+#define MAX_TRACKS 512
 extern Track g_tracks[MAX_TRACKS];
 Track* TrackOf(uint32_t entity);
 void TracksSpawned(HfMod* mod, const HfSpawnEvent* e);

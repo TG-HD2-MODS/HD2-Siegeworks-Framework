@@ -43,12 +43,23 @@ static void Jump(HfMod* mod, Track* t, float dt)
     if (aboard) HudFuel(t->fuel / j[2]);
 }
 
+/* Another player's mech: only its place comes over the network, so its jets burn while it rises faster than it can climb. */
+static void Watch(HfMod* mod, Track* t, float dt)
+{
+    float at[3];
+    if ((t->high_clock += dt) < 0.2f || !Facing(mod, t->unit, at, NULL)) return;
+    t->flying = t->high != 0.0f && (at[2] - t->high) / t->high_clock > 0.4f * t->item->jump[0];
+    t->high = at[2];
+    t->high_clock = 0.0f;
+}
+
 void MovesTick(HfMod* mod, float dt)
 {
     for (int i = 0; i < MAX_TRACKS; i++)
     {
         Track* t = &g_tracks[i];
-        if (t->entity == 0 || !t->mine) continue;
+        if (t->entity == 0) continue;
+        if (!t->mine) { if (t->item->jump[0] > 0.0f && t->unit != 0) Watch(mod, t, dt); continue; }
         if (t->item->jump[0] > 0.0f) Jump(mod, t, dt);
         if (t->brace > 0.0f && t->item->mounts_n > 0)
         {

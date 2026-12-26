@@ -635,12 +635,12 @@ def build(mod, out, roots, forge):
                 if not has_model and (kind=="part" or old or any(r.get("model") and r.get("name")==prefix
                         for p in patches for r in p.get("resources",[]))):
                     continue
-                if base.startswith("0x"):
+                if base.startswith("0x") and (kind=="part" or int(base,0)>>32):
                     entity = int(base,0)
                 else:
                     require(forge, f"--forge needed for {base}")
                     game = game or gear.Game(forge)
-                    entity = game.names.get("ENTITY_"+base.removeprefix("ITEM_"), game.names.get(base))
+                    entity = game.gun(base) if kind=="gun" else game.names.get("ENTITY_"+base, game.names.get(base))
                     require(entity is not None, f"unknown base {base}")
                 unit = gear.MODEL.get(entity,entity) if kind=="gun" else entity
                 archives = []

@@ -58,13 +58,15 @@ static int Dress(HfMod* mod, const Engine* e, Track* t)
         const Look* k = &t->item->looks[i];
         uint32_t node = 0, name = (uint32_t)(hf->resource_hash(k->node) >> 32), unit;
         float start[16], a = k->yaw * 0.017453293f, c = cosf(a) * k->scale, s = sinf(a) * k->scale;
-        const float local[16] = {c, s, 0, 0, -s, c, 0, 0, 0, 0, k->scale, 0, k->at[0], k->at[1], k->at[2], 1};
+        const float turned[16] = {c, s, 0, 0, -s, c, 0, 0, 0, 0, k->scale, 0, 0, 0, 0, 1};
+        /* On the node: three rows of a turn, the place and the size, which is not the matrix a unit is spawned with. */
+        const float local[16] = {cosf(a), sinf(a), 0, -sinf(a), cosf(a), 0, 0, 0, 1, k->at[0], k->at[1], k->at[2], k->scale, k->scale, k->scale, 0};
         if (strcmp(k->node, "-") != 0)
         {
             if (!e->has(t->unit, name)) { hf->log(mod, "%s: has NO node %s for %s", t->item->key, k->node, k->unit); continue; }
             node = e->node(t->unit, name);
         }
-        memcpy(start, local, sizeof start);
+        memcpy(start, turned, sizeof start);
         memcpy(start + 12, at + 12, 3 * sizeof(float));
         unit = Spawn(mod, e, k->unit, start);
         if (unit == 0) { hf->log(mod, "%s: its model %s is NOT there", t->item->key, k->unit); continue; }
@@ -148,6 +150,12 @@ void WearsTick(HfMod* mod, float dt)
         if (it->looks_n == 0 && it->solids_n == 0) continue;
         if (calls < 0) calls = Calls(mod, &e);
         if (!calls || e.unit(t->unit) == NULL) continue;
+        if (t->wears_unit != t->unit) /* the game gave it another unit: what it wore goes with the old one */
+        {
+            WearsOff(mod, t, 0);
+            t->dressed = t->walled = t->looks_up = 0;
+            t->wears_unit = t->unit;
+        }
         if (it->looks_n > 0 && t->dressed == 0 && t->age > 0.3f) t->dressed = Dress(mod, &e, t);
         if (it->hide_base && t->dressed > 0 && (t->hide_clock -= dt) <= 0.0f) { t->hide_clock = HIDE_EVERY; e.show(t->unit, 0, 1); } /* the game may show it again */
         if (it->solids_n > 0 && !t->walled)

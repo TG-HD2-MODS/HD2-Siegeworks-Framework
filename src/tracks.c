@@ -20,7 +20,14 @@ void TracksSpawned(HfMod* mod, const HfSpawnEvent* e)
 {
     Item* it = NULL;
     for (int i = 0; i < g_item_count && it == NULL; i++) if (g_items[i]->entity == e->resource && e->resource != 0) it = g_items[i];
-    if (it == NULL || !Special(it) || TrackOf(e->entity) != NULL) return;
+    if (it == NULL || !Special(it)) return;
+    Track* old = TrackOf(e->entity);
+    if (old != NULL)
+    {
+        if (old->item == it && old->network == e->network) return;
+        WearsOff(mod, old, 0); /* gone since the last look, and the game gave its number to this one */
+        memset(old, 0, sizeof *old);
+    }
     for (int i = 0; i < MAX_TRACKS; i++)
     {
         Track* t = &g_tracks[i];

@@ -13,12 +13,14 @@ uint32_t JointId(HfMod* mod, const char* name)
 static void Bind(HfMod* mod, Track* t, HfFn_UnitHasNode has, HfFn_UnitNode node)
 {
     Item* it = t->item;
+    t->copy_retry = 0.0f;
     for (int i = 0; i < it->copies_n; i++)
     {
         Copy* c = &it->copies[i];
         const uint32_t to = JointId(mod, c->to), from = JointId(mod, c->from);
         const char* missing = !has(t->unit, to) ? c->to : !has(t->unit, from) ? c->from : NULL;
         t->copy_from[i] = missing ? -1 : (int16_t)node(t->unit, from);
+        if (missing && t->age < 10.0f) t->copy_retry = t->age + 1.0f; /* its joints may not be there yet */
         t->copy_to[i] = missing ? -1 : (int16_t)node(t->unit, to);
         if (missing && !c->warned) { c->warned = 1; HF_API(mod)->log(mod, "%s: has NO joint %s, so %s stays still", it->key, missing, c->to); }
     }
@@ -38,7 +40,7 @@ void CopiesTick(HfMod* mod)
         Track* t = &g_tracks[i];
         if (!t->entity || !t->item->copies_n) continue;
         if (!t->unit || !alive(t->unit)) { t->copy_unit = 0; continue; }
-        if (t->copy_unit != t->unit) Bind(mod, t, has, node);
+        if (t->copy_unit != t->unit || (t->copy_retry > 0.0f && t->age >= t->copy_retry)) Bind(mod, t, has, node);
         for (int k = 0; k < t->item->copies_n; k++)
         {
             const Copy* c = &t->item->copies[k];

@@ -108,6 +108,89 @@ A breech closes as soon as the reload stops. Each machine follows the reload sta
 
 Turn about the joint's own x, y or z axis. A minus sign reverses the turn. A barrel keeps spinning up for a quarter second after a shot, or twice the last gap between shots if longer, up to one second. Beam and flame weapons skip the projectile fire hook, so their shots cannot drive `spins`, `steps` or `kicks`.
 
+## A weapon of your own, with its own model
+
+`tools/pack.py` turns a 3D model and its textures into a Siegeworks mod. It needs Python with NumPy and Pillow.
+
+Put each weapon or part in `weapons/KEY/` inside your mod folder, where `KEY` is a `gun` or `part` item:
+
+| File | |
+|---|---|
+| `model.glb` | embedded glTF 2.0 model (triangles with positions, normals and `TEXCOORD_0`) |
+| `look.txt` | optional options for `pack.py`, and extra lines for `gear.txt` |
+| `gear.txt` | optional item lines, appended to the mod's `gear.txt` (must include `KEY`) |
+
+Pack the mod into a new or empty folder (outside `<mod folder>` and any `--weapons` folder):
+
+```
+python3 tools/pack.py <mod folder> <output folder> [--weapons FOLDER] [--forge <HellForge source folder>]
+```
+
+- `--weapons FOLDER` adds another folder of `KEY/` subfolders (repeat it for more than one).
+- `--forge FOLDER` points to the HellForge source folder. `pack.py` needs it when `KEY`'s base is a HellForge name rather than `0x...`.
+- For a `part` with `model.glb`, `pack.py` adds `own_look` to `gear.txt` if it is not already there. If a `gun` has no `model.glb` and no entry in `hellforge-data.json` yet, `pack.py` writes a `unit` copy of its base.
+- Model it in the base's own space, in metres, with the grip where the base has it: the hands and the clips stay the base's.
+
+### Joints and mesh names
+
+A mesh node's name sets which joint it rides on, its LOD level and whether it is a shadow mesh: `JOINT[_lod1.._lod7][_shadow]`. Blender's trailing `.001`, `.002` and so on are stripped first.
+
+| Mesh name | Joint it rides on |
+|---|---|
+| `NAME` | that named joint of the base skeleton |
+| `Bone_xxxxxxxx` or `0x...` | that nameless joint of the base skeleton (8 hex digits) |
+| `+NAME` | a joint of your own made by an empty `+NAME@PARENT` |
+| anything else, or unnamed | the parent node's joint, or the fallback joint (`boss`, else `skeleton`, else `root`, else the first joint) |
+
+Meshes with no `_lodN` suffix are LOD 0. `_lod1` through `_lod7` give lower-detail LODs, and every LOD from `0` up to the highest used must be present. `_shadow` marks a shadow mesh.
+
+### Empties
+
+An empty (a node with no mesh) whose name starts with `=` or `+` changes the skeleton:
+
+| Empty | What it does |
+|---|---|
+| `=JOINT` | puts a joint of the base in another place (its children move with it; its turn stays). Only a joint that animation clips do not move can be moved |
+| `+NAME@PARENT` | makes a joint of your own under `PARENT` (a base joint, `Bone_xxxxxxxx`, `0x...` or another `NAME` of yours). `NAME` is 1 to 31 letters, digits or `_`. It can turn, not stretch or mirror. A mesh `+NAME` rides on it |
+
+A gun with a longer barrel needs `=attach_muzzle` at its tip, or the flash stays at the base's. With `bare`, also put `+muzzle@attach_muzzle` there: the game's weapons fire from a joint called `muzzle`, which otherwise comes with the muzzle attachment.
+
+### Words in look.txt
+
+| Line | |
+|---|---|
+| `skeleton ID` | use another entity's skeleton from `tools/skeletons.json` (`0x...` or a number) instead of the item's base |
+| `size N` | texture size in pixels (rounded down to a power of two, up to `2048`). Otherwise uses the base colour texture's size (up to `2048`), or `64` |
+| `zones N` | number of paint zones per material, `1` to `8` (default `8`) |
+| `still` | do not copy animations from the base |
+
+Every other line in `look.txt` goes into `gear.txt` under `KEY`.
+
+### Paint and lamps
+
+- A glowing material (`emissiveFactor` above zero) becomes a lamp (`glow` material) with flat 64x64 textures in its emissive colour.
+- Otherwise, `pack.py` reads the base colour, roughness, metal and normal textures (and ambient occlusion, if any). The game's weapon paint has no colour texture, only 8 paints and a mask for each. So `pack.py` groups what the model shows into up to `8` (or `zones`) paints (`paint`, `gloss` or `metal`, largest first) and writes a normal/AO/smoothness texture, half-size zone masks and a material LUT. Small accents in a colour of their own keep their paint. Shades within one paint are lost, so keep a design to about eight colours, or use two materials.
+
+### Copying a base joint
+
+A model may have a wheel, leg or barrel where the base has none, or a larger or mirrored one. The base's clips know nothing of a joint of yours, so `copies` drives it from a base joint `OLD` each frame:
+
+```
+copies NEW OLD none|x|y|z SCALE X Y Z
+```
+
+`NEW` takes `OLD`'s turn (mirrored across `x`, `y` or `z`, or unmirrored with `none`), `OLD`'s scale, and `OLD`'s local offset times `SCALE` (`0.01` to `100`, mirrored across that axis) from `X Y Z` (`-100` to `100`). An item has up to 64 of them.
+
+In `look.txt`, leave `X Y Z` out (`copies NEW OLD none|x|y|z SCALE`). `pack.py` fills in `X Y Z` so that `NEW` keeps its rest place in `model.glb` when `OLD` is at rest, and writes the full line into `gear.txt`.
+
+### Naming a joint in set
+
+Fields that hold a 32-bit joint ID take `joint:NAME` (`NAME` up to 31 characters, or `0x...`). Siegeworks hashes `NAME` to the joint ID:
+
+```
+set ProjectileWeapon.fire_node joint:muzzle2
+```
+
 ## Extra seats
 
 The number of seats a vehicle has is fixed in the game. A manned gun brings its own, so an extra seat is a manned gun that rides on the vehicle.

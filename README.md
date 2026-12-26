@@ -1,10 +1,10 @@
 # Siegeworks
 
-Pre-Release Build 3
+Pre-Release Build 4
 
-Runs heavy gear for Helldivers 2 that is written in plain text files. HellForge can add weapons, vehicles and stratagems. Siegeworks adds what it has no call for: arms that swap weapons, jump jets, legs that brace for a shot, bombs that stick, strikes on a timer, solid walls, worn plates and extra seats on vehicles.
+Runs heavy gear for Helldivers 2 that is written in plain text files. HellForge can add weapons, vehicles and stratagems. Siegeworks adds what it has no call for: arms that swap weapons, jump jets, legs that brace for a shot, bombs that stick, strikes on a timer, solid walls, worn plates, extra seats on vehicles, and weapons with a model and moving parts of their own.
 
-**For HellForge 0.6.0-nightly.20261221.** Nothing here has run in the game yet.
+**For HellForge 0.6.0-nightly.20261221.** It loads in the game. Models of your own and moving parts are new in this build and not seen in the game yet.
 
 Siegeworks does nothing by itself. Install at least one set of gear beside it, such as [Super Heavy Gear](https://github.com/TG-HD2-MODS/HD2-Super-Heavy-Weaponry-Overhaul-Mod/tree/main/gear/super-heavy) or [Siege Burner](https://github.com/TG-HD2-MODS/HD2-Super-Heavy-Weaponry-Overhaul-Mod/tree/main/gear/siege-burner).
 

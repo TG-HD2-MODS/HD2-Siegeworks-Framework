@@ -170,7 +170,7 @@ def walk(doc):
 
 def quaternion(rot):
     """The turn of a rotation matrix, from its largest part, so half turns work too."""
-    require(np.allclose(rot @ rot.T, np.eye(3), atol=1e-3) and np.linalg.det(rot) > 0, "a joint can turn, but not stretch or mirror")
+    require(np.allclose(rot @ rot.T, np.eye(3), atol=1e-3) and np.linalg.det(rot) > 0, "a joint can turn, but not stretch or mirror (one under a stretched joint turns as that one does)")
     xx, yy, zz = np.diag(rot)
     q = [np.array([1+xx-yy-zz, rot[1,0]+rot[0,1], rot[0,2]+rot[2,0], rot[2,1]-rot[1,2]]),
          np.array([rot[1,0]+rot[0,1], 1-xx+yy-zz, rot[2,1]+rot[1,2], rot[0,2]-rot[2,0]]),
@@ -215,7 +215,12 @@ def own_joints(doc, rows, nodes, rest, names):
             names[key] = len(nodes) + 1
             rest[names[key]] = world
             nodes[i-1].setdefault("children", []).append(len(nodes))
-            nodes.append(dict(name=key, translation=local[:3,3].tolist(), rotation=quaternion(local[:3,:3])))
+            quaternion(world[:3,:3])
+            size = np.linalg.norm(local[:3,:3], axis=0) # undoes a stretch of its parent
+            node = dict(name=key, translation=local[:3,3].tolist(), rotation=quaternion(local[:3,:3] / size))
+            if not np.allclose(size, 1, atol=1e-4):
+                node["scale"] = size.tolist()
+            nodes.append(node)
 
 
 def copy_line(line, rows, nodes, names):
@@ -227,8 +232,8 @@ def copy_line(line, rows, nodes, names):
     old = plain(old)
     require(new in names and names[new] >= len(rows), f"{new} is not a joint of our own")
     require(old in names and names[old] < len(rows), f"no joint {old} in the base")
-    x, y, z = nodes[names[new]-1]["translation"]
-    at = np.array([x, -z, y]) - finite_number(scale) * np.array([-1 if axis == a else 1 for a in "xyz"]) * rows[names[old]][2]
+    stands, copied = (np.array(nodes[names[n]-1]["translation"])[[0,2,1]] * [1,-1,1] for n in (new, old))
+    at = stands - finite_number(scale) * np.array([-1 if axis == a else 1 for a in "xyz"]) * copied
     raw = rows[names[old]][0]
     return f"  copies {new} {raw} {axis} {scale} " + " ".join(f"{n:.6g}" for n in at + 0.0)
 
@@ -277,6 +282,8 @@ def collect(doc, blob, rest, names, fallback):
             require(idx.dtype.kind in "ui" and len(idx) and len(idx)%3 == 0 and idx.min() >= 0 and idx.max() < len(p),
                     "invalid triangle indices or index out of range")
             require(len(p) == len(n) == len(uv), "attribute count mismatch")
+            if np.linalg.det(world[:3,:3]) < 0: # a mirrored mesh is inside out until its corners are swapped
+                idx = idx.reshape(-1,3)[:,::-1].ravel()
             pos = points(p, world)
             axis = np.abs(normals(n, world)).argmax(axis=1)
             box = np.column_stack((np.where(axis == 0, pos[:,1], pos[:,0]), np.where(axis == 2, pos[:,1], pos[:,2])))
@@ -374,53 +381,59 @@ def nearest(x, centers):
     return labels
 
 
+def looks(color, metal, rough):
+    """How different two spots look: lightness, tint (counted double, so a stripe of paint is not lost in grey), metal, roughness."""
+    xyz = color @ np.array([[.4339,.2126,.0178],[.3762,.7152,.1095],[.1899,.0722,.8727]], np.float32)
+    f = np.where(xyz > .008856, np.cbrt(np.maximum(xyz, 1e-9)), 7.787*xyz + 16/116)
+    return np.dstack((1.16*f[...,1], 10*(f[...,0]-f[...,1]), 4*(f[...,1]-f[...,2]), .6*metal, .25*rough)).astype(np.float32)
+
+
 def palette(features, mask, k):
-    """Fit paint zones on covered texels and smooth the full label image."""
-    ids = np.flatnonzero(mask)
-    require(len(ids), "material has no covered texels")
+    """Sort the covered texels into at most k zones of paint, the largest first, and smooth the edges."""
     x = features.reshape(-1,5)
-    sample = x[ids[np.linspace(0,len(ids)-1,min(60000,len(ids)),dtype=int)]]
-    rng = np.random.default_rng(0)
-    centers = [sample[rng.integers(len(sample))]]
-    dist = np.full(len(sample), np.inf)
-    while len(centers) < k:
-        dist = np.minimum(dist, np.sum((sample-centers[-1])**2, axis=1))
-        if dist.sum() == 0:
-            break
-        centers.append(sample[rng.choice(len(sample), p=dist/dist.sum())])
-    centers = np.array(centers)
-    for _ in range(40):
-        labels = nearest(sample, centers)
-        new = np.array([sample[labels==i].mean(0,dtype=float) for i in np.unique(labels)])
-        if new.shape == centers.shape and np.allclose(new, centers):
-            centers = new
-            break
-        centers = new
-    while len(centers)>1:
-        counts = np.bincount(nearest(sample, centers), minlength=len(centers))
-        ds = np.linalg.norm(centers[:,None]-centers,axis=2)
-        np.fill_diagonal(ds,np.inf)
-        a,b = np.unravel_index(ds.argmin(),ds.shape)
-        if ds[a,b] >= .035:
-            a = counts.argmin()
-            if counts[a] >= len(sample)*.0015:
+    seen = x[mask.ravel()]
+    require(len(seen), "material has no covered texels")
+    # Alike texels count as one spot. The square root of their number keeps small accents alive beside large plates.
+    _, spot, number = np.unique(np.rint(seen/.03).astype(np.int32), axis=0, return_inverse=True, return_counts=True)
+    spot = spot.ravel()
+    spots = np.stack([np.bincount(spot, seen[:,i]) for i in range(5)], axis=1) / number[:,None]
+    keep = number >= min(len(seen)*5e-5, number.max())
+    spots, weight = spots[keep], np.sqrt(number[keep])
+    best = np.inf, None
+    for seed in range(6):
+        rng = np.random.default_rng(seed)
+        centers = spots[[rng.choice(len(spots), p=weight/weight.sum())]]
+        while len(centers) < k:
+            far = weight*((spots[:,None]-centers)**2).sum(2).min(1)
+            if far.sum() <= 1e-12:
                 break
-            b = ds[a].argmin()
-        centers[b] = np.average(centers[[a,b]],axis=0,weights=counts[[a,b]])
-        centers = np.delete(centers,a,axis=0)
+            centers = np.vstack((centers, spots[rng.choice(len(spots), p=far/far.sum())]))
+        for _ in range(40):
+            labels = nearest(spots, centers)
+            new = np.array([np.average(spots[labels==i], axis=0, weights=weight[labels==i]) for i in np.unique(labels)])
+            if new.shape == centers.shape and np.allclose(new, centers):
+                break
+            centers = new
+        loss = (weight*((spots[:,None]-centers)**2).sum(2).min(1)).sum()
+        if loss < best[0] - 1e-9:
+            best = loss, centers
+    centers = best[1]
     labels = nearest(x,centers).reshape(mask.shape)
     for _ in range(2):
         pad = np.pad(labels,1,mode="edge")
-        best, votes = labels.copy(), np.zeros_like(labels)
+        most, votes = labels.copy(), np.zeros_like(labels)
         for i in range(len(centers)):
             score = sum((shift==i).astype("u1") for shift in
                         (pad[y:y+labels.shape[0],z:z+labels.shape[1]] for y in range(3) for z in range(3)))
-            best[score>votes] = i
+            most[score>votes] = i
             votes = np.maximum(votes,score)
-        labels = best
+        labels = most
     counts = np.bincount(labels[mask], minlength=len(centers))
     order = np.argsort(-counts,kind="stable")
-    return np.argsort(order)[labels].astype("u1"), centers[order]
+    order = order[counts[order]>0]
+    rank = np.zeros(len(centers), "u1")
+    rank[order] = np.arange(len(order))
+    return rank[labels], len(order)
 
 
 def linear(x):
@@ -453,10 +466,11 @@ def bake(doc, blob, mat, idx, triangles, opts, out, prefix):
         return textures[-1]["name"]
 
     glow = picture(mat.get("emissiveTexture"))
-    factor = np.asarray(mat.get("emissiveFactor", [1 if glow else 0]*3))
-    if np.any(factor>0) or glow:
+    factor = np.asarray(mat.get("emissiveFactor", [0]*3))
+    strength = mat.get("extensions",{}).get("KHR_materials_emissive_strength",{}).get("emissiveStrength",1)
+    if np.any(factor*strength>0):
         color = factor.astype(float) * (linear(np.asarray(glow)/255).mean((0,1)) if glow else 1)
-        color *= mat.get("extensions",{}).get("KHR_materials_emissive_strength",{}).get("emissiveStrength",1)
+        color *= strength
         rgb = np.where(color<=.0031308,12.92*color,1.055*color**(1/2.4)-.055)
         rgb = np.rint(rgb*(230/max(rgb.max(),1e-12))).astype(int)
         replace = []
@@ -478,17 +492,17 @@ def bake(doc, blob, mat, idx, triangles, opts, out, prefix):
     color = linear(pixels(base,[1]*3))*np.asarray(pbr.get("baseColorFactor",[1]*4)[:3],np.float32)
     mr = pixels(picture(pbr.get("metallicRoughnessTexture")),[1]*3)
     rough, metal = mr[:,:,1]*pbr.get("roughnessFactor",1), mr[:,:,2]*pbr.get("metallicFactor",1)
-    features = np.dstack((np.sqrt(color),1.5*metal,.35*rough))
+    features = looks(color, metal, rough)
     require(np.isfinite(features).all(), "non-finite material")
     mask = coverage(size,triangles)
-    labels, centers = palette(features, mask, opts["zones"])
+    labels, count = palette(features, mask, opts["zones"])
     normal = pixels(picture(mat.get("normalTexture")),[.5,.5,1])
     ao = pixels(picture(mat.get("occlusionTexture")),[1]*3)[:,:,0]
     alpha, rows = np.full_like(rough,.5), {}
-    for i,c in enumerate(centers):
-        kind = "metal" if c[3]>.75 else "gloss" if c[4]<.35*.35 else "paint"
-        selected = (labels==i) & mask
-        rows[i] = lut(kind,color[selected].mean(0,dtype=float) if selected.any() else c[:3]**2)
+    for i in range(count):
+        here = (labels==i) & mask
+        kind = "metal" if np.median(metal[here])>.5 else "gloss" if np.median(rough[here])<.35 else "paint"
+        rows[i] = lut(kind,np.median(color[here],axis=0).astype(float))
         if kind in CURVES:
             curve = CURVES[kind]
             alpha[labels==i] = np.interp(rough[labels==i],curve[::-1],np.linspace(1,0,8))

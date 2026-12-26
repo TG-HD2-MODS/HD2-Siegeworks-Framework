@@ -156,8 +156,9 @@ class PackTest(unittest.TestCase):
         doc,blob = pack.read_glb(path)
         turn = [0,float(np.sqrt(.5)),0,float(np.sqrt(.5))] # a quarter turn about up
         doc["nodes"] += [dict(name="=boss",translation=[0,7,0]),dict(name="+arm@boss",translation=[1,9,-2],rotation=turn),
-                         dict(name="+hand@arm",translation=[1,9,-5],rotation=turn),dict(name="+hand",mesh=0,translation=[1,9,-5])]
-        doc["scenes"][0]["nodes"] += [3,4,5,6]
+                         dict(name="+hand@arm",translation=[1,9,-5],rotation=turn),dict(name="+hand",mesh=0,translation=[1,9,-5]),
+                         dict(name="+rod@Bone_1245b39c",translation=[5,5,5],rotation=[0,.6,0,.8]),dict(name="boss",mesh=0,scale=[-1,1,1])]
+        doc["scenes"][0]["nodes"] += [3,4,5,6,7,8]
         pack.write_glb(path,doc,blob)
         look = self.weapon/"look.txt"
         look.write_text("copies hand Bone_1245B39C y 2\n")
@@ -168,6 +169,12 @@ class PackTest(unittest.TestCase):
         np.testing.assert_allclose(nodes["arm"]["rotation"],turn,atol=1e-6)
         np.testing.assert_allclose(nodes["hand"]["translation"],[3,0,0],atol=1e-6)
         np.testing.assert_allclose(nodes["hand"]["rotation"],[0,0,0,1],atol=1e-6)
+        # Its parent is stretched 2, 4, 3, and the joint itself is not.
+        np.testing.assert_allclose(nodes["rod"]["scale"],[1/2,1/4,1/3],atol=1e-6)
+        doc_,blob_ = pack.read_glb(self.out/"models/arm.glb")
+        prim = doc_["meshes"][nodes["arm_3"]["mesh"]]["primitives"][0]
+        p = pack.accessor(doc_,blob_,prim["attributes"]["POSITION"],"VEC3")[pack.accessor(doc_,blob_,prim["indices"],"SCALAR").ravel()].reshape(-1,3,3)
+        self.assertTrue((np.cross(p[:,1]-p[:,0],p[:,2]-p[:,0])[:,2]>0).all()) # mirrored, and still facing out
         # At rest, X Y Z plus SCALE times the mirrored place of the old joint is the place of the new one.
         line = next(line for line in (self.out/"gear.txt").read_text().splitlines() if "copies" in line).split()
         self.assertEqual(line[:5],["copies","hand","0x1245B39C","y","2"])

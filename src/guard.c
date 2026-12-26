@@ -8,6 +8,33 @@
 static float g_share = 1.0f, g_slow = 1.0f, g_blast = 1.0f, g_recoil = 1.0f;
 static uint64_t g_calmed[MAX_CALMED]; /* guns whose recoil was changed */
 static int g_calmed_n;
+#define SPARE_WITHIN 6.0f /* metres from where the blast is */
+static struct { float at[3], left; } g_spare[8];
+
+void GuardSpare(const float at[3], float seconds)
+{
+    int k = 0;
+    for (int i = 1; i < 8; i++) if (g_spare[i].left < g_spare[k].left) k = i;
+    memcpy(g_spare[k].at, at, 12);
+    g_spare[k].left = seconds;
+}
+
+/* A Helldiver or a vehicle of ours that stands where such a blast goes off. */
+static int Spared(HfMod* mod, uint32_t target)
+{
+    Body b;
+    float at[3];
+    int any = 0;
+    for (int i = 0; i < 8; i++) any |= g_spare[i].left > 0.0f;
+    if (!any) return 0;
+    const Track* t = TrackOf(target);
+    if (t != NULL) { if (t->unit == 0 || !Facing(mod, t->unit, at, NULL)) return 0; }
+    else if (TypeOf(mod, target, NULL) == HELLDIVER && BodyOf(mod, target, &b)) memcpy(at, b.at, 12);
+    else return 0;
+    for (int i = 0; i < 8; i++)
+        if (g_spare[i].left > 0.0f && hypotf(hypotf(at[0] - g_spare[i].at[0], at[1] - g_spare[i].at[1]), at[2] - g_spare[i].at[2]) < SPARE_WITHIN) return 1;
+    return 0;
+}
 
 /* A field of an entity made `share` of what it is without us; 1 puts it back. */
 static void Live(HfMod* mod, uint64_t entity, HfField field, float share, const char* what)
@@ -39,12 +66,14 @@ void GuardClear(HfMod* mod)
         Live(mod, g_calmed[i], (HfField)HF_FIELD(WeaponData, recoil_multiplier_vertical), 1.0f, "recoil");
     }
     g_calmed_n = 0;
+    memset(g_spare, 0, sizeof g_spare);
     g_share = g_slow = g_blast = g_recoil = 1.0f;
 }
 
 void GuardTick(HfMod* mod, float dt)
 {
     static float clock;
+    for (int i = 0; i < 8; i++) if (g_spare[i].left > 0.0f) g_spare[i].left -= dt;
     if ((clock += dt) < CHECK_EVERY) return;
     clock = 0.0f;
     uint64_t pack = TypeOf(mod, Worn(mod), NULL);
@@ -70,7 +99,7 @@ void GuardTick(HfMod* mod, float dt)
 
 void GuardDamage(HfMod* mod, HfDamagePreEvent* e)
 {
-    (void)mod;
+    if (e->damage.kind == 4 && e->damage.amount > 0 && Spared(mod, e->damage.target)) { e->cancel = 1; return; }
     if (e->damage.amount > 0 && (SeatsSameVehicle(e->damage.target, e->damage.dealer) || SeatsSameVehicle(e->damage.target, e->damage.owner))) { e->cancel = 1; return; }
     if (g_body == 0 || e->damage.target != g_body || e->damage.amount <= 0) return; /* -1 kills, and still does */
     float share = g_share * (e->damage.kind == 4 ? g_blast : 1.0f);

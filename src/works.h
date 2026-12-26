@@ -11,13 +11,15 @@
 #include "hellforge_mod.h"
 #include "hellforge_content.h"
 
-#define WORKS_BUILD 7
+#define WORKS_BUILD 8
 #define MAX_ITEMS 1024
 #define MAX_EDITS 28
 #define MAX_MOUNTS 6
 #define MAX_STAGES 10
 #define MAX_SWAPS 5
 #define MAX_MOTIONS 12
+#define MAX_BURNS 4
+#define MAX_LOCKS 8
 #define MAX_COPIES 192
 #define MAX_LOOKS 4
 #define MAX_SOLIDS 8
@@ -43,7 +45,7 @@ typedef struct Stage { float at, a, b, every; int count; Shape shape; What what;
 
 typedef struct Swap { char name[32]; Ref round; float every; int cost; } Swap; /* every: seconds between shots, cost: rounds a shot */
 typedef struct Look { char unit[96], node[64]; float at[3], yaw, scale; } Look;
-typedef enum MotionKind { SPINS, STEPS, TURNS, OPENS, KICKS, COUNTS, JETS } MotionKind;
+typedef enum MotionKind { SPINS, STEPS, TURNS, OPENS, KICKS, DIGS, COUNTS, JETS } MotionKind;
 typedef struct Motion { MotionKind kind; char joint[64]; int axis, warned, unavailable; float amount, offset[3], out, back; } Motion;
 typedef struct Joint
 {
@@ -51,6 +53,15 @@ typedef struct Joint
     float value, start, travel, elapsed, speed, written;
 } Joint;
 typedef struct Copy { char to[64], from[64]; int mirror, warned; float scale, at[3]; } Copy; /* mirror: the axis it is mirrored along, or -1 */
+/* a gun on a vehicle that aims and fires by itself. arc: radians to each side */
+typedef struct Watch { char yaw[64], pitch[64], muzzle[64]; Ref round; float rate, range, arc; int ammo, driver, dug; } Watch;
+typedef struct Aim { uint32_t unit, target; int ok, node[3], crewed, spent; float rest[2][16], angle[2], at[3], speed[3], age, look, wait; } Aim;
+/* a particle effect on a joint */
+typedef enum When { WHEN_JETS, WHEN_FIRES, WHEN_HOT, WHEN_DUG, WHEN_ALWAYS, WHEN_COUNT } When;
+typedef struct Flame { uint64_t effect; char joint[64]; When when; int warned; } Flame;
+/* a strike a key calls down where a gun points, or on what it has locked. cone: radians */
+typedef struct Volley { int key; char name[32]; Ref strike; float wait; int charges, locks; float cone, range; int dug; } Volley;
+typedef struct Heat { float shots, cool, lock; char name[32]; Ref strike, hot; float from; } Heat; /* above `from` it fires `hot` */
 typedef struct Solid { float at[3], half[3], yaw; } Solid;
 /* seat: a manned gun on a slot the game leaves empty, at a place of the vehicle's node (metres; turn: degrees, 0 faces its front). */
 typedef struct Mounted { uint32_t slot; Ref ref; int seat; char node[64]; float at[3], turn; } Mounted;
@@ -87,6 +98,13 @@ typedef struct Item
     Motion motions[MAX_MOTIONS]; int motions_n, own_look, bare_slots, bare_logged, opens, unit_warned, nodes_logged, fire_logged;
     Ref look;                           /* own_look: the part of the file whose model it wears, or none for its own */
     float view[3];                      /* the driver's view: metres further back and up, and how much wider. All 0: the game's */
+    Watch watch; int watch_logged;
+    Flame flames[MAX_BURNS]; int flames_n;
+    Volley volley; Heat heat;
+    Ref slam; float slam_speed, slam_height; /* the strike a jumping part lands with */
+    int stance_key; char stance[32]; float stance_time, view_dug[3]; /* digging in */
+    Ref dug_round; char dug_name[32];   /* an arm's round while its vehicle is dug in */
+    int spares;                         /* a strike that does its own side no harm where it starts */
     Copy copies[MAX_COPIES]; int copies_n;
     Solid solids[MAX_SOLIDS]; int solids_n;
     float feeds[4]; int feeds_n;        /* metres, seconds, share of a resupply, how often */
@@ -156,6 +174,12 @@ typedef struct Track
     int seated; /* seats.c: 1 placed, -1 missing joint or ordinary mount */
     float fuel; int flying, held_key; float high, high_clock;  /* moves.c */
     uint32_t wears_unit, units[MAX_LOOKS + MAX_SOLIDS]; int units_n, looks_up, dressed, walled; float hide_clock, still, last[3]; /* wears.c. dressed: 1 yes, -1 it stays as it is */
+    Aim aim;                        /* watch.c */
+    int digs, dug, stance_down, volley_down; float dig; /* drive.c: digs is what is wanted, dig how far it is (0 to 1), dug: all the way */
+    float volley_wait, volley_look, volley_next; int volley_used, volley_left; float locks[MAX_LOCKS][3]; int locks_n;
+    volatile _Atomic int heat_shots; float heat, heat_rest, heat_lock; int parked;
+    uint32_t flame_unit, flames[MAX_BURNS]; float flame_wait[MAX_BURNS];
+    int air; float air_top, air_down; /* moves.c: the fall before a landing */
     float feed_clock; int fed;
     int moved;                      /* a joint of its unit was set in this update */
     float age;
@@ -177,11 +201,24 @@ void UnitsApply(HfMod* mod);         /* tracks.c: what motions.c, copies.c and s
 const char* FireJoint(const Item* it); /* muzzles.c: the joint of its own that it fires from, or NULL */
 int MuzzlePose(const float goal[16], const float world[16], const float local[16], float out[16]);
 void MuzzlesTick(HfMod* mod);
+void WatchTick(HfMod* mod, float dt);  /* watch.c: guns that aim by themselves */
+void WatchTurn(const float rest[16], int axis, float angle, float out[16]);
+float WatchOff(const float world[16], int axis, const float at[3]);
+int WatchRisk(const float from[3], const float dir[3], float length, const float who[3]);
+int SightBlocked(HfMod* mod, const float from[3], const float to[3]); /* sight.c */
+float SightRay(HfMod* mod, const float from[3], const float dir[3], float length, float at[3]);
+void FlamesTick(HfMod* mod, float dt); /* flames.c */
+void FlamesOff(HfMod* mod, Track* t);
+void DriveTick(HfMod* mod, float dt);  /* drive.c: digging in, and volleys */
+void ViewMarks(int n, float (*at)[3]); /* view.c: things of the world to mark on the screen */
+int ViewPlace(const float camera[16], float fov, const float at[3], float out[2]);
+int Landed(Track* t, int airborne, float z, float vz); /* moves.c */
 void ViewAdd(const HfApi* hf, HfMod* mod); /* view.c: the driver's camera */
 void ViewTick(HfMod* mod, float dt);
 void ViewClear(void);
 int ViewPose(const float game[16], float back, float up, float out[16]);
 void ArmsTick(HfMod* mod, float dt);
+void ArmsTell(HfMod* mod, const Track* t, int picked);
 void ArmsPicked(HfMod* mod, uint32_t network, int picked); /* another machine's */
 void MovesTick(HfMod* mod, float dt);
 void WearsTick(HfMod* mod, float dt);
@@ -189,6 +226,7 @@ void WearsOff(HfMod* mod, Track* t, int world_gone);
 void GuardTick(HfMod* mod, float dt);
 void GuardDamage(HfMod* mod, HfDamagePreEvent* e);
 void GuardClear(HfMod* mod);
+void GuardSpare(const float at[3], float seconds); /* blasts there do our own side no harm */
 
 /* seats.c: guns with a seat of their own on a vehicle */
 void SeatsAdd(const HfApi* hf, HfMod* mod, const Item* vehicle);
@@ -198,6 +236,7 @@ int SeatsSameVehicle(uint32_t target, uint32_t network); /* both are parts of on
 /* strikes.c */
 int StrikesUsed(HfMod* mod, const HfStratagemEvent* e);
 void StrikesBlast(HfMod* mod, const HfExplosionEvent* e);
+void StrikeStart(HfMod* mod, Item* strike, const float at[3], float hx, float hy);
 void StrikesTick(HfMod* mod, float dt);
 void StrikesClear(void);
 void StrikePlace(const Stage* s, int n, uint32_t seed, float hx, float hy, float out[2]); /* a stage's nth spot, from the middle */
@@ -217,6 +256,9 @@ void StrikesMessage(HfMod* mod, const HfMessageEvent* e);
 void HudAdd(const HfApi* hf, HfMod* mod);
 void HudTick(HfMod* mod, float dt);
 void HudArm(int side, const char* name, float changing); /* side 0 left, 1 right; for this update */
+void HudHeat(int side, const char* name, float share, int locked);
+void HudKey(int row, const char* text, float share, int ready); /* row 0 or 1, above the arms */
+void HudMarks(int n, float (*at)[2]);
 void HudFuel(float share);
 void HudWarn(const char* text, float seconds);
 #endif

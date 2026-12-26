@@ -25,6 +25,8 @@ static float g_wrote[16];
 static void* volatile g_seen[CAMERAS];     /* cameras the game drew markers for */
 static volatile _Atomic int g_seen_n;
 static void* g_lens; static float g_fov_game, g_fov_ours;
+static float g_marks[MAX_LOCKS][3];       /* what to mark on the screen */
+static volatile _Atomic int g_marks_n;
 
 static int Read(uintptr_t from, void* to, size_t size) { return from >= 0x10000 && HF_API(g_mod)->read(from, to, size) == 0; }
 
@@ -116,6 +118,30 @@ static void Widen(void* camera, float times)
     sync(camera);
 }
 
+/* Where a point is on a screen 1080 high, from its middle. The camera is a local pose. 0: behind it. */
+int ViewPlace(const float camera[16], float fov, const float at[3], float out[2])
+{
+    float in[3] = {0.0f, 0.0f, 0.0f};
+    for (int r = 0; r < 3; r++) for (int k = 0; k < 3; k++) in[r] += (at[k] - camera[9 + k]) * camera[3 * r + k];
+    if (!(in[1] > 0.5f) || !(fov > 0.05f && fov < 3.0f)) return 0;
+    const float k = 540.0f / tanf(fov * 0.5f) / in[1];
+    out[0] = in[0] * k; out[1] = -in[2] * k;
+    return 1;
+}
+void ViewMarks(int n, float (*at)[3])
+{
+    g_marks_n = 0;
+    memcpy(g_marks, at, (size_t)n * sizeof g_marks[0]);
+    g_marks_n = n;
+}
+static void Mark(const float camera[16])
+{
+    float at[MAX_LOCKS][2];
+    int n = 0, all = g_marks_n;
+    for (int i = 0; i < all && g_lens != NULL; i++) n += ViewPlace(camera, g_fov_ours, g_marks[i], at[n]);
+    if (all > 0) HudMarks(n, at);
+}
+
 static void Move(void)
 {
     if (g_blend <= 0.0f) { Widen(g_lens, 1.0f); g_camera = 0; g_lens = NULL; return; }
@@ -139,11 +165,12 @@ static void Move(void)
     if (p == NULL) return;
     memcpy(game, p, sizeof game);
     Widen(Lens(game, g_wrote), 1.0f + (g_want[2] - 1.0f) * k);
-    if (!memcmp(game, g_wrote, 12 * sizeof(float))) return; /* the game did not touch it: it is ours already */
+    if (!memcmp(game, g_wrote, 12 * sizeof(float))) { Mark(g_wrote); return; } /* the game did not touch it: it is ours already */
     if (!ViewPose(game, g_want[0] * k, g_want[1] * k, ours)) return;
     place(g_camera, 0, ours);
     update(world, find(g_camera));
     memcpy(g_wrote, ours, sizeof ours);
+    Mark(ours);
 }
 static void Step(void* app) { Move(); g_step(app); }
 
@@ -163,8 +190,17 @@ static int Drives(HfMod* mod, const Track* t)
 void ViewTick(HfMod* mod, float dt)
 {
     const Track* in = NULL;
-    for (int i = 0; i < MAX_TRACKS && in == NULL; i++) if (g_tracks[i].entity != 0 && g_tracks[i].unit != 0 && g_tracks[i].item->view[2] > 0.0f && Drives(mod, &g_tracks[i])) in = &g_tracks[i];
-    if (in != NULL) memcpy(g_want, in->item->view, sizeof g_want);
+    for (int crewed = 1; crewed >= 0; crewed--) /* a gunner of ours before the driver */
+        for (int i = 0; i < MAX_TRACKS && in == NULL; i++)
+        {
+            const Track* t = &g_tracks[i];
+            if (t->entity != 0 && t->unit != 0 && t->item->view[2] > 0.0f && t->item->crewed == crewed && Drives(mod, t)) in = t;
+        }
+    for (int k = 0; in != NULL && k < 3; k++)
+    {
+        const float to = in->item->view_dug[2] > 0.0f ? in->item->view[k] + (in->item->view_dug[k] - in->item->view[k]) * in->dig : in->item->view[k];
+        g_want[k] = g_blend > 0.0f ? g_want[k] + (to - g_want[k]) * fminf(1.0f, dt * 6.0f) : to;
+    }
     g_blend = fmaxf(0.0f, fminf(1.0f, g_blend + (in != NULL ? dt : -dt) / EASE));
 }
 
@@ -172,6 +208,7 @@ void ViewClear(void)
 {
     g_blend = 0.0f;
     g_lens = NULL;
+    g_marks_n = 0;
     for (int i = 0; i < CAMERAS; i++) g_seen[i] = NULL; /* the world they were in is gone */
 }
 

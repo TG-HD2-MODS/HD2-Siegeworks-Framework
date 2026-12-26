@@ -198,10 +198,22 @@ static int StageLine(Line* l, Item* it)
     return 1;
 }
 
+static int Key(Line* l, int i, int* out)
+{
+    if (i >= l->n) return Refuse(l, "a key is missing after", l->word[0]);
+    *out = KeyCode(l->word[i]);
+    return *out != 0 ? 1 : Refuse(l, "a key is one of A to Z and 0 to 9, not", l->word[i]);
+}
+static int StrikeOf(Line* l, int i, Ref* out)
+{
+    if (!Reference(l, i, NULL, out)) return 0;
+    return out->item != NULL && out->item->kind == K_STRIKE ? 1 : Refuse(l, "not a strike of this file:", l->word[i]);
+}
+
 static int MotionLine(Line* l, Item* it, MotionKind kind)
 {
-    static const int words[] = {6, 5, 4, 6, 7, 3, 2};
-    if (!NeedKind(l, it, kind == JETS ? OF(K_PART) : kind == OPENS ? OF(K_GUN) : ENTITIES)) return 0;
+    static const int words[] = {6, 5, 4, 6, 7, 5, 3, 2};
+    if (!NeedKind(l, it, kind == JETS || kind == DIGS ? OF(K_PART) : kind == OPENS ? OF(K_GUN) : ENTITIES)) return 0;
     if (l->n != words[kind]) return Refuse(l, "wrong number of words for", l->word[0]);
     if (it->motions_n == MAX_MOTIONS) return Refuse(l, "too many motions on", it->key);
     Motion* m = &it->motions[it->motions_n];
@@ -210,7 +222,7 @@ static int MotionLine(Line* l, Item* it, MotionKind kind)
     {
         const Motion* other = &it->motions[i];
         if (!strcmp(m->joint, other->joint) && ((kind <= OPENS && other->kind <= OPENS) ||
-            (kind >= COUNTS && other->kind >= COUNTS) || kind == other->kind))
+            ((kind == KICKS || kind == DIGS) && (other->kind == KICKS || other->kind == DIGS)) || (kind >= COUNTS && other->kind >= COUNTS) || kind == other->kind))
             return Refuse(l, "two motions change the same thing on", m->joint);
     }
     m->kind = kind;
@@ -237,6 +249,7 @@ static int MotionLine(Line* l, Item* it, MotionKind kind)
         if (kind == STEPS) return Floats(l, 4, 1, 0.01, 2, &m->out);
         return Floats(l, 4, 1, 0, 10, &m->out) && Floats(l, 5, 1, 0, 10, &m->back);
     }
+    if (kind == DIGS) return Floats(l, 2, 3, -5, 5, m->offset);
     if (kind == KICKS) return Floats(l, 2, 3, -2, 2, m->offset) && Floats(l, 5, 1, 0, 2, &m->out) && Floats(l, 6, 1, 0, 2, &m->back);
     if (kind == COUNTS)
     {
@@ -286,7 +299,7 @@ static int Property(Line* l, Item* it)
     if (IS("fires", OF(K_GUN))) return !WRONG && Reference(l, 1, "PROJECTILE", &it->fires);
     if (IS("sounds", OF(K_GUN))) return !WRONG && Reference(l, 1, "ITEM", &it->sounds);
     if (!strcmp(w, "copies")) return CopyLine(l, it);
-    static const char* const motions[] = {"spins", "steps", "turns", "opens", "kicks", "counts", "jets"};
+    static const char* const motions[] = {"spins", "steps", "turns", "opens", "kicks", "digs", "counts", "jets"};
     for (int i = SPINS; i <= JETS; i++) if (!strcmp(w, motions[i])) return MotionLine(l, it, (MotionKind)i);
     if (IS("own_look", OF(K_PART)))
     {
@@ -300,6 +313,65 @@ static int Property(Line* l, Item* it)
         if (l->n != 4) return Refuse(l, "a view is: view BACK UP WIDER, not", w);
         return Floats(l, 1, 2, 0, 30, it->view) && Floats(l, 3, 1, 0.5, 2, it->view + 2);
     }
+    if (IS("view_dug", OF(K_PART)))
+    {
+        if (WRONG) return 0;
+        if (l->n != 4) return Refuse(l, "a view is: view_dug BACK UP WIDER, not", w);
+        return Floats(l, 1, 2, 0, 30, it->view_dug) && Floats(l, 3, 1, 0.5, 2, it->view_dug + 2);
+    }
+    if (IS("stance", OF(K_PART)))
+    {
+        if (WRONG) return 0;
+        if (l->n != 4 || it->stance_key != 0) return Refuse(l, "a stance is, once: stance KEY NAME SECONDS, not", w);
+        return Key(l, 1, &it->stance_key) && Text(l, 2, it->stance, sizeof it->stance) && Floats(l, 3, 1, 0.1, 10, &it->stance_time);
+    }
+    if (IS("dug_swap", OF(K_PART))) return !WRONG && Text(l, 1, it->dug_name, sizeof it->dug_name) && Reference(l, 2, "PROJECTILE", &it->dug_round);
+    if (IS("slam", OF(K_PART)))
+    {
+        if (WRONG) return 0;
+        it->slam_height = 3.0f;
+        return StrikeOf(l, 1, &it->slam) && Floats(l, 2, 1, 1, 100, &it->slam_speed) && (l->n == 3 || Floats(l, 3, 1, 0.5, 100, &it->slam_height));
+    }
+    if (IS("burns", ENTITIES))
+    {
+        static const char* const when[WHEN_COUNT] = {"jets", "fires", "hot", "dug", "always"};
+        Ref r;
+        if (WRONG) return 0;
+        if (l->n != 4) return Refuse(l, "burns takes EFFECT JOINT WHEN, not", w);
+        if (it->flames_n == MAX_BURNS) return Refuse(l, "too many effects on", it->key);
+        Flame* f = &it->flames[it->flames_n++];
+        if (!Reference(l, 1, "EFFECT", &r) || !Text(l, 2, f->joint, sizeof f->joint)) return 0;
+        if ((f->effect = r.value) == 0) return Refuse(l, "not the number of an effect:", l->word[1]);
+        for (f->when = 0; f->when < WHEN_COUNT; f->when++) if (!strcmp(l->word[3], when[f->when])) return 1;
+        return Refuse(l, "an effect burns with jets, fires, hot, dug or always, not", l->word[3]);
+    }
+    if (IS("volley", OF(K_PART)))
+    {
+        Volley* y = &it->volley;
+        double n;
+        int i = 6;
+        if (WRONG) return 0;
+        if (y->key != 0) return Refuse(l, "two volleys on", it->key);
+        if (!Key(l, 1, &y->key) || !Text(l, 2, y->name, sizeof y->name) || !StrikeOf(l, 3, &y->strike) || !Floats(l, 4, 1, 0.5, 600, &y->wait) || !Number(l, 5, 1, 100, &n)) return 0;
+        y->charges = (int)n;
+        if (i < l->n && !strcmp(l->word[i], "locks"))
+        {
+            if (!Number(l, i + 1, 1, MAX_LOCKS, &n) || !Floats(l, i + 2, 1, 1, 90, &y->cone) || !Floats(l, i + 3, 1, 5, 500, &y->range)) return 0;
+            y->locks = (int)n; y->cone *= 0.0174532925f; i += 4;
+        }
+        if (i < l->n && !strcmp(l->word[i], "dug")) { y->dug = 1; i++; }
+        return i == l->n ? 1 : Refuse(l, "a volley ends in locks N DEGREES METRES, dug, or both, not", l->word[i]);
+    }
+    if (IS("heat", ENTITIES))
+    {
+        Heat* h = &it->heat;
+        if (WRONG) return 0;
+        if (h->shots > 0.0f) return Refuse(l, "two heats on", it->key);
+        if (l->n != 6 && l->n != 8) return Refuse(l, "heat is: heat SHOTS COOL NAME STRIKE LOCK [HOT_ROUND FROM], not", w);
+        if (!Floats(l, 1, 1, 2, 2000, &h->shots) || !Floats(l, 2, 1, 0.5, 60, &h->cool) || !Text(l, 3, h->name, sizeof h->name) || !StrikeOf(l, 4, &h->strike) || !Floats(l, 5, 1, 0.5, 30, &h->lock)) return 0;
+        return l->n == 6 || (Reference(l, 6, "PROJECTILE", &h->hot) && Floats(l, 7, 1, 0.05, 0.95, &h->from));
+    }
+    if (IS("spares", OF(K_STRIKE))) { if (WRONG) return 0; it->spares = 1; return 1; }
     if (IS("model", OF(K_PART))) return !WRONG && Reference(l, 1, "ENTITY", &it->model);
     if (IS("mount", OF(K_PART)))
     {
@@ -364,11 +436,25 @@ static int Property(Line* l, Item* it)
         s->cost = (int)v;
         return 1;
     }
+    if (IS("watch", OF(K_PART)))
+    {
+        Watch* a = &it->watch;
+        double ammo;
+        if (WRONG) return 0;
+        if (l->n < 9 || a->rate > 0.0f) return Refuse(l, "a watch is, once: watch YAW PITCH MUZZLE ROUND A_MINUTE METRES DEGREES AMMO, not", w);
+        if (!Text(l, 1, a->yaw, sizeof a->yaw) || !Text(l, 2, a->pitch, sizeof a->pitch) || !Text(l, 3, a->muzzle, sizeof a->muzzle) || !Reference(l, 4, "PROJECTILE", &a->round)) return 0;
+        if (!Floats(l, 5, 1, 1, 1200, &a->rate) || !Floats(l, 6, 1, 5, 200, &a->range) || !Floats(l, 7, 1, 1, 180, &a->arc) || !Number(l, 8, 1, 100000, &ammo)) return 0;
+        a->ammo = (int)ammo; a->arc *= 0.0174533f;
+        for (int i = 9; i < l->n; i++)
+            if (!strcmp(l->word[i], "driver")) a->driver = 1;
+            else if (!strcmp(l->word[i], "dug")) a->dug = 1;
+            else return Refuse(l, "a watch ends in driver or dug, not", l->word[i]);
+        return 1;
+    }
     if (IS("swap_key", ENTITIES))
     {
         if (WRONG || l->n < 2) return Refuse(l, "a key is missing after", w);
-        it->swap_key = KeyCode(l->word[1]);
-        if (it->swap_key == 0) return Refuse(l, "a key is one of A to Z and 0 to 9, not", l->word[1]);
+        if (!Key(l, 1, &it->swap_key)) return 0;
         return Floats(l, 2, 1, 0, 10, &it->swap_time);
     }
     if (IS("clip", ENTITIES)) { if (WRONG || !Number(l, 1, 1, 2047, &v)) return 0; it->clip = (int)v; return 1; }
@@ -468,6 +554,15 @@ static int Complete(Line* l, const Item* it)
     if (it->own_look && (it->model.item || it->model.value)) return Refuse(l, "both own_look and model on", it->key);
     for (int i = 0; i < it->motions_n; i++) if (it->motions[i].kind == JETS && it->jump[0] == 0) return Refuse(l, "jets need jump on", it->key);
     for (int i = 0; i < it->motions_n; i++) if (it->motions[i].kind == TURNS && it->swaps_n == 0) return Refuse(l, "turns need swap on", it->key);
+    for (int i = 0; i < it->motions_n; i++) if (it->motions[i].kind == DIGS && it->stance_key == 0) return Refuse(l, "digs need stance on", it->key);
+    for (int i = 0; i < it->flames_n; i++)
+    {
+        if (it->flames[i].when == WHEN_JETS && it->jump[0] == 0) return Refuse(l, "an effect with jets needs jump on", it->key);
+        if (it->flames[i].when == WHEN_HOT && it->heat.shots == 0) return Refuse(l, "an effect with hot needs heat on", it->key);
+        if (it->flames[i].when == WHEN_DUG && it->stance_key == 0) return Refuse(l, "an effect with dug needs stance on", it->key);
+    }
+    if (it->slam.item != NULL && it->jump[0] == 0) return Refuse(l, "slam needs jump on", it->key);
+    if (it->view_dug[2] > 0.0f && (it->stance_key == 0 || it->view[2] == 0.0f)) return Refuse(l, "view_dug needs stance and view on", it->key);
     if (!Seats(l, it)) return 0;
     if (it->kind == K_CALL && it->runs.item == NULL && it->drops_n == 0) return Refuse(l, "this call neither drops nor runs anything:", it->key);
     if (it->kind == K_CALL && (it->title[0] == 0 || it->code[0] == 0)) return Refuse(l, "a title or a code is missing on", it->key);

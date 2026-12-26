@@ -1,0 +1,128 @@
+/* Keys of a vehicle's driver: digging in, and volleys that come down where a gun points or on what it has locked. */
+#include "works.h"
+
+#define LOOK_EVERY 0.25f
+#define APART 0.15f  /* seconds between the strikes of one volley */
+#define SEEN 32
+#define CHECKS 12    /* sight checks a look */
+#define FAR 400.0f
+
+/* 1 once for each time a key goes down. */
+static int Pressed(HfMod* mod, int key, int* down)
+{
+    const int now = KeyDown(key), was = *down;
+    *down = now;
+    return now && !was && !MenuOpen(mod);
+}
+
+static void Stance(HfMod* mod, Track* t, float dt)
+{
+    const Item* it = t->item;
+    if (t->mine)
+    {
+        char text[80];
+        const int driver = Aboard(mod, t->entity), was = t->digs;
+        if (!driver) { t->digs = 0; t->stance_down = 1; }
+        else if (Pressed(mod, it->stance_key, &t->stance_down) && !t->flying) t->digs = !t->digs;
+        if (t->digs != was) { ArmsTell(mod, t, t->digs); HF_API(mod)->log(mod, "%s: %s", it->key, t->digs ? "digs in" : "gets up"); }
+        snprintf(text, sizeof text, "[%c] %s", it->stance_key, t->digs ? "GET UP" : it->stance);
+        if (driver) HudKey(0, text, t->digs ? t->dig : 1.0f - t->dig, 1);
+    }
+    t->dig = t->digs ? fminf(1.0f, t->dig + dt / it->stance_time) : fmaxf(0.0f, t->dig - dt / it->stance_time);
+    t->dug = t->dig >= 1.0f;
+}
+
+/* Where the gun is and where it points. */
+static int Barrel(HfMod* mod, const Track* t, float from[3], float dir[3])
+{
+    HfFn_UnitFromHandle alive = hf_fn_UnitFromHandle(mod);
+    HfFn_UnitWorldPose pose = hf_fn_UnitWorldPose(mod);
+    if (t->unit == 0 || !alive || !pose || alive(t->unit) == NULL) return 0;
+    const float* p = pose(t->unit, t->fire_unit == t->unit && t->fire > 0 ? t->fire : 0);
+    float length = 0.0f;
+    if (p == NULL) return 0;
+    for (int k = 0; k < 3; k++) { from[k] = p[12 + k]; dir[k] = p[4 + k]; length += dir[k] * dir[k]; }
+    length = sqrtf(length);
+    if (!(length > 0.01f)) return 0;
+    for (int k = 0; k < 3; k++) dir[k] /= length;
+    return 1;
+}
+
+/* The nearest enemies it points at and sees. */
+static int Locks(HfMod* mod, const float from[3], const float dir[3], float cone, float range, int most, float out[][3])
+{
+    HfFoundEntity found[SEEN];
+    HfEntityQuery q = {.size = sizeof q, .sides = HF_FIND_HOSTILE, .centre = {from[0], from[1], from[2]}, .radius = range};
+    const uint32_t all = HF_API(mod)->find_entities(mod, &q, found, SEEN);
+    int n = 0, checks = 0;
+    for (uint32_t i = 0; i < all && i < SEEN && n < most && checks < CHECKS; i++)
+    {
+        float at[3], away = 0.0f, ahead = 0.0f;
+        if (found[i].health <= 0) continue;
+        memcpy(at, found[i].position, 12); at[2] += 1.0f;
+        for (int k = 0; k < 3; k++) { away += (at[k] - from[k]) * (at[k] - from[k]); ahead += (at[k] - from[k]) * dir[k]; }
+        if (ahead < cosf(cone) * sqrtf(away)) continue;
+        checks++;
+        if (SightBlocked(mod, from, at)) continue;
+        memcpy(out[n++], at, 12);
+    }
+    return n;
+}
+
+static void Fire(HfMod* mod, Track* t, const float dir[3], float dt)
+{
+    const float flat = hypotf(dir[0], dir[1]);
+    if (t->volley_left <= 0 || (t->volley_next -= dt) > 0.0f) return;
+    const float* at = t->locks[--t->volley_left];
+    StrikeStart(mod, t->item->volley.strike.item, at, flat > 0.01f ? dir[0] / flat : 0.0f, flat > 0.01f ? dir[1] / flat : 1.0f);
+    t->volley_next = APART;
+}
+
+static void VolleyTick(HfMod* mod, Track* t, float dt)
+{
+    const Volley* y = &t->item->volley;
+    const Track* v = TrackOf(t->carrier);
+    float from[3], dir[3];
+    char text[96];
+    t->volley_wait = fmaxf(0.0f, t->volley_wait - dt);
+    if (!t->mine || v == NULL || !Aboard(mod, v->entity) || !Barrel(mod, t, from, dir)) { t->volley_down = 1; t->volley_left = 0; return; }
+    const int left = y->charges - t->volley_used, up = y->dug && !v->dug, ready = left > 0 && !up && t->volley_wait <= 0.0f && t->volley_left == 0;
+    Fire(mod, t, dir, dt);
+    if (y->locks > 0 && t->volley_left == 0 && (t->volley_look += dt) >= LOOK_EVERY)
+    {
+        t->volley_look = 0.0f;
+        t->locks_n = ready ? Locks(mod, from, dir, y->cone, y->range, y->locks, t->locks) : 0;
+    }
+    if (y->locks > 0) ViewMarks(ready ? t->locks_n : 0, t->locks);
+    if (Pressed(mod, y->key, &t->volley_down) && ready)
+    {
+        int n = t->locks_n;
+        if (y->locks == 0)
+        {
+            const float hit = SightRay(mod, from, dir, FAR, t->locks[0]);
+            n = hit > 8.0f ? 1 : Locks(mod, from, dir, 0.12f, FAR, 1, t->locks); /* without the raycast: the enemy it points at */
+        }
+        if (n > 0)
+        {
+            t->volley_left = n; t->volley_next = 0.0f; t->locks_n = 0;
+            t->volley_used++; t->volley_wait = y->wait;
+        }
+        HF_API(mod)->log(mod, "%s: %s, %d targets, %d left", t->item->key, y->name, n, y->charges - t->volley_used);
+    }
+    if (up) snprintf(text, sizeof text, "%s: DIG IN FIRST", y->name);
+    else if (left <= 0) snprintf(text, sizeof text, "%s: EMPTY", y->name);
+    else if (y->locks > 0) snprintf(text, sizeof text, "[%c] %s  %d LOCKED  x%d", y->key, y->name, t->locks_n, left);
+    else snprintf(text, sizeof text, "[%c] %s  x%d", y->key, y->name, left);
+    HudKey(1, text, left > 0 ? 1.0f - t->volley_wait / y->wait : 1.0f, ready);
+}
+
+void DriveTick(HfMod* mod, float dt)
+{
+    for (int i = 0; i < MAX_TRACKS; i++)
+    {
+        Track* t = &g_tracks[i];
+        if (t->entity == 0) continue;
+        if (t->item->stance_key != 0) Stance(mod, t, dt);
+        if (t->item->volley.key != 0) VolleyTick(mod, t, dt);
+    }
+}

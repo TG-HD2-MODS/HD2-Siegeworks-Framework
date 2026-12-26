@@ -10,6 +10,17 @@ static HfFn_ProjectileFire g_fire;
 static uint32_t TypeHook(uint64_t unused, uint32_t weapon)
 {
     const Track* t = TrackOf(weapon);
+    if (t != NULL && t->item->dug_name[0] != 0)
+    {
+        const Track* v = TrackOf(t->carrier);
+        uint32_t type = v != NULL && v->dug ? (uint32_t)RefId(t->item->dug_round) : 0;
+        if (type != 0) return type;
+    }
+    if (t != NULL && t->item->heat.from > 0.0f && t->heat >= t->item->heat.from)
+    {
+        uint32_t type = (uint32_t)RefId(t->item->heat.hot);
+        if (type != 0) return type;
+    }
     if (t != NULL && t->item->swaps_n > 0)
     {
         uint32_t type = (uint32_t)RefId(t->item->swaps[t->picked].round);
@@ -26,14 +37,15 @@ static void FireHook(void* projectiles, uint32_t weapon, uint8_t r8, uint64_t r9
         t->shots++;
         if (t->item->brace > 0.0f) t->brace = t->item->brace;
     }
-    if (t != NULL && t->item->motions_n > 0) t->motion_shots++;
+    if (t != NULL && (t->item->motions_n > 0 || t->item->flames_n > 0)) t->motion_shots++;
+    if (t != NULL && t->item->heat.shots > 0.0f) t->heat_shots++;
     g_fire(projectiles, weapon, r8, r9, s5, type, s7, s8, s9, s10, s11);
 }
 
 void ArmsHook(const HfApi* hf, HfMod* mod)
 {
     int swaps = 0, count = 0;
-    for (int i = 0; i < g_item_count; i++) if (g_items[i]->id != 0) { swaps |= g_items[i]->swaps_n > 0; count |= g_items[i]->brace > 0.0f || g_items[i]->motions_n > 0; }
+    for (int i = 0; i < g_item_count; i++) if (g_items[i]->id != 0) { const Item* it = g_items[i]; swaps |= it->swaps_n > 0 || it->dug_name[0] != 0 || it->heat.from > 0.0f; count |= it->brace > 0.0f || it->motions_n > 0 || it->flames_n > 0 || it->heat.shots > 0.0f; }
     for (int i = 0; i < g_item_count; i++) if (g_items[i]->id && g_items[i]->swaps_n)
         hf->log(mod, "%s: SDK has no writable live fire interval, using the game pace during swaps and firing", g_items[i]->key);
     if (swaps && hf_hook_WeaponProjectileType(mod, TypeHook, &g_type, 0) != 0) hf->log(mod, "arms: rounds can NOT be swapped: %s", hf->last_log(mod));
@@ -73,9 +85,9 @@ static void Cap(HfMod* mod, const Track* t)
     if (t->item->clip >= 0 && magazine[1] > t->item->clip) magazine[1] = t->item->clip;
 }
 
-static void Tell(HfMod* mod, const Track* t)
+void ArmsTell(HfMod* mod, const Track* t, int picked)
 {
-    PickMsg m = {MSG_PICK, t->network, t->picked};
+    PickMsg m = {MSG_PICK, t->network, picked};
     HfSession s = {0};
     HF_API(mod)->session(mod, &s);
     if (s.role != HF_SESSION_SOLO && HF_API(mod)->send(mod, HF_TO_ALL, &m, sizeof m) != 0) HF_API(mod)->log(mod, "%s: the others were not told: %s", t->item->key, HF_API(mod)->last_log(mod));
@@ -87,8 +99,37 @@ void ArmsPicked(HfMod* mod, uint32_t network, int picked)
     for (int i = 0; i < MAX_TRACKS; i++)
     {
         Track* t = &g_tracks[i];
-        if (t->entity != 0 && t->network == network && !t->mine && picked >= 0 && picked < t->item->swaps_n) t->picked = picked;
+        if (t->entity == 0 || t->network != network || t->mine || picked < 0) continue;
+        if (picked < t->item->swaps_n) t->picked = picked;
+        if (t->item->stance_key != 0 && picked < 2) t->digs = picked;
     }
+}
+
+static int Side(const Track* t);
+
+/* Every shot heats it. At the top it bursts, and its rounds are out of reach until it has vented. */
+static void Warm(HfMod* mod, Track* t, float dt)
+{
+    const Heat* h = &t->item->heat;
+    const int shots = atomic_exchange(&t->heat_shots, 0);
+    int32_t* magazine = t->mine ? Magazine(mod, t->entity) : NULL;
+    if (t->heat_lock > 0.0f)
+    {
+        t->heat_lock -= dt;
+        t->heat = fmaxf(0.0f, t->heat_lock / h->lock);
+        if (t->heat_lock <= 0.0f && t->parked > 0 && magazine != NULL) { if (magazine[1] < t->parked) magazine[1] = t->parked; t->parked = 0; t->rounds = -1; }
+    }
+    else if (shots > 0) { t->heat += (float)shots / h->shots; t->heat_rest = 0.6f; }
+    else if ((t->heat_rest -= dt) <= 0.0f) t->heat = fmaxf(0.0f, t->heat - dt / h->cool);
+    if (t->heat >= 1.0f && t->heat_lock <= 0.0f)
+    {
+        float at[3];
+        t->heat = 1.0f; t->heat_lock = h->lock;
+        if (magazine != NULL) { t->parked = magazine[1]; magazine[1] = 0; t->rounds = -1; }
+        HF_API(mod)->log(mod, "%s: too hot, %d rounds wait %.1f s", t->item->key, t->parked, (double)h->lock);
+        if (t->mine && t->unit != 0 && Facing(mod, t->unit, at, NULL)) StrikeStart(mod, h->strike.item, at, 0.0f, 1.0f);
+    }
+    if (t->mine && (t->carrier != 0 ? Aboard(mod, t->carrier) : t->entity == g_held)) HudHeat(Side(t), h->name, t->heat, t->heat_lock > 0.0f);
 }
 
 static int Side(const Track* t) /* 0 left, 1 right */
@@ -114,10 +155,17 @@ void ArmsTick(HfMod* mod, float dt)
             t->brace = 0.0f;
         }
         Cap(mod, t);
-        if (t->item->swaps_n == 0) { t->shots = 0; continue; }
+        if (t->item->heat.shots > 0.0f) Warm(mod, t, dt);
+        if (t->item->swaps_n == 0)
+        {
+            const Track* v = t->item->dug_name[0] != 0 && t->mine ? TrackOf(t->carrier) : NULL;
+            if (v != NULL && v->dug && Aboard(mod, t->carrier)) HudArm(Side(t), t->item->dug_name, 0.0f);
+            t->shots = 0;
+            continue;
+        }
         Count(mod, t);
         if (t->changing > 0.0f) t->changing -= dt;
-        if (late && t->mine && t->picked != 0) Tell(mod, t);
+        if (late && t->mine && t->picked != 0) ArmsTell(mod, t, t->picked);
         if (!t->mine || !(t->carrier != 0 ? Aboard(mod, t->carrier) : t->entity == g_held)) { t->held_key = 1; continue; }
         if (menu < 0) menu = MenuOpen(mod);
         int down = KeyDown(t->item->swap_key);
@@ -126,11 +174,13 @@ void ArmsTick(HfMod* mod, float dt)
             t->picked = (t->picked + 1) % t->item->swaps_n;
             t->changing = t->item->swap_time;
             HF_API(mod)->log(mod, "%s: %s", t->item->key, t->item->swaps[t->picked].name);
-            Tell(mod, t);
+            ArmsTell(mod, t, t->picked);
         }
         t->held_key = down;
         char label[80];
-        snprintf(label, sizeof label, "[%c] %s", t->item->swap_key, t->item->swaps[t->picked].name);
+        const Track* v = t->item->dug_name[0] != 0 ? TrackOf(t->carrier) : NULL;
+        if (v != NULL && v->dug) snprintf(label, sizeof label, "%s", t->item->dug_name);
+        else snprintf(label, sizeof label, "[%c] %s", t->item->swap_key, t->item->swaps[t->picked].name);
         HudArm(Side(t), label, t->item->swap_time > 0.0f && t->changing > 0.0f ? t->changing / t->item->swap_time : 0.0f);
     }
 }

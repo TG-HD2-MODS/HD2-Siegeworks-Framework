@@ -77,12 +77,19 @@ A field is a record and its field, such as `WeaponMagazine.capacity`. The third 
 | `own_look` | use the part's own model, with the same mod id and key as the part. Choose either this or `model` |
 | `own_look @PART` | wear the model of another part of the file, which must stand above it |
 | `view BACK UP WIDER` | move the camera for whoever drives this: metres back and up (0 to 30 each) and a factor on the field of view (0.5 to 2), such as `view 3 1 1.15`. It keeps looking at the same point ahead |
+| `watch YAW PITCH MUZZLE ROUND A_MINUTE METRES DEGREES AMMO [driver] [dug]` | a gun that finds, follows and fires at enemies by itself, in bursts, and holds its fire for teammates. YAW, PITCH and MUZZLE are joints of yours, each on the one before. DEGREES is how far it turns to each side, 180 for all around. `driver`: only while someone sits in it. `dug`: only while it is dug in. Such as `watch gyaw gpitch gmuz @slug 420 60 180 600 driver` |
 | `model ENTITY` | the model of another entity, for aircraft. Ground vehicles ignore it |
 | `clip N`, `spare N` | the most rounds in the magazine, and spare magazines. For guns whose magazine is a part the player picks, where no field sets it |
 | `swap TEXT ROUND SECONDS COST` | a weapon this arm or gun changes to: the seconds between its shots and the rounds each one takes. SDK 23 uses the base firing pace for all rounds. Up to 5 |
 | `swap_key KEY SECONDS` | the key, A to Z or 0 to 9, and how long changing takes |
 | `brace SECONDS` | each shot of this arm holds its vehicle still that long |
 | `jump UP FORWARD FUEL FILL` | jets: speeds in m/s, seconds of fuel, and seconds to fill up on the ground |
+| `slam STRIKE SPEED [HEIGHT]` | for a part with `jump`: a strike where it lands, after a fall faster than SPEED m/s or longer than HEIGHT metres (3 if you leave it out). Such as `slam @landing 8 5` |
+| `stance KEY TEXT SECONDS` | the driver digs the vehicle in with KEY and gets it up again with it. It can't move while it is down |
+| `view_dug BACK UP WIDER` | the driver's view while it is dug in. Needs `view` |
+| `dug_swap TEXT ROUND` | on an arm or cannon: the round it fires while its vehicle is dug in |
+| `volley KEY TEXT STRIKE SECONDS CHARGES [locks N DEGREES METRES] [dug]` | on an arm or cannon: KEY calls the strike down where it points. SECONDS between uses. `locks`: on up to 8 enemies instead, within DEGREES of where it points, each marked on the screen. `dug`: only dug in. Such as `volley H "HAILSTORM" @hail 14 10 locks 8 20 160` |
+| `heat SHOTS COOL TEXT STRIKE LOCK [ROUND FROM]` | each shot heats the gun, and it cools in COOL seconds. After SHOTS shots in a row the strike goes off around it, and its rounds are locked away for LOCK seconds. From a share of FROM on (0.05 to 0.95) it fires ROUND instead. Beams and flames of the game don't heat |
 | `feeds METRES SECONDS SHARE TIMES` | fills up the gun of a player who stands close. A full gun costs nothing |
 | `solid X Y Z WIDE DEEP HIGH TURN` | a solid box, in metres from its middle, put up once it stands still |
 | `armor SHARE`, `slow SHARE` | for a backpack: what is left of the damage and of the sprint |
@@ -105,6 +112,8 @@ On a gun or part, up to twelve lines can move named joints in its model. A joint
 | `kicks JOINT X Y Z OUT BACK` | Slide up to 2 metres either way along each parent axis. OUT and BACK take 0 to 2 seconds each. A fresh shot starts wherever the joint has reached. | `kicks bolt 0 -0.12 0 0.04 0.1` |
 | `counts JOINT N` | Show the joint while at least N rounds remain (1 to 1000). It also shows when the count is unknown. | `counts shell 3` |
 | `opens JOINT AXIS DEGREES FROM TO` | Guns only. Ease open over 0.15 seconds starting at FROM, then ease shut over the last 0.15 seconds before TO. Both times are seconds into the reload. A negative angle swings the other way. | `opens breech x -45 0.2 1.4` |
+| `digs JOINT X Y Z` | Slide up to 5 metres along each parent axis while the vehicle digs in, and back when it gets up. The part needs a `stance` line. | `digs stake 0 0 -0.8` |
+| `burns EFFECT JOINT WHEN` | A particle effect of the game on the joint, by the number of its resource. WHEN is `jets`, `fires`, `hot` (from 60% heat), `dug` (while it goes down or up) or `always`. Up to four. Its package must be loaded, with `holds` or the call's `needs`. Not a slide or a turn, so it does not count toward the twelve | `burns 0x1D5B667C928CAC38 jet jets` (jump pack fire, with `needs LIFT850_JUMP_PACK`) |
 | `jets JOINT` | Show the joint while the part flies. The part needs a `jump` line. | `jets plume` |
 
 A breech closes as soon as the reload stops. Each machine follows the reload state it can see for each gun. SDK 23 reports whether a reload is busy, so the clock starts when that machine first sees it.
@@ -234,6 +243,7 @@ part my_tank TD220_BASTION_MK_XVI
 | `stage START SHAPE A B COUNT EVERY WHAT WHICH` | from START seconds, COUNT times, EVERY seconds apart |
 | `warn SECONDS TEXT` | a countdown on everyone's screen |
 | `after BLAST` | it starts by itself where that blast of the file goes off |
+| `spares` | its blasts don't hurt Helldivers and vehicles of yours within 6 m of where it starts |
 | `sticks` | it rides on the enemy it started on |
 
 | Shape | A | B |

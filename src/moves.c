@@ -8,12 +8,33 @@
 #define PUSH 4.0f      /* how fast the jets reach their speed, a second */
 #define LEAST_FUEL 0.25f
 
+/* 1 when it came down hard. The game may have stopped it by the time its feet touch, so the fall is kept from before. */
+int Landed(Track* t, int airborne, float z, float vz)
+{
+    if (airborne)
+    {
+        if (!t->air || z > t->air_top) t->air_top = z;
+        t->air = 1;
+        t->air_down = fmaxf(0.0f, -vz);
+        return 0;
+    }
+    const int hard = t->air && (t->air_top - z >= t->item->slam_height || fmaxf(t->air_down, -vz) > t->item->slam_speed);
+    t->air = 0; t->air_down = 0.0f;
+    return hard;
+}
+
 static void Jump(HfMod* mod, Track* t, float dt)
 {
     const float* j = t->item->jump;
     Body b;
     int aboard = Aboard(mod, t->entity);
     if (!BodyOf(mod, t->entity, &b)) return;
+    if (t->item->slam.item != NULL && Landed(t, b.record[AIRBORNE] != 0, b.at[2], b.velocity[2]))
+    {
+        const float at[3] = {b.at[0], b.at[1], b.at[2]};
+        HF_API(mod)->log(mod, "%s: lands hard", t->item->key);
+        StrikeStart(mod, t->item->slam.item, at, 0.0f, 1.0f);
+    }
     int up = b.record[AIRBORNE] != 0, want = aboard && !MenuOpen(mod) && KeyDown(KEY_JUMP);
     if (want && t->fuel > (t->flying ? 0.0f : LEAST_FUEL * j[2]))
     {
@@ -44,7 +65,7 @@ static void Jump(HfMod* mod, Track* t, float dt)
 }
 
 /* Another player's mech: only its place comes over the network, so its jets burn while it rises faster than it can climb. */
-static void Watch(HfMod* mod, Track* t, float dt)
+static void Others(HfMod* mod, Track* t, float dt)
 {
     float at[3];
     if ((t->high_clock += dt) < 0.2f || !Facing(mod, t->unit, at, NULL)) return;
@@ -59,8 +80,13 @@ void MovesTick(HfMod* mod, float dt)
     {
         Track* t = &g_tracks[i];
         if (t->entity == 0) continue;
-        if (!t->mine) { if (t->item->jump[0] > 0.0f && t->unit != 0) Watch(mod, t, dt); continue; }
+        if (!t->mine) { if (t->item->jump[0] > 0.0f && t->unit != 0) Others(mod, t, dt); continue; }
         if (t->item->jump[0] > 0.0f) Jump(mod, t, dt);
+        if (t->dig > 0.0f)
+        {
+            Body b;
+            if (BodyOf(mod, t->entity, &b) && b.record[AIRBORNE] == 0) b.velocity[0] = b.velocity[1] = 0.0f;
+        }
         if (t->brace > 0.0f && t->item->mounts_n > 0)
         {
             Body b;

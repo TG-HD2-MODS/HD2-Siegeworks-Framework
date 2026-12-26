@@ -19,10 +19,13 @@ static void Tick(HfMod* mod, float dt, void* user)
     {
         TracksTick(mod, dt);
         ArmsTick(mod, dt);
+        DriveTick(mod, dt);
         MovesTick(mod, dt);
         MotionsTick(mod, dt);
+        FlamesTick(mod, dt);
         CopiesTick(mod);
         SeatsTick(mod, dt);
+        WatchTick(mod, dt);
         UnitsApply(mod);
         MuzzlesTick(mod); /* where the joints are now */
         UnitsApply(mod);

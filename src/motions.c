@@ -154,7 +154,7 @@ static void Write(HfMod* mod, uint32_t unit, const Motion* m, Joint* j)
             if (scale) scale(unit, j->node, j->scale);
         }
     }
-    else if (m->kind == KICKS)
+    else if (m->kind == KICKS || m->kind == DIGS)
     {
         float p[3];
         for (int k = 0; k < 3; k++) p[k] = j->at[k]+m->offset[k]*j->value;
@@ -175,7 +175,7 @@ void MotionsTick(HfMod* mod, float dt)
     for (int i = 0; i < MAX_TRACKS; i++)
     {
         Track* t = &g_tracks[i];
-        if (!t->entity || !t->item->motions_n) continue;
+        if (!t->entity || (!t->item->motions_n && !t->item->flames_n)) continue;
         int shots = atomic_exchange(&t->motion_shots, 0);
         if (shots)
         {
@@ -184,6 +184,7 @@ void MotionsTick(HfMod* mod, float dt)
         }
         float firing = fminf(dt, fmaxf(0, t->firing_window-t->motion_age));
         t->motion_age += dt;
+        if (!t->item->motions_n) continue;
         if (t->item->opens)
         {
             HfFn_WeaponReloadBusy busy = hf_fn_WeaponReloadBusy(mod);
@@ -212,10 +213,11 @@ void MotionsTick(HfMod* mod, float dt)
             if (j->node < 0) continue;
             if (m->kind == COUNTS)
             {
-                if (!read) { int32_t* row = Magazine(mod, t->entity); rounds = row ? row[1] : -1; read = 1; }
+                if (!read) { int32_t* row = Magazine(mod, t->entity); rounds = row ? row[1] : t->item->feeds_n ? t->item->feeds_n - t->fed : -1; read = 1; }
                 j->value = rounds < 0 || rounds >= m->amount ? 1 : 0.001f;
             }
             else if (m->kind == TURNS) Pick(m, j, t->picked, t->item->swap_time, dt);
+            else if (m->kind == DIGS) j->value = t->dig * t->dig * (3 - 2 * t->dig);
             else if (m->kind == JETS) j->value = t->flying ? 1 : 0.001f;
             else if (m->kind == OPENS)
             {

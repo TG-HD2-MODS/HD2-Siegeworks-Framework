@@ -14,8 +14,9 @@ static const char* Said(const char* text) { return text[0] != 0 ? text : NULL; }
 /* The first thing it is made of that was not added, or NULL. */
 static const char* Missing(const Item* it)
 {
-    const Ref* const refs[] = {&it->hurt, &it->hits, &it->ends, &it->looks_like, &it->fires, &it->flies, &it->runs, &it->after, &it->beams, &it->model, &it->sounds, &it->needs, &it->look};
+    const Ref* const refs[] = {&it->hurt, &it->hits, &it->ends, &it->looks_like, &it->fires, &it->flies, &it->runs, &it->after, &it->beams, &it->model, &it->sounds, &it->needs, &it->look, &it->slam, &it->volley.strike, &it->heat.strike, &it->heat.hot, &it->dug_round};
     for (size_t i = 0; i < sizeof refs / sizeof refs[0]; i++) if (!RefGood(*refs[i])) return refs[i]->item->key;
+    if (!RefGood(it->watch.round)) return it->watch.round.item->key;
     for (int i = 0; i < it->mounts_n; i++) if (!RefGood(it->mounts[i].ref)) return it->mounts[i].ref.item->key;
     for (int i = 0; i < it->drops_n; i++) if (!RefGood(it->drops[i])) return it->drops[i].item->key;
     for (int i = 0; i < it->swaps_n; i++) if (!RefGood(it->swaps[i].round)) return it->swaps[i].round.item->key;

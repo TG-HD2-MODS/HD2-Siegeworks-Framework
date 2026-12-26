@@ -13,7 +13,7 @@ Track* TrackOf(uint32_t entity)
 /* Whether anything of it runs here. The rest is the game's own business once HellForge has added it. */
 static int Special(const Item* it)
 {
-    return it->motions_n > 0 || it->copies_n > 0 || it->swaps_n > 0 || it->jump[0] > 0.0f || it->brace > 0.0f || it->clip >= 0 || it->spare >= 0 || it->hide_base || it->looks_n > 0 || it->solids_n > 0 || it->feeds_n > 0 || it->mounts_n > 0 || it->crewed || it->view[2] > 0.0f || FireJoint(it) != NULL;
+    return it->motions_n > 0 || it->copies_n > 0 || it->swaps_n > 0 || it->jump[0] > 0.0f || it->brace > 0.0f || it->clip >= 0 || it->spare >= 0 || it->hide_base || it->looks_n > 0 || it->solids_n > 0 || it->feeds_n > 0 || it->mounts_n > 0 || it->crewed || it->view[2] > 0.0f || FireJoint(it) != NULL || it->watch.rate > 0.0f || it->flames_n > 0 || it->volley.key != 0 || it->heat.shots > 0.0f || it->stance_key != 0 || it->dug_name[0] != 0;
 }
 
 void TracksSpawned(HfMod* mod, const HfSpawnEvent* e)
@@ -25,6 +25,7 @@ void TracksSpawned(HfMod* mod, const HfSpawnEvent* e)
     if (old != NULL)
     {
         if (old->item == it && old->network == e->network) return;
+        FlamesOff(mod, old);
         WearsOff(mod, old, 0); /* gone since the last look, and the game gave its number to this one */
         memset(old, 0, sizeof *old);
     }
@@ -56,6 +57,7 @@ void TracksTick(HfMod* mod, float dt)
         {
             if (t->age < 2.0f && t->unit == 0) continue; /* not registered yet */
             hf->log(mod, "%s: gone after %.0f s, entity %u%s", t->item->key, (double)t->age, t->entity, t->unit == 0 ? ", and its model was NEVER found, so nothing of it moved" : "");
+            FlamesOff(mod, t);
             WearsOff(mod, t, 0);
             memset(t, 0, sizeof *t);
             continue;
@@ -63,7 +65,7 @@ void TracksTick(HfMod* mod, float dt)
         int mine = hf->is_authority(mod, t->entity);
         if (mine >= 0) t->mine = mine; /* -1 is that HellForge cannot tell: then what it said when the thing came stays */
         if (t->carrier != 0 && TrackOf(t->carrier) == NULL) t->carrier = 0;
-        for (int k = 0; k < MAX_TRACKS && t->carrier == 0 && (t->item->swaps_n > 0 || t->item->brace > 0.0f || t->item->crewed); k++)
+        for (int k = 0; k < MAX_TRACKS && t->carrier == 0 && (t->item->swaps_n > 0 || t->item->brace > 0.0f || t->item->crewed || t->item->volley.key != 0 || t->item->heat.shots > 0.0f || t->item->dug_name[0] != 0); k++)
         {
             const Track* v = &g_tracks[k];
             if (v->entity == 0 || v->item->mounts_n == 0 || !Carries(mod, v->entity, t->entity)) continue;
@@ -92,6 +94,6 @@ void UnitsApply(HfMod* mod)
 
 void TracksClear(HfMod* mod, int world_gone)
 {
-    for (int i = 0; i < MAX_TRACKS; i++) if (g_tracks[i].entity != 0) WearsOff(mod, &g_tracks[i], world_gone);
+    for (int i = 0; i < MAX_TRACKS; i++) if (g_tracks[i].entity != 0) { FlamesOff(mod, &g_tracks[i]); WearsOff(mod, &g_tracks[i], world_gone); }
     memset(g_tracks, 0, sizeof g_tracks);
 }

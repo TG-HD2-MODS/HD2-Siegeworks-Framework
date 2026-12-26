@@ -11,7 +11,7 @@
 #define MAX_BURNT 48
 
 typedef struct Strike { Item* item; uint32_t seed, stuck; int next[MAX_STAGES], warned; float clock, waited, dead, ask, at[3], hx, hy, off[3]; } Strike;
-static Strike g_strikes[16];
+static Strike g_strikes[48];
 
 uint32_t KeyHash(const char* text)
 {
@@ -47,6 +47,13 @@ void StrikePlace(const Stage* s, int n, uint32_t seed, float hx, float hy, float
     out[1] = hy * along - hx * side;
 }
 
+static void Spare(const Item* it, const float at[3])
+{
+    float last = 0.0f;
+    for (int i = 0; i < it->stages_n; i++) last = fmaxf(last, it->stages[i].at + it->stages[i].every * (float)it->stages[i].count);
+    if (it->spares) GuardSpare(at, last + 2.0f);
+}
+
 static void Begin(HfMod* mod, Item* it, const StrikeMsg* m)
 {
     const HfApi* hf = HF_API(mod);
@@ -67,10 +74,11 @@ static void Begin(HfMod* mod, Item* it, const StrikeMsg* m)
     hf->log(mod, "%s: starts at %.1f %.1f %.1f%s", it->key, (double)s->at[0], (double)s->at[1], (double)s->at[2], s->stuck != 0 ? ", stuck to an enemy" : "");
 }
 
-static void Start(HfMod* mod, Item* it, const float at[3], float hx, float hy)
+void StrikeStart(HfMod* mod, Item* it, const float at[3], float hx, float hy)
 {
     const HfApi* hf = HF_API(mod);
     StrikeMsg m = {.magic = MSG_STRIKE, .which = KeyHash(it->name), .at = {at[0], at[1], at[2]}, .hx = hx, .hy = hy};
+    Spare(it, at);
     m.seed = (uint32_t)(int32_t)(at[0] * 31.0f) ^ (uint32_t)(int32_t)(at[1] * 17.0f) << 7;
     if (!IsJoiner(mod)) Begin(mod, it, &m);
     else if (hf->send(mod, HF_TO_HOST, &m, sizeof m) != 0) hf->log(mod, "%s: the host was not told: %s", it->key, hf->last_log(mod));
@@ -90,7 +98,7 @@ int StrikesUsed(HfMod* mod, const HfStratagemEvent* e)
             float x = at[0] - self.at[0], y = at[1] - self.at[1], far = hypotf(x, y);
             if (far > 0.5f) { hx = x / far; hy = y / far; }
         }
-        Start(mod, call->runs.item, at, hx, hy);
+        StrikeStart(mod, call->runs.item, at, hx, hy);
         return 1;
     }
     return 0;
@@ -105,7 +113,7 @@ void StrikesBlast(HfMod* mod, const HfExplosionEvent* e)
         if (it->kind != K_STRIKE || it->id == 0 || it->after.item == NULL || it->after.item->id != e->type) continue;
         const HfLocalUser* me = hf_global_LocalUser(mod);
         if (e->creditor != 0 ? me == NULL || e->creditor != me->peer : IsJoiner(mod)) return;
-        Start(mod, it, e->position, 0.0f, 1.0f);
+        StrikeStart(mod, it, e->position, 0.0f, 1.0f);
     }
 }
 
@@ -121,7 +129,7 @@ void StrikesMessage(HfMod* mod, const HfMessageEvent* e)
         float h = m.hx * m.hx + m.hy * m.hy;
         int good = it != NULL && h > 0.98f && h < 1.02f;
         for (int k = 0; k < 3; k++) good = good && fabsf(m.at[k]) < 100000.0f;
-        if (good) Begin(mod, it, &m);
+        if (good) { Spare(it, m.at); Begin(mod, it, &m); }
         else HF_API(mod)->log(mod, "strike: a message that makes no sense is ignored");
     }
     if (magic == MSG_PICK && e->bytes == sizeof(PickMsg)) { PickMsg m; memcpy(&m, e->data, sizeof m); ArmsPicked(mod, m.network, m.picked); }

@@ -230,18 +230,19 @@ static int Boom(HfMod* m, uint32_t t, const float p[3])
     if (booms_n < 400) { booms[booms_n].id = t; memcpy(booms[booms_n].at, p, 12); }
     booms_n++;
     HfExplosionEvent e = {{sizeof e, HF_ON_EXPLOSION}, .type = t, .position = {p[0], p[1], p[2]}};
-    listeners[HF_ON_EXPLOSION](MOD, &e.info, NULL);
+    if (listeners[HF_ON_EXPLOSION] != NULL) listeners[HF_ON_EXPLOSION](MOD, &e.info, NULL);
     return HF_ACT_REQUESTED;
 }
 static int Fall(HfMod* m, uint32_t t, const float p[3], const float d[3]) { falls++; return HF_ACT_REQUESTED; }
 static int Status(HfMod* m, uint32_t e, uint32_t s, float b) { burns++; return HF_ACT_REQUESTED; }
-static uint32_t enemy;
+static uint32_t enemy, pal;
 static uint32_t Find(HfMod* m, const HfEntityQuery* q, HfFoundEntity* out, uint32_t room)
 {
-    if (enemy == 0) return 0;
-    const float* p = poses[enemy] + 12;
+    const uint32_t who = q->sides == HF_FIND_FRIENDLY ? pal : enemy;
+    if (who == 0) return 0;
+    const float* p = poses[who] + 12;
     if (hypotf(p[0] - q->centre[0], p[1] - q->centre[1]) > q->radius) return 0;
-    memset(out, 0, sizeof *out); out->entity = enemy; memcpy(out->position, p, 12);
+    memset(out, 0, sizeof *out); out->entity = who; out->health = out->max_health = 100; out->distance = hypotf(p[0] - q->centre[0], p[1] - q->centre[1]); memcpy(out->position, p, 12);
     return 1;
 }
 static uint8_t sent[128]; static uint32_t sent_n; static uint64_t sent_to; static int sends;
@@ -451,6 +452,110 @@ static void Ends(void)
     for (int i = 0; i < 16; i++) CHECK(fabsf(world[i] - goal[i]) < 1e-3f);
 }
 
+static void Watches(void)
+{
+    static const char* const invalid[][2] = {{"watch a b c 5 60 50", "a watch is"}, {"watch a b c 5 60 50 90 10 often", "ends in"}, {"watch a b c 5 0 50 90 10", "not a number"}, {"watch a b c @no 60 50 90 10", "nothing above"}};
+    char text[600], why[256] = "";
+    for (size_t i = 0; i < sizeof invalid / sizeof invalid[0]; i++) { snprintf(text, sizeof text, PART "%s\n", invalid[i][0]); Refused(text, invalid[i][1]); }
+
+    /* the turret on a turned hull comes round to a point behind it and above */
+    const float c = 0.8f, s = 0.6f, hull[16] = {c, s, 0, 0, -s, c, 0, 0, 0, 0, 1, 0, 10, 20, 3, 1}, at[3] = {-12, 4, 9};
+    const float rest[2][16] = {{1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 2, 1, 1, 1, 0}, {1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5f, 0.3f, 1, 1, 1, 0}};
+    float angle[2] = {0, 0}, turned[16], yaw[16], pitch[16];
+    for (int i = 0; i < 40; i++)
+    {
+        WatchTurn(rest[0], 2, angle[0], turned); Mul(turned, hull, yaw);
+        WatchTurn(rest[1], 0, angle[1], turned); Mul(turned, yaw, pitch);
+        angle[0] += 0.5f * WatchOff(yaw, 2, at); angle[1] += 0.5f * WatchOff(pitch, 0, at);
+    }
+    CHECK(fabsf(WatchOff(yaw, 2, at)) < 1e-3f && fabsf(WatchOff(pitch, 0, at)) < 1e-3f && fabsf(angle[0]) > 1.0f && angle[1] > 0.1f);
+    float to[3], away = 0, ahead = 0;
+    for (int k = 0; k < 3; k++) { to[k] = at[k] - pitch[12 + k]; away += to[k] * to[k]; ahead += to[k] * pitch[4 + k]; }
+    CHECK(ahead > 0.999f * sqrtf(away));
+    CHECK(WatchRisk((float[3]){0, 0, 1}, (float[3]){0, 1, 0}, 30, (float[3]){0.5f, 20, 0}) && !WatchRisk((float[3]){0, 0, 1}, (float[3]){0, 1, 0}, 30, (float[3]){3, 20, 0}) && !WatchRisk((float[3]){0, 0, 1}, (float[3]){0, 1, 0}, 30, (float[3]){0, -5, 0}));
+
+    /* it fires at what is ahead of it, not past a teammate, and runs dry */
+    Gear gear = {.mod = "t"};
+    int before = g_item_count, was = falls;
+    if (!GearParse(&gear, PART "watch wheel drum shell 5 600 60 180 9\n", why, sizeof why)) { CHECK(0); puts(why); return; }
+    Item* it = g_items[before]; it->id = it->entity = 123;
+    memset(all_nodes, 0, sizeof all_nodes);
+    map_rows[50][0] = map_rows[50][1] = 50; map_rows[51][0] = map_rows[51][1] = 51; map_rows[52][0] = map_rows[52][1] = 52;
+    for (int n = 0; n < 4; n++) memcpy(TestJoint(1050, n)->pose, (float[15]){1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 1}, 60);
+    for (int e = 50; e < 53; e++) { memset(poses[e], 0, 64); poses[e][0] = poses[e][5] = poses[e][10] = poses[e][15] = 1; }
+    poses[51][13] = 30; poses[52][13] = 15;
+    Track* t = &g_tracks[0]; *t = (Track){.entity = 50, .unit = 1050, .item = it, .mine = 1};
+    enemy = 51; pal = 52;
+    for (int i = 0; i < 40; i++) WatchTick(MOD, 0.05f);
+    CHECK(falls == was && t->aim.target == 51);
+    pal = 0;
+    for (int i = 0; i < 200; i++) WatchTick(MOD, 0.05f);
+    CHECK(falls == was + 9 && t->aim.spent == 9 && t->aim.target == 0 && it->watch_logged == 1);
+    enemy = 0; memset(g_tracks, 0, sizeof g_tracks); map_rows[50][0] = map_rows[51][0] = map_rows[52][0] = 0xFFFFFFFE;
+    g_item_count = before; falls = was;
+}
+
+static int flames_on, flames_seen;
+static uint32_t PlayEffect(HfMod* m, const HfEffect* e) { CHECK(e->entity != 50 || (e->particles == 0xABC && !strcmp(e->node, "plume"))); flames_on++; return (uint32_t)++flames_seen; }
+static int StopEffect(HfMod* m, uint32_t h, uint32_t how) { CHECK(h != 0); flames_on--; return 1; }
+#define STRIKE H "blast b 6\nstrike s\n  spares\n  stage 0 point 0 0 1 0 blast @b\npart a 5\n"
+static void Driving(void)
+{
+    static const char* const invalid[][2] = {
+        {"stance [ \"DIG\" 1", "a key is"}, {"stance G \"DIG\"", "a stance is"}, {"digs wheel 0 0 -1", "need stance"}, {"view_dug 1 1 1", "needs stance"},
+        {"slam @s 8", "needs jump"}, {"slam @b 8", "not a strike"}, {"burns 0xABC plume jets", "needs jump"}, {"burns 0xABC plume hot", "needs heat"}, {"burns 0xABC plume often", "burns with"},
+        {"volley G \"V\" @s 5 3 locks 20 10 50", "not a number"}, {"volley G \"V\" @s 5 3 often", "ends in"}, {"volley G \"V\" @b 5 3", "not a strike"}, {"heat 20 4 \"HOT\" @s", "heat is"}};
+    char text[600], why[256] = "";
+    for (size_t i = 0; i < sizeof invalid / sizeof invalid[0]; i++) { snprintf(text, sizeof text, STRIKE "  %s\n", invalid[i][0]); Refused(text, invalid[i][1]); }
+
+    Gear gear = {.mod = "t"};
+    const int before = g_item_count;
+    if (!GearParse(&gear, STRIKE "  stance G \"DIG IN\" 1\n  digs drum 0 0 -2\n  view 3 1 1\n  view_dug 6 3 1.2\n  jump 9 9 3 10\n  slam @s 8 6\n  burns 0xABC plume jets\n"
+                                 "part arm 5\n  heat 10 2 \"HOT\" @s 1.5 @r 0.5\n", why, sizeof why)) CHECK(strstr(why, "@r") != NULL);
+    if (!GearParse(&gear, STRIKE "  stance G \"DIG IN\" 1\n  digs drum 0 0 -2\n  view 3 1 1\n  view_dug 6 3 1.2\n  jump 9 9 3 10\n  slam @s 8 6\n  burns 0xABC plume jets\n"
+                                 "part arm 5\n  heat 10 2 \"HOT\" @s 1.5\n  volley H \"RAIN\" @s 5 2 locks 3 20 60\n", why, sizeof why)) { CHECK(0); puts(why); return; }
+    Item *vehicle = g_items[g_item_count - 2], *arm = g_items[g_item_count - 1], *blast = g_items[g_item_count - 4];
+    blast->id = 77; g_items[g_item_count - 3]->id = 1; vehicle->id = vehicle->entity = 200; arm->id = arm->entity = 201;
+    memset(all_nodes, 0, sizeof all_nodes); memset(g_tracks, 0, sizeof g_tracks);
+    for (int e = 50; e < 53; e++) { map_rows[e][0] = map_rows[e][1] = (uint32_t)e; memset(poses[e], 0, 64); poses[e][0] = poses[e][5] = poses[e][10] = poses[e][15] = 1; }
+    for (int n = 0; n < 4; n++) memcpy(TestJoint(1050, n)->pose, (float[15]){1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 1}, 60);
+    Track *t = &g_tracks[0], *g = &g_tracks[1];
+    *t = (Track){.entity = 50, .unit = 1050, .item = vehicle, .mine = 0, .digs = 1};
+    for (int i = 0; i < 11; i++) DriveTick(MOD, 0.1f);
+    MotionsTick(MOD, 0.1f);
+    CHECK(t->dug && fabsf(TestJoint(1050, 1)->pose[11] + 2) < 1e-3f);
+    t->digs = 0; DriveTick(MOD, 0.5f); CHECK(!t->dug && t->dig == 0.5f);
+    t->mine = 1; t->digs = 1; DriveTick(MOD, 0.1f); CHECK(t->digs == 0); /* its driver is gone */
+
+    t->flying = 1; FlamesTick(MOD, 0.1f); FlamesTick(MOD, 0.1f); CHECK(flames_on == 1);
+    t->flying = 0; FlamesTick(MOD, 0.1f); CHECK(flames_on == 0 && flames_seen == 1);
+    t->flying = 1; FlamesTick(MOD, 0.1f); FlamesOff(MOD, t); CHECK(flames_on == 0); t->flying = 0;
+
+    CHECK(!Landed(t, 0, 0, -20) && !Landed(t, 1, 1, 9) && !Landed(t, 1, 5, 0) && !Landed(t, 0, 0, -3)); /* a hop */
+    CHECK(!Landed(t, 1, 7, 0) && Landed(t, 0, 0, 0) && !Landed(t, 0, 0, 0));                           /* high */
+    CHECK(!Landed(t, 1, 1, -9) && Landed(t, 0, 0.5f, 0));                                              /* fast */
+
+    /* ten shots, and it bursts and waits */
+    *g = (Track){.entity = 51, .unit = 1051, .item = arm, .mine = 1, .carrier = 50, .rounds = -1};
+    booms_n = 0;
+    g->heat_shots = 9; ArmsTick(MOD, 0.1f); CHECK(fabsf(g->heat - 0.9f) < 1e-3f && g->heat_lock == 0);
+    ArmsTick(MOD, 0.7f); CHECK(g->heat < 0.6f && g->heat > 0.4f);
+    g->heat_shots = 6; ArmsTick(MOD, 0.1f); CHECK(g->heat_lock == 1.5f);
+    const uint32_t me_was = map_rows[1][0]; map_rows[1][0] = 1;
+    StrikesTick(MOD, 0.1f); CHECK(booms_n == 1); map_rows[1][0] = me_was;
+    HfDamagePreEvent hit = {.damage = {.kind = 4, .target = 50, .amount = 40}};
+    GuardDamage(MOD, &hit); CHECK(hit.cancel == 1);
+    for (int i = 0; i < 16; i++) ArmsTick(MOD, 0.1f);
+    CHECK(g->heat_lock <= 0 && g->heat < 0.1f);
+    GuardTick(MOD, 60); hit.cancel = 0; GuardDamage(MOD, &hit); CHECK(hit.cancel == 0);
+
+    float xy[2]; const float camera[16] = {1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 1};
+    CHECK(ViewPlace(camera, 1.5707963f, (float[3]){10, 10, 5}, xy) && fabsf(xy[0] - 540) < 0.1f && fabsf(xy[1] + 270) < 0.1f && !ViewPlace(camera, 1.57f, (float[3]){0, -10, 0}, xy));
+    memset(g_tracks, 0, sizeof g_tracks); StrikesClear(); booms_n = 0;
+    for (int e = 50; e < 53; e++) map_rows[e][0] = 0xFFFFFFFE;
+    g_item_count = before;
+}
+
 static void Breech(void)
 {
     Refused(PART "bare\n", "does not belong");
@@ -519,9 +624,9 @@ int main(int argc, char** argv)
     api.add_stratagem = AddCall; api.add_entity = AddEntity; api.mount = Mount; api.add_weapon = AddWeapon; api.weapon_entity = WeaponEntity; api.set_field = SetField; api.copy_field = CopyField; api.set_tag = SetTag; api.module_base = Base; api.stratagem_row = CallRow; api.record = Record;
     api.damage_row = HurtRow; api.explosion_row = BlastRow; api.projectile_row = ShotRow; api.beam_row = BeamRow; api.read = Read; api.load_package = Load; api.is_authority = Authority; api.function = Function; api.global = Global;
     api.hook_function = Hook; api.code_matches = Matches; api.hook_ex = HookAt; api.spawn_explosion = Boom; api.spawn_projectile = Fall; api.apply_status = Status; api.find_entities = Find; api.send = Send; api.booster_active = BoosterActive; api.get_live = GetLive; api.set_live = SetLive;
-    api.add_screen = AddScreen; api.screen_show = ScreenShow;
+    api.play_effect = PlayEffect; api.stop_effect = StopEffect; api.add_screen = AddScreen; api.screen_show = ScreenShow;
 
-    MovingParts(); Breech(); Turns(); Copies(); View(); Ends();
+    MovingParts(); Breech(); Turns(); Copies(); View(); Ends(); Watches(); Driving();
     if (argc == 2 && !strcmp(argv[1], "--motions")) { puts(bad ? "motions failed" : "motions ok"); return bad != 0; }
     Refused("", "heading"); Refused(H "round a 13\n  hits @b\n", "line 3"); Refused(H "round a 13\nround a 13\n", "two called"); Refused(H "sett x\n", "nothing is open"); Refused(H "round a 13\n  set DamageInfo.stagger 5\n", "not in its table");
     Refused(H "round a 13\n  set ProjectileSettings.nothing 5\n", "no such field"); Refused(H "round a 13\n  cooldown 5\n", "does not belong"); Refused(H "round a 13\n  title \"x\n", "quote"); Refused(H "call a ORBITAL_LASER\n  title \"x\"\n  code UDL\n", "neither drops");

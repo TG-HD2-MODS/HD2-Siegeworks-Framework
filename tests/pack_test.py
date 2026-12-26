@@ -105,6 +105,9 @@ class PackTest(unittest.TestCase):
         self.assertEqual([p.get("archives") for p in patches],[None,["0xCD"],["0xAB"]])
         resources = patches[1]["resources"]
         self.assertEqual(resources[-1]["animationsFrom"],UNIT)
+        (self.root/"animations.json").write_text(json.dumps({UNIT:"0xEE"})) # it plays the clips of another unit
+        self.assertEqual(self.run_pack(self.root/"plays"),(0,""))
+        self.assertIn('"animationsFrom": "0x00000000000000EE"',(self.root/"plays/hellforge-data.json").read_text())
         doc,blob = pack.read_glb(self.out/"models/arm.glb")
         nodes = doc["nodes"]
         name = nodes[1]["name"]

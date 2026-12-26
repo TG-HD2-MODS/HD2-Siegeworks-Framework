@@ -585,8 +585,12 @@ def build_model(folder, out, prefix, opts, extra, kind, unit, rows):
     require(not (out/path).exists(), f"model path already exists: {path}")
     geometry(out/path,key,nodes,roots,groups,mats)
     model = dict(model=path.as_posix(),name=prefix,materials=links,physics=f"0x{unit:016X}")
-    if not opts.get("still") and any(r[5] for r in rows[2:]):
-        model["animationsFrom"] = f"0x{opts.get('skeleton',unit):016X}"
+    # Not every unit has bones and a state machine under its own name: some play another unit's. HellForge looks for them
+    # under the name given here, and refuses the whole mod when they are not there.
+    rig = opts.get("skeleton",unit)
+    plays = table("animations").get(rig,rig)
+    if not opts.get("still") and plays and any(r[5] for r in rows[2:]):
+        model["animationsFrom"] = f"0x{int(str(plays),0):016X}"
     print(key + ": " + ", ".join(f"LOD {n}: {counts[n]} triangles" for n in sorted(counts)))
     if counts[0] > (60000 if kind=="gun" else 250000):
         print(f"{key}: warning: high LOD 0 triangle count",file=sys.stderr)

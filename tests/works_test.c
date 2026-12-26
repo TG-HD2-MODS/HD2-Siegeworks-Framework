@@ -157,7 +157,9 @@ static uint8_t HasNode(uint32_t u, uint32_t n) { return !no_node; }
 static uint32_t Node(uint32_t u, uint32_t n) { return 1; }
 static void Show(uint32_t u, uint8_t v, uint8_t r) {}
 static int refills;
-static void Refill(uint64_t x, uint32_t w, float share) { refills++; live[w][0]++; }
+static uint32_t heatsinks; /* the spares of gun 700, which has no magazines, and of which it holds 3 */
+static void Refill(uint64_t x, uint32_t w, float share) { refills++; if (w != 700) live[w][0]++; else if (heatsinks < 3) heatsinks++; }
+static uint32_t OwnSpare(void* weapons, uint32_t w) { CHECK(weapons == world && w == 700); return heatsinks; }
 
 /* the gun as the game fires it: asks for the type, then fires; what leaves is counted and the round is spent */
 static HfFn_WeaponProjectileType type_hook; static HfFn_ProjectileFire fire_hook;
@@ -176,16 +178,16 @@ static uintptr_t Function(HfMod* m, const char* n)
 {
     static const struct { const char* name; void* fn; } all[] = {{"MainWorld", (void*)World}, {"CanGetResource", (void*)Can}, {"WorldSpawnUnit", (void*)SpawnUnit}, {"UnitFromHandle", (void*)Unit}, {"UnitWorldPose", (void*)Pose},
         {"WorldQueueUnitsDestroy", (void*)Destroy}, {"WorldLinkUnitHandles", (void*)Link}, {"UnitSetLocalPose", (void*)SetPose}, {"UnitHasNode", (void*)HasNode}, {"UnitNode", (void*)Node}, {"UnitSetUnitVisibility", (void*)Show},
-        {"WeaponRefill", (void*)Refill}, {"BeamInfoOf", (void*)BeamInfoOf}};
+        {"WeaponRefill", (void*)Refill}, {"OwnSpareAmmo", (void*)OwnSpare}, {"BeamInfoOf", (void*)BeamInfoOf}};
     for (size_t i = 0; i < sizeof all / sizeof all[0]; i++) if (!strcmp(all[i].name, n)) return (uintptr_t)all[i].fn;
     printf("no function %s\n", n); bad++;
     return 0;
 }
 static uintptr_t Global(HfMod* m, const char* n)
 {
-    static void* cell[7];
-    const struct { const char* name; void* object; } all[7] = {{"EntityManager", manager}, {"MotionManager", &motion}, {"MountManager", mounts_blob}, {"InventoryManager", bags_blob}, {"WeaponMagazines", &magazines}, {"MenuStates", &menu}, {"LocalUser", &me}};
-    for (int i = 0; i < 7; i++) if (!strcmp(all[i].name, n)) { cell[i] = all[i].object; return (uintptr_t)&cell[i]; }
+    static void* cell[8];
+    const struct { const char* name; void* object; } all[8] = {{"EntityManager", manager}, {"MotionManager", &motion}, {"MountManager", mounts_blob}, {"InventoryManager", bags_blob}, {"WeaponMagazines", &magazines}, {"MenuStates", &menu}, {"LocalUser", &me}, {"WeaponManager", world}};
+    for (int i = 0; i < 8; i++) if (!strcmp(all[i].name, n)) { cell[i] = all[i].object; return (uintptr_t)&cell[i]; }
     printf("no global %s\n", n); bad++;
     return 0;
 }
@@ -195,6 +197,7 @@ static struct { uint32_t id; float at[3]; } booms[400]; static int booms_n, fall
 static int Boom(HfMod* m, uint32_t t, const float p[3])
 {
     CHECK(role != HF_SESSION_JOINER && t != 0);
+    if (map_rows[1][0] != 1) return 0; /* this machine's player has no Helldiver */
     if (waits > 0) { waits--; return HF_ACT_WAITING; }
     if (booms_n < 400) { booms[booms_n].id = t; memcpy(booms[booms_n].at, p, 12); }
     booms_n++;
@@ -342,6 +345,21 @@ int main(int argc, char** argv)
     g_test_key = 0; Run(2.0f); CHECK(TrackOf(10)->fuel < 0.1f); motions[10][0x0D] = 0; Run(15.0f); CHECK(TrackOf(10)->fuel == 3.0f); /* the jets fill on the ground only */
     Shoot(20); CHECK(left_type == own_type); /* a gun of the game's */
 
+    /* a gun that is held down: at any frame rate no shot of a pace the arm can keep is lost, and a slower round comes as often as its number says */
+    {
+        const float rates[] = {30, 50, 60, 75, 90, 144, 240};
+        Track* t = TrackOf(12); const Swap* swaps = t->item->swaps;
+        CHECK(swaps[0].every == 0.1f && swaps[2].every == 0.7f);
+        for (int k = 0; k < 2; k++) for (size_t r = 0; r < sizeof rates / sizeof rates[0]; r++)
+        {
+            float frame = 1.0f / rates[r]; double now = 0, next = 0; int asked = 0;
+            t->picked = k == 0 ? 0 : 2; t->changing = 0; left_n = 0; live[12][1] = 30000;
+            for (; now < 21; now += frame) { tick(MOD, frame, NULL); if (now >= next) { Shoot(12); asked++; next += 0.1; } }
+            if (k == 0) CHECK(left_n == asked && asked > 200); else CHECK(left_n >= 29 && left_n <= 31);
+        }
+        t->picked = 1;
+    }
+
     /* the howitzer holds its mech still */
     Put(13, Get("howitzer_mech")->entity, 20, 0, 5); Put(14, Get("howitzer_gun")->entity, 20, 0, 6); mounted[13][0] = 14; live[14][1] = 18; Run(1.0f);
     Shoot(14); Speed(13)[0] = 2; Run(0.1f); CHECK(Speed(13)[0] == 0 && live[14][1] == 17); Speed(13)[0] = 2; Run(1.0f); CHECK(Speed(13)[0] == 0); Run(1.0f); Speed(13)[0] = 2; Run(0.1f); CHECK(Speed(13)[0] == 2);
@@ -383,6 +401,7 @@ int main(int argc, char** argv)
     boxes = gone = refills = 0; packages = HF_PACKAGE_LOADING;
     Put(17, Get("shield_wall")->entity, 0, 2, 5); Run(3); CHECK(boxes == 0); packages = HF_PACKAGE_RESIDENT; Run(0.1f); CHECK(boxes == 3);
     Run(30); CHECK(refills == 1); memcpy(places[1], (float[3]){50, 0, 5}, 12); Run(30); CHECK(refills == 1); memcpy(places[1], (float[3]){0, 0, 5}, 12); Run(200); CHECK(refills == 6);
+    TrackOf(17)->fed = 0; Hold(700, 0x700); heatsinks = 3; Run(30); CHECK(refills > 6 && TrackOf(17)->fed == 0); heatsinks = 2; Run(30); CHECK(heatsinks == 3 && TrackOf(17)->fed == 1); Hold(15, belt->entity); /* full costs nothing, also without magazines */
     Remove(17); Run(0.5f); CHECK(gone == 3 && TrackOf(17) == NULL);
 
     /* strikes: the lance's line lies straight ahead of the throw, and the final protocol warns first */
@@ -391,6 +410,8 @@ int main(int argc, char** argv)
     float low = 1e9f, high = -1e9f; for (int i = 0; i < booms_n; i++) { low = fminf(low, booms[i].at[1]); high = fmaxf(high, booms[i].at[1]); CHECK(fabsf(booms[i].at[0]) < 3.0f); }
     CHECK(high - low > 149 && high - low < 151);
     booms_n = 0; waits = 30; Throw("final_call", 0, 90); Run(19.5f); CHECK(booms_n == 0); Run(8); CHECK(Booms("final_blast") == 1 && booms_n == 24);
+    /* the host dies in the middle of it: the rest comes once they are back, all of it; without them it ends */
+    booms_n = 0; Throw("spinal_call", 0, 40); Run(4.5f); { int then = booms_n; CHECK(then > 0 && then < 70); Remove(1); Run(20); CHECK(booms_n == then); Put(1, HELLDIVER, 0, 0, 5); Hold(15, belt->entity); Run(10); CHECK(booms_n == 70 && Booms("spinal_blast") == 50); }
     booms_n = burns = 0; enemy = 30; Put(30, 0x1234, 0, 120, 5); Throw("siege_burner_call", 0, 90); Run(40); CHECK(Booms("burner_blast") == 1 && Booms("burner_fire") == 36 && burns == 20);
 
     /* a bomb that sticks rides on what it hit; bomblets scatter and start nothing new */

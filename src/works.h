@@ -11,7 +11,7 @@
 #include "hellforge_mod.h"
 #include "hellforge_content.h"
 
-#define WORKS_BUILD 2
+#define WORKS_BUILD 3
 #define MAX_ITEMS 320
 #define MAX_EDITS 28
 #define MAX_MOUNTS 6
@@ -130,7 +130,7 @@ typedef struct Track
     Item* item;
     int mine;                       /* this machine simulates it */
     int picked; float changing;     /* arms.c */
-    float since_shot, brace; volatile int shots, lost; int rounds; /* rounds: in the magazine at the last update, -1 not known */
+    float since_shot, early, brace; volatile int shots, lost; int rounds; /* early: how much too soon the last shot was. rounds: in the magazine at the last update, -1 not known */
     uint32_t carrier;
     int seated, seat_tries; float seat_clock; /* seats.c. seated: 1 it is where it belongs, -1 given up */
     float fuel; int flying, held_key;  /* moves.c */

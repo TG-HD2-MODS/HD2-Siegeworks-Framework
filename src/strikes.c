@@ -4,11 +4,13 @@
 
 #define HEIGHT 260.0f  /* metres above the ground a shell starts at */
 #define LEAN 0.18f     /* how far off straight down it comes, from behind the thrower */
-#define WAIT_MOST 15.0f
+#define WAIT_MOST 15.0f  /* seconds for its shells to load */
+#define DEAD_MOST 60.0f  /* seconds for the host to be back in the fight: HellForge fires nothing for a player without a Helldiver */
+#define DEAD_ASK 1.0f
 #define REACH 3.5f     /* metres a bomb sticks across */
 #define MAX_BURNT 48
 
-typedef struct Strike { Item* item; uint32_t seed, stuck; int next[MAX_STAGES], warned; float clock, waited, at[3], hx, hy, off[3]; } Strike;
+typedef struct Strike { Item* item; uint32_t seed, stuck; int next[MAX_STAGES], warned; float clock, waited, dead, ask, at[3], hx, hy, off[3]; } Strike;
 static Strike g_strikes[16];
 
 uint32_t KeyHash(const char* text)
@@ -170,6 +172,7 @@ static void Follow(HfMod* mod, Strike* s)
 void StrikesTick(HfMod* mod, float dt)
 {
     const HfApi* hf = HF_API(mod);
+    Body self;
     for (size_t i = 0; i < sizeof g_strikes / sizeof g_strikes[0]; i++)
     {
         Strike* s = &g_strikes[i];
@@ -185,9 +188,10 @@ void StrikesTick(HfMod* mod, float dt)
             if (session.role == HF_SESSION_HOST && hf->send(mod, HF_TO_ALL, &w, sizeof w) != 0) hf->log(mod, "%s: the others were not warned: %s", it->key, hf->last_log(mod));
         }
         Follow(mod, s);
+        if (s->ask > 0.0f) { s->ask -= dt; s->dead += dt; continue; }
         s->clock += dt;
         int left = 0, waits = 0;
-        for (int k = 0; k < it->stages_n && !waits; k++)
+        for (int k = 0; k < it->stages_n && !waits && s->ask <= 0.0f; k++)
         {
             const Stage* st = &it->stages[k];
             while (s->next[k] < st->count && s->clock >= st->at + (float)s->next[k] * st->every)
@@ -196,12 +200,19 @@ void StrikesTick(HfMod* mod, float dt)
                 if (st->what == WHAT_BURN) Burn(mod, st, s->at, it->key);
                 else r = Send(mod, st, s, s->next[k]);
                 if (r == HF_ACT_WAITING) { waits = 1; break; }
+                if (r == 0 && s->dead < DEAD_MOST && !BodyOf(mod, g_body, &self))
+                {
+                    if (s->dead == 0.0f) hf->log(mod, "%s: waits until this player is back in the fight", it->key);
+                    s->ask = DEAD_ASK;
+                    break;
+                }
                 if (r == 0) hf->log(mod, "%s: number %d of stage %d was refused: %s", it->key, s->next[k], k + 1, hf->last_log(mod));
                 s->next[k]++;
             }
             left |= s->next[k] < st->count;
         }
-        if (waits)
+        if (s->ask > 0.0f) s->clock -= dt; /* as below, but without giving up on what is left */
+        else if (waits)
         {
             s->clock -= dt; /* the whole strike waits */
             if ((s->waited += dt) > WAIT_MOST) { hf->log(mod, "%s: given up, its shells did not load", it->key); s->item = NULL; }

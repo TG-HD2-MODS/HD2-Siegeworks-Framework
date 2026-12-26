@@ -106,6 +106,14 @@ static int64_t Ammo(HfMod* mod, uint32_t weapon)
     return (int64_t)row[0] * 100000 + row[1];
 }
 
+/* The spare rounds or heatsinks of a gun without magazines, as the game counts them. -1: not known. */
+static int64_t Spare(HfMod* mod, uint32_t weapon)
+{
+    HfFn_OwnSpareAmmo spare = hf_fn_OwnSpareAmmo(mod);
+    HfWeaponManager* m = hf_global_WeaponManager(mod);
+    return spare != NULL && m != NULL ? (int64_t)spare(m, weapon) : -1;
+}
+
 /* Fills up the gun this player holds, when they stand close. A gun that was full costs nothing. */
 static void Feed(HfMod* mod, Track* t, float dt)
 {
@@ -118,9 +126,11 @@ static void Feed(HfMod* mod, Track* t, float dt)
     float x = self.at[0] - at[0], y = self.at[1] - at[1], z = self.at[2] - at[2];
     if (x * x + y * y + z * z > f[0] * f[0]) return;
     int64_t before = Ammo(mod, g_held);
+    int magazines = before >= 0;
+    if (!magazines) before = Spare(mod, g_held);
     t->feed_clock = 0.0f;
     refill(0, g_held, f[2]);
-    if (before >= 0 && Ammo(mod, g_held) == before) return;
+    if (before >= 0 && (magazines ? Ammo(mod, g_held) : Spare(mod, g_held)) == before) return;
     t->fed++;
     HF_API(mod)->log(mod, "%s: ammo handed out, %d of %d", t->item->key, t->fed, t->item->feeds_n);
 }

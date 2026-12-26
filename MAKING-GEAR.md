@@ -76,11 +76,11 @@ A field is a record and its field, such as `WeaponMagazine.capacity`. The third 
 | `flies PLAN` | an aircraft's flight plan, or how its gun aims |
 | `model ENTITY` | the model of another entity, for aircraft. Ground vehicles ignore it |
 | `clip N`, `spare N` | the most rounds in the magazine, and spare magazines. For guns whose magazine is a part the player picks, where no field sets it |
-| `swap TEXT ROUND SECONDS COST` | a weapon this arm or gun changes to: the seconds between its shots and the rounds each one takes. Up to 5 |
+| `swap TEXT ROUND SECONDS COST` | a weapon this arm or gun changes to: the seconds between its shots and the rounds each one takes. Shots that come sooner do not leave, unless they are only a frame early, which the next shot makes up for. Up to 5 |
 | `swap_key KEY SECONDS` | the key, A to Z or 0 to 9, and how long changing takes |
 | `brace SECONDS` | each shot of this arm holds its vehicle still that long |
 | `jump UP FORWARD FUEL FILL` | jets: speeds in m/s, seconds of fuel, and seconds to fill up on the ground |
-| `feeds METRES SECONDS SHARE TIMES` | fills up the gun of a player who stands close |
+| `feeds METRES SECONDS SHARE TIMES` | fills up the gun of a player who stands close. A full gun costs nothing |
 | `solid X Y Z WIDE DEEP HIGH TURN` | a solid box, in metres from its middle, put up once it stands still |
 | `armor SHARE`, `slow SHARE` | for a backpack: what is left of the damage and of the sprint |
 | `wears MODEL NODE X Y Z TURN SIZE` | a model of yours that moves with a node of it (`-` for the whole) |

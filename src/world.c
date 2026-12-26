@@ -4,9 +4,6 @@
 uint32_t g_body, g_held;
 uint64_t g_held_type;
 
-#define ENTITY_MAP 0xF1AEB0u     /* EntityManager: its map of entity ids */
-#define ENTITY_RECORDS 0xF32F18u /* 24 bytes each: +0 resource, +8 entity, +12 unit */
-
 static int Read(HfMod* mod, uintptr_t from, void* to, size_t size) { return from >= 0x10000 && HF_API(mod)->read(from, to, size) == 0; }
 
 /* The game's hash maps: rows of {key, value} from key * multiplier on, until an empty one. */
@@ -24,13 +21,12 @@ int MapFind(HfMod* mod, uintptr_t header, uint32_t key, uint32_t* value)
     return 0;
 }
 
+/* Through the game's own lookup: HellForge makes room for more entities, and then their records are not where the game had them. */
 uint64_t TypeOf(HfMod* mod, uint32_t entity, uint32_t* unit)
 {
     struct { uint64_t resource; uint32_t entity, unit; } d;
-    uint32_t at;
-    uintptr_t m = (uintptr_t)hf_global_EntityManager(mod);
-    if (entity == 0 || m == 0 || !MapFind(mod, m + ENTITY_MAP, entity, &at)) return 0;
-    if (!Read(mod, m + ENTITY_RECORDS + (size_t)at * 24u, &d, sizeof d) || d.entity != entity) return 0;
+    HfFn_EntityDescriptor record = hf_fn_EntityDescriptor(mod);
+    if (entity == 0 || record == NULL || !Read(mod, (uintptr_t)record(entity), &d, sizeof d) || d.entity != entity) return 0;
     if (unit != NULL) *unit = d.unit;
     return d.resource;
 }
@@ -92,6 +88,20 @@ int IsJoiner(HfMod* mod)
     HfSession s = {0};
     HF_API(mod)->session(mod, &s);
     return s.role == HF_SESSION_JOINER;
+}
+
+/* A joint of a unit, in the world. */
+int JointAt(HfMod* mod, uint32_t unit, uint32_t name, float at[3])
+{
+    HfFn_UnitFromHandle there = hf_fn_UnitFromHandle(mod);
+    HfFn_UnitHasNode has = hf_fn_UnitHasNode(mod);
+    HfFn_UnitNode node = hf_fn_UnitNode(mod);
+    HfFn_UnitWorldPose pose = hf_fn_UnitWorldPose(mod);
+    if (unit == 0 || !there || !has || !node || !pose || there(unit) == NULL || !has(unit, name)) return 0;
+    const float* p = pose(unit, (int32_t)node(unit, name));
+    if (p == NULL) return 0;
+    memcpy(at, p + 12, 3 * sizeof(float));
+    return 1;
 }
 
 int Facing(HfMod* mod, uint32_t unit, float at[3], float* yaw)

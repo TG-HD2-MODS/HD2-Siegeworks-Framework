@@ -6,6 +6,7 @@ static void Clear(HfMod* mod, int world_gone)
     TracksClear(mod, world_gone);
     StrikesClear();
     GuardClear(mod);
+    ViewClear();
     g_body = g_held = 0;
     g_held_type = 0;
 }
@@ -22,6 +23,10 @@ static void Tick(HfMod* mod, float dt, void* user)
         MotionsTick(mod, dt);
         CopiesTick(mod);
         SeatsTick(mod, dt);
+        UnitsApply(mod);
+        MuzzlesTick(mod); /* where the joints are now */
+        UnitsApply(mod);
+        ViewTick(mod, dt);
         WearsTick(mod, dt);
         GuardTick(mod, dt);
         StrikesTick(mod, dt);
@@ -92,6 +97,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* hf, HfMod* mod)
     if (g_gear_count == 0) { hf->log(mod, "no gear is installed, so there is nothing to do"); return 0; }
     ContentAdd(hf, mod);
     ArmsHook(hf, mod);
+    ViewAdd(hf, mod);
     HudAdd(hf, mod);
     hf_on_projectiles_ready(mod, OnRows, NULL);
     hf_on_entities_ready(mod, OnEntities, NULL);

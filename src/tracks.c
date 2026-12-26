@@ -13,7 +13,7 @@ Track* TrackOf(uint32_t entity)
 /* Whether anything of it runs here. The rest is the game's own business once HellForge has added it. */
 static int Special(const Item* it)
 {
-    return it->motions_n > 0 || it->copies_n > 0 || it->swaps_n > 0 || it->jump[0] > 0.0f || it->brace > 0.0f || it->clip >= 0 || it->spare >= 0 || it->hide_base || it->looks_n > 0 || it->solids_n > 0 || it->feeds_n > 0 || it->mounts_n > 0 || it->crewed;
+    return it->motions_n > 0 || it->copies_n > 0 || it->swaps_n > 0 || it->jump[0] > 0.0f || it->brace > 0.0f || it->clip >= 0 || it->spare >= 0 || it->hide_base || it->looks_n > 0 || it->solids_n > 0 || it->feeds_n > 0 || it->mounts_n > 0 || it->crewed || it->view[2] > 0.0f || FireJoint(it) != NULL;
 }
 
 void TracksSpawned(HfMod* mod, const HfSpawnEvent* e)
@@ -55,6 +55,7 @@ void TracksTick(HfMod* mod, float dt)
         if (TypeOf(mod, t->entity, &t->unit) != t->item->entity)
         {
             if (t->age < 2.0f && t->unit == 0) continue; /* not registered yet */
+            hf->log(mod, "%s: gone after %.0f s, entity %u%s", t->item->key, (double)t->age, t->entity, t->unit == 0 ? ", and its model was NEVER found, so nothing of it moved" : "");
             WearsOff(mod, t, 0);
             memset(t, 0, sizeof *t);
             continue;
@@ -69,6 +70,23 @@ void TracksTick(HfMod* mod, float dt)
             t->carrier = v->entity;
             hf->log(mod, "%s: on %s", t->item->key, v->item->key);
         }
+    }
+}
+
+/* A joint that was set only marks its unit as changed. This works out where all of it is now, as the game does after its own animations. */
+void UnitsApply(HfMod* mod)
+{
+    HfFn_UpdateUnit update = hf_fn_UpdateUnit(mod);
+    HfFn_UnitFromHandle find = hf_fn_UnitFromHandle(mod);
+    HfFn_MainWorld main_world = hf_fn_MainWorld(mod);
+    void* world = main_world != NULL ? main_world() : NULL;
+    for (int i = 0; i < MAX_TRACKS; i++)
+    {
+        Track* t = &g_tracks[i];
+        if (!t->moved) continue;
+        t->moved = 0;
+        void* unit = t->entity != 0 && t->unit != 0 && find != NULL ? find(t->unit) : NULL;
+        if (unit != NULL && world != NULL && update != NULL) update(world, unit);
     }
 }
 

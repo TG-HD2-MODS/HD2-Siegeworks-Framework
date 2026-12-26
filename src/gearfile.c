@@ -290,8 +290,15 @@ static int Property(Line* l, Item* it)
     for (int i = SPINS; i <= JETS; i++) if (!strcmp(w, motions[i])) return MotionLine(l, it, (MotionKind)i);
     if (IS("own_look", OF(K_PART)))
     {
-        if (l->n != 1) return Refuse(l, "no words follow", w);
-        return it->own_look = 1;
+        it->own_look = 1;
+        if (l->n == 1) return 1;
+        if (l->n != 2 || l->word[1][0] != '@') return Refuse(l, "no words follow, or one @part whose model it wears:", w);
+        return Reference(l, 1, "ENTITY", &it->look) && it->look.item != NULL && it->look.item->kind == K_PART && it->look.item != it ? 1 : Refuse(l, "not another part of the file:", l->word[1]);
+    }
+    if (IS("view", OF(K_PART)))
+    {
+        if (l->n != 4) return Refuse(l, "a view is: view BACK UP WIDER, not", w);
+        return Floats(l, 1, 2, 0, 30, it->view) && Floats(l, 3, 1, 0.5, 2, it->view + 2);
     }
     if (IS("model", OF(K_PART))) return !WRONG && Reference(l, 1, "ENTITY", &it->model);
     if (IS("mount", OF(K_PART)))

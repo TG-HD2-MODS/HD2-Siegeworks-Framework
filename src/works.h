@@ -11,7 +11,7 @@
 #include "hellforge_mod.h"
 #include "hellforge_content.h"
 
-#define WORKS_BUILD 6
+#define WORKS_BUILD 7
 #define MAX_ITEMS 1024
 #define MAX_EDITS 28
 #define MAX_MOUNTS 6
@@ -21,6 +21,7 @@
 #define MAX_COPIES 192
 #define MAX_LOOKS 4
 #define MAX_SOLIDS 8
+#define MUZZLES 6
 #define KEY_SIZE 40
 
 typedef struct FieldName { const char* name; HfField field; size_t record; int count; } FieldName; /* record: its record's bytes */
@@ -83,7 +84,9 @@ typedef struct Item
     int clip, spare;                    /* the most rounds in its magazine and the most spare ones. -1: as many as the game gives it */
     float brace;                        /* seconds a shot of this arm holds its vehicle still */
     Look looks[MAX_LOOKS]; int looks_n, hide_base; /* models of ours it wears */
-    Motion motions[MAX_MOTIONS]; int motions_n, own_look, bare_slots, bare_logged, opens, unit_warned;
+    Motion motions[MAX_MOTIONS]; int motions_n, own_look, bare_slots, bare_logged, opens, unit_warned, nodes_logged, fire_logged;
+    Ref look;                           /* own_look: the part of the file whose model it wears, or none for its own */
+    float view[3];                      /* the driver's view: metres further back and up, and how much wider. All 0: the game's */
     Copy copies[MAX_COPIES]; int copies_n;
     Solid solids[MAX_SOLIDS]; int solids_n;
     float feeds[4]; int feeds_n;        /* metres, seconds, share of a resupply, how often */
@@ -134,6 +137,7 @@ uint32_t Worn(HfMod* mod);          /* this player's backpack */
 int MenuOpen(HfMod* mod);
 int IsJoiner(HfMod* mod);
 int Facing(HfMod* mod, uint32_t unit, float at[3], float* yaw); /* radians */
+int JointAt(HfMod* mod, uint32_t unit, uint32_t name, float at[3]);
 
 /* tracks.c: our own things that are in the world now */
 typedef struct Track
@@ -147,11 +151,13 @@ typedef struct Track
     Joint joints[MAX_MOTIONS]; uint32_t motion_unit;
     float motion_age, firing_window, refresh, reload_time, unit_retry; int retry;
     int16_t copy_to[MAX_COPIES], copy_from[MAX_COPIES]; uint32_t copy_unit; float copy_retry; /* copies.c */
+    int16_t fire, ends[MUZZLES]; uint32_t fire_unit; /* muzzles.c */
     uint32_t carrier;
     int seated; /* seats.c: 1 placed, -1 missing joint or ordinary mount */
     float fuel; int flying, held_key; float high, high_clock;  /* moves.c */
     uint32_t wears_unit, units[MAX_LOOKS + MAX_SOLIDS]; int units_n, looks_up, dressed, walled; float hide_clock, still, last[3]; /* wears.c. dressed: 1 yes, -1 it stays as it is */
     float feed_clock; int fed;
+    int moved;                      /* a joint of its unit was set in this update */
     float age;
 } Track;
 #define MAX_TRACKS 512
@@ -167,6 +173,14 @@ int32_t* Magazine(HfMod* mod, uint32_t weapon);
 void MotionsTick(HfMod* mod, float dt);
 uint32_t JointId(HfMod* mod, const char* name); /* a joint by its name, or by 0x and its number */
 void CopiesTick(HfMod* mod);
+void UnitsApply(HfMod* mod);         /* tracks.c: what motions.c, copies.c and seats.c set takes effect */
+const char* FireJoint(const Item* it); /* muzzles.c: the joint of its own that it fires from, or NULL */
+int MuzzlePose(const float goal[16], const float world[16], const float local[16], float out[16]);
+void MuzzlesTick(HfMod* mod);
+void ViewAdd(const HfApi* hf, HfMod* mod); /* view.c: the driver's camera */
+void ViewTick(HfMod* mod, float dt);
+void ViewClear(void);
+int ViewPose(const float game[16], float back, float up, float out[16]);
 void ArmsTick(HfMod* mod, float dt);
 void ArmsPicked(HfMod* mod, uint32_t network, int picked); /* another machine's */
 void MovesTick(HfMod* mod, float dt);

@@ -14,7 +14,7 @@ static const char* Said(const char* text) { return text[0] != 0 ? text : NULL; }
 /* The first thing it is made of that was not added, or NULL. */
 static const char* Missing(const Item* it)
 {
-    const Ref* const refs[] = {&it->hurt, &it->hits, &it->ends, &it->looks_like, &it->fires, &it->flies, &it->runs, &it->after, &it->beams, &it->model, &it->sounds, &it->needs};
+    const Ref* const refs[] = {&it->hurt, &it->hits, &it->ends, &it->looks_like, &it->fires, &it->flies, &it->runs, &it->after, &it->beams, &it->model, &it->sounds, &it->needs, &it->look};
     for (size_t i = 0; i < sizeof refs / sizeof refs[0]; i++) if (!RefGood(*refs[i])) return refs[i]->item->key;
     for (int i = 0; i < it->mounts_n; i++) if (!RefGood(it->mounts[i].ref)) return it->mounts[i].ref.item->key;
     for (int i = 0; i < it->drops_n; i++) if (!RefGood(it->drops[i])) return it->drops[i].item->key;
@@ -74,7 +74,7 @@ static const char* const* Owned(Item* it)
 static void AddPart(const HfApi* hf, HfMod* mod, Item* it)
 {
     HfEntity part = {.size = sizeof part, .name = it->name, .base = it->base.value, .own_all = 1, .own_components = Owned(it),
-                     .behaviour = (uint32_t)RefId(it->flies), .model_from = RefId(it->model), .unit = it->own_look ? it->name : NULL,
+                     .behaviour = (uint32_t)RefId(it->flies), .model_from = RefId(it->model), .unit = it->look.item != NULL ? it->look.item->name : it->own_look ? it->name : NULL,
                      .title = Said(it->title), .designation = Said(it->named), .description = Said(it->about)};
     it->entity = it->id = hf->add_entity(mod, &part);
     if (!it->entity) return;
@@ -358,6 +358,26 @@ static void Bare(HfMod* mod, Item* it)
     }
 }
 
+/* A weapon with more than one barrel fires from a list of joints, and ProjectileWeapon.fire_node is only for the rest. So when a file
+ * names a joint of its own there, the joints of the list become that one too. */
+#define FIRE_NODES 0xCC /* WeaponData: twelve joints, 0 where there is none */
+static void Muzzles(HfMod* mod, Item* it, const Edit* e)
+{
+    uint8_t* r = (uint8_t*)hf_record(mod, it->entity, HfWeaponData);
+    const uint32_t joint = JointId(mod, e->joint);
+    int n = 0;
+    for (int i = 0; r != NULL && i < 12; i++)
+    {
+        uint32_t was;
+        memcpy(&was, r + FIRE_NODES + 4 * i, 4);
+        if (was == 0) continue;
+        memcpy(r + FIRE_NODES + 4 * i, &joint, 4);
+        n++;
+    }
+    if (!it->nodes_logged) HF_API(mod)->log(mod, r != NULL ? "%s: fires from its joint %s, also for %d barrels of its base" : "%s: fires from its joint %s, it has no WeaponData record", it->key, e->joint, n);
+    it->nodes_logged = 1;
+}
+
 void ContentEntities(HfMod* mod)
 {
     g_entities = 1;
@@ -370,6 +390,7 @@ void ContentEntities(HfMod* mod)
         for (int k = 0; k < it->edits_n; k++)
         {
             Edit* e = &it->edits[k];
+            if (e->joint[0] && e->joint == FireJoint(it)) Muzzles(mod, it, e);
             if (e->refused && e->op != EDIT_SCALE) continue;
             uint8_t* record = hf->record(mod, it->entity, e->field.component, e->field.layout, (uint32_t)e->record);
             if (record == NULL) { if (!e->refused) hf->log(mod, "%s line %u: no own record for %s: %s", it->name, e->field.line, e->name, hf->last_log(mod)); e->refused = 1; }

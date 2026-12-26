@@ -224,7 +224,7 @@ void MotionsTick(HfMod* mod, float dt)
                 j->value = m->amount/360 * x*x*(3-2*x);
             }
             else Advance(m, j, shots, firing, dt);
-            if (again || j->value != j->written) Write(mod, t->unit, m, j);
+            if (again || j->value != j->written) { Write(mod, t->unit, m, j); t->moved = 1; }
         }
     }
 }

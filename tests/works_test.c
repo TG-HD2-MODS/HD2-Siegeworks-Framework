@@ -6,6 +6,8 @@
 int hellforge_mod_init(const HfApi* hf, HfMod* mod);
 extern int g_test_key;
 static HfApi api;
+static int Matches(uintptr_t at, const char* pattern) { return pattern[0] != 0; }
+static int HookAt(HfMod* m, uintptr_t at, void* detour, void** original, int32_t priority) { return 0; }
 static struct { const HfApi* hf; } mod_object;
 #define MOD ((HfMod*)&mod_object)
 static int bad, quiet = 1;
@@ -117,7 +119,7 @@ static int Authority(HfMod* m, uint32_t e) { return cannot_tell ? -1 : (int)e < 
 static float* Speed(uint32_t e) { return (float*)motions[e]; }
 static void Put(uint32_t e, uint64_t type, float x, float y, float z)
 {
-    uint8_t* d = manager + 0xF32F18 + e * 24;
+    uint8_t* d = descriptor[e]; /* not at a fixed place of the manager: HellForge moves the records */
     memcpy(d, &type, 8); memcpy(d + 8, &e, 4); uint32_t unit = 1000 + e; memcpy(d + 12, &unit, 4);
     map_rows[e][0] = e; map_rows[e][1] = e;
     memcpy(descriptor[e] + 8, &e, 4); descriptor[e][0x14] = 1;
@@ -126,7 +128,7 @@ static void Put(uint32_t e, uint64_t type, float x, float y, float z)
     HfSpawnEvent s = {{sizeof s, HF_ON_SPAWN}, .entity = e, .resource = type, .network = 5000 + e, .authority = Authority(MOD, e)};
     listeners[HF_ON_SPAWN](MOD, &s.info, NULL);
 }
-static void Remove(uint32_t e) { map_rows[e][0] = 0xFFFFFFFE; memset(manager + 0xF32F18 + e * 24, 0, 24); descriptor[e][0x14] = 0; }
+static void Remove(uint32_t e) { map_rows[e][0] = 0xFFFFFFFE; memset(descriptor[e], 0, 24); }
 static void Hold(uint32_t e, uint64_t type) { HfWeaponEvent w = {{sizeof w, HF_ON_WEAPON}, .entity = e, .resource = type}; listeners[HF_ON_WEAPON](MOD, &w.info, NULL); }
 
 static uint8_t world[16], box[64][64]; static int boxes, gone, linked;
@@ -192,14 +194,16 @@ static int Hook(HfMod* m, const char* n, void* d, void** o, int32_t p)
 {
     if (!strcmp(n, "WeaponProjectileType")) { type_hook = (HfFn_WeaponProjectileType)d; *o = (void*)OwnType; }
     else if (!strcmp(n, "ProjectileFire")) { fire_hook = (HfFn_ProjectileFire)d; *o = (void*)OwnFire; }
-    else CHECK(!"a known hook");
+    else CHECK(!strcmp(n, "CameraWorldToScreen"));
     return 0;
 }
+static int updates; static void Update(void* w, void* u) { CHECK(w == world && u != NULL); updates++; }
+static uint8_t* DescriptorOf(uint32_t e) { return e < ROOM && map_rows[e][0] == e ? descriptor[e] : NULL; }
 static int reloading;
 static uint8_t Busy(uint64_t unused, uint32_t weapon) { return weapon == 50 && reloading; }
 static uintptr_t Function(HfMod* m, const char* n)
 {
-    static const struct { const char* name; void* fn; } all[] = {{"WeaponReloadBusy", (void*)Busy}, {"MainWorld", (void*)World}, {"CanGetResource", (void*)Can}, {"WorldSpawnUnit", (void*)SpawnUnit}, {"UnitFromHandle", (void*)Unit}, {"UnitWorldPose", (void*)Pose},
+    static const struct { const char* name; void* fn; } all[] = {{"EntityDescriptor", (void*)DescriptorOf}, {"UpdateUnit", (void*)Update}, {"WeaponReloadBusy", (void*)Busy}, {"MainWorld", (void*)World}, {"CanGetResource", (void*)Can}, {"WorldSpawnUnit", (void*)SpawnUnit}, {"UnitFromHandle", (void*)Unit}, {"UnitWorldPose", (void*)Pose},
         {"WorldQueueUnitsDestroy", (void*)Destroy}, {"WorldLinkUnitHandles", (void*)Link}, {"UnitSetLocalPose", (void*)SetPose}, {"UnitHasNode", (void*)HasNode}, {"UnitNode", (void*)Node}, {"UnitSetUnitVisibility", (void*)Show},
         {"UnitLocalPose", (void*)LocalPose}, {"UnitSetLocalPosition", (void*)LocalPosition}, {"UnitSetLocalRotation", (void*)LocalRotation}, {"UnitSetLocalScale", (void*)LocalScale},
         {"WeaponRefill", (void*)Refill}, {"OwnSpareAmmo", (void*)OwnSpare}, {"BeamInfoOf", (void*)BeamInfoOf}};
@@ -417,7 +421,34 @@ static void Copies(void)
     t->unit = 1050; CopiesTick(MOD); CopiesTick(MOD);
     for (int i = 0; i < 15; i++) CHECK(nodes[0][0].pose[i] == twin[i] && nodes[0][2].pose[i] == drum[i]);
     CHECK(nodes[0][3].writes == 0 && nodes[0][1].writes == 0 && missing_joints == was + 1);
+    updates = 0; UnitsApply(MOD); UnitsApply(MOD); CHECK(updates == 1); /* once for all its joints, and only after a change */
     TracksClear(MOD, 1); Remove(50); free(it); g_item_count = before; set_n = sets; n_part = parts; n_head = 0;
+}
+
+static void View(void)
+{
+    Refused(PART "view 3 1\n", "a view is"); Refused(PART "view 3 1 4\n", "not a number"); Refused(H "gun a 5\nview 3 1 1\n", "does not belong");
+    Refused(PART "own_look @a\n", "not another part");
+    const float game[16] = {1, 0, 0, 0, 1, 0, 0, 0, 1, 10, 20, 30, 1, 1, 1, 0}; float to[16];
+    CHECK(ViewPose(game, 4, 1.5f, to) && to[9] == 10 && to[10] == 16 && to[11] == 31.5f);
+    const float far = (20 + 60 - to[10]) / to[4]; /* it looks at the same point 60 m out */
+    CHECK(fabsf(to[9] + far * to[3] - 10) < 0.01f && fabsf(to[11] + far * to[5] - 30) < 0.01f && fabsf(to[0] - 1) < 1e-5f && fabsf(to[4] * to[7] + to[5] * to[8]) < 1e-5f);
+    const float s = 0.70710678f, high[16] = {1, 0, 0, 0, s, s, 0, -s, s, 0, 0, 5, 1, 1, 1, 0};
+    CHECK(ViewPose(high, 4, 0, to) && to[11] == 5); /* looking up does not put it in the ground */
+}
+
+static void Mul(const float l[16], const float p[16], float w[16]) /* a local pose and its parent's place in the world */
+{
+    for (int r = 0; r < 4; r++) for (int c = 0; c < 3; c++) w[4 * r + c] = l[3 * r] * p[c] + l[3 * r + 1] * p[4 + c] + l[3 * r + 2] * p[8 + c] + (r == 3) * p[12 + c];
+    for (int r = 0; r < 4; r++) w[4 * r + 3] = r == 3;
+}
+static void Ends(void)
+{
+    const float c = 0.8f, s = 0.6f, parent[16] = {c, s, 0, 0, -s, c, 0, 0, 0, 0, 1, 0, 100, -50, 7, 1}, goal[16] = {1, 0, 0, 0, 0, c, s, 0, 0, -s, c, 0, 103, -40, 9, 1};
+    float local[16] = {0, 1, 0, 0, 0, 1, 1, 0, 0, 1, 2, 3, 1, 1, 1, 0}, world[16];
+    for (int i = 0; i < 20000; i++) { float next[16]; Mul(local, parent, world); if (!MuzzlePose(goal, world, local, next)) { CHECK(0); return; } memcpy(local, next, sizeof next); }
+    Mul(local, parent, world);
+    for (int i = 0; i < 16; i++) CHECK(fabsf(world[i] - goal[i]) < 1e-3f);
 }
 
 static void Breech(void)
@@ -487,10 +518,10 @@ int main(int argc, char** argv)
     api.add_damage = AddDamage; api.add_explosion = AddBlast; api.add_projectile = AddShot; api.add_beam = AddBeam; api.add_behaviour = AddPlan; api.add_booster = AddBooster; api.add_stratagem_category = AddHeading;
     api.add_stratagem = AddCall; api.add_entity = AddEntity; api.mount = Mount; api.add_weapon = AddWeapon; api.weapon_entity = WeaponEntity; api.set_field = SetField; api.copy_field = CopyField; api.set_tag = SetTag; api.module_base = Base; api.stratagem_row = CallRow; api.record = Record;
     api.damage_row = HurtRow; api.explosion_row = BlastRow; api.projectile_row = ShotRow; api.beam_row = BeamRow; api.read = Read; api.load_package = Load; api.is_authority = Authority; api.function = Function; api.global = Global;
-    api.hook_function = Hook; api.spawn_explosion = Boom; api.spawn_projectile = Fall; api.apply_status = Status; api.find_entities = Find; api.send = Send; api.booster_active = BoosterActive; api.get_live = GetLive; api.set_live = SetLive;
+    api.hook_function = Hook; api.code_matches = Matches; api.hook_ex = HookAt; api.spawn_explosion = Boom; api.spawn_projectile = Fall; api.apply_status = Status; api.find_entities = Find; api.send = Send; api.booster_active = BoosterActive; api.get_live = GetLive; api.set_live = SetLive;
     api.add_screen = AddScreen; api.screen_show = ScreenShow;
 
-    MovingParts(); Breech(); Turns(); Copies();
+    MovingParts(); Breech(); Turns(); Copies(); View(); Ends();
     if (argc == 2 && !strcmp(argv[1], "--motions")) { puts(bad ? "motions failed" : "motions ok"); return bad != 0; }
     Refused("", "heading"); Refused(H "round a 13\n  hits @b\n", "line 3"); Refused(H "round a 13\nround a 13\n", "two called"); Refused(H "sett x\n", "nothing is open"); Refused(H "round a 13\n  set DamageInfo.stagger 5\n", "not in its table");
     Refused(H "round a 13\n  set ProjectileSettings.nothing 5\n", "no such field"); Refused(H "round a 13\n  cooldown 5\n", "does not belong"); Refused(H "round a 13\n  title \"x\n", "quote"); Refused(H "call a ORBITAL_LASER\n  title \"x\"\n  code UDL\n", "neither drops");

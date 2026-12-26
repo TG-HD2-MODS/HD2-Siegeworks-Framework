@@ -75,6 +75,8 @@ A field is a record and its field, such as `WeaponMagazine.capacity`. The third 
 | `beams BEAM` | the beam it fires |
 | `flies PLAN` | an aircraft's flight plan, or how its gun aims |
 | `own_look` | use the part's own model, with the same mod id and key as the part. Choose either this or `model` |
+| `own_look @PART` | wear the model of another part of the file, which must stand above it |
+| `view BACK UP WIDER` | move the camera for whoever drives this: metres back and up (0 to 30 each) and a factor on the field of view (0.5 to 2), such as `view 3 1 1.15`. It keeps looking at the same point ahead |
 | `model ENTITY` | the model of another entity, for aircraft. Ground vehicles ignore it |
 | `clip N`, `spare N` | the most rounds in the magazine, and spare magazines. For guns whose magazine is a part the player picks, where no field sets it |
 | `swap TEXT ROUND SECONDS COST` | a weapon this arm or gun changes to: the seconds between its shots and the rounds each one takes. SDK 23 uses the base firing pace for all rounds. Up to 5 |
@@ -193,6 +195,8 @@ Fields that hold a 32-bit joint ID take `joint:NAME` (`NAME` up to 63 characters
 ```
 set ProjectileWeapon.fire_node joint:muzzle2
 ```
+
+A base with several barrels has a list of barrel ends. Siegeworks puts your joint in their place, and keeps the ends of the base's barrels on it, so shots, flash and smoke all leave from the barrel you see.
 
 ## Extra seats
 

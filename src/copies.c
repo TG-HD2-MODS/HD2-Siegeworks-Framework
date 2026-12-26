@@ -24,6 +24,9 @@ static void Bind(HfMod* mod, Track* t, HfFn_UnitHasNode has, HfFn_UnitNode node)
         t->copy_to[i] = missing ? -1 : (int16_t)node(t->unit, to);
         if (missing && !c->warned) { c->warned = 1; HF_API(mod)->log(mod, "%s: has NO joint %s, so %s stays still", it->key, missing, c->to); }
     }
+    int bound = 0;
+    for (int i = 0; i < it->copies_n; i++) bound += t->copy_to[i] >= 0;
+    if (t->copy_unit != t->unit) HF_API(mod)->log(mod, "%s: %d of its %d joints follow the game's", it->key, bound, it->copies_n);
     t->copy_unit = t->unit;
 }
 
@@ -55,6 +58,7 @@ void CopiesTick(HfMod* mod)
                 to[12 + a] = p[12 + a];
             }
             place(t->unit, t->copy_to[k], to);
+            t->moved = 1;
         }
     }
 }

@@ -42,6 +42,7 @@ static void Seat(HfMod* mod, Track* t, const Mounted* m)
     float a = m->turn * 0.017453293f, c = cosf(a), s = sinf(a);
     const float local[16] = {c, s, 0, -s, c, 0, 0, 0, 1, m->at[0], m->at[1], m->at[2], 1, 1, 1, 0};
     place(t->unit, 0, local);
+    t->moved = 1;
     t->seated = 1;
 }
 

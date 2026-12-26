@@ -15,6 +15,13 @@ EMPTY = {0x16474112801385B6: {2, 3, 4},                                         
          0xCC21C7FFD3EBEFB9: {1, 2, 3, 4}, 0xE9CD1D0D118886AF: {1, 2, 3, 4},      # FRV, and the one of Super Earth's cities
          0x79E4B3D2DA5E45E3: {2, 3, 4}, 0xC2D449ECF7FACAB1: {2, 3, 4},            # Patriot, Emancipator
          0x75BE82ED8592A6B3: {1, 2, 3, 4}, 0xEF3A4136B21592CB: {1, 2, 3, 4}}      # Pelicans
+# The guns whose model does not have the gun's own id (its UnitComponent names another), from the same data.
+MODEL = {0x4C786785C79D44E7: 0x6E68194B95D60145, 0x4F749E2EE26F532D: 0x53EEBE75CD6E26DF,  # Diligence Counter Sniper, Slugger
+         0xBCC2177439D231BE: 0x41EAC4A03987FAA0, 0x4E310B1FE4C52B52: 0x11EC8E2296A3D662,  # Punisher of the fire of liberty, Halt
+         0x43CB1033961A2276: 0x0C197BBD8D2C725B, 0xCF5F176E0E322BE1: 0xAB2A2B390C539F18,  # Liberator Penetrator, Concussive
+         0x5EBAEA70C0D060B9: 0x6228D0242BDE56B6, 0xB6AFF2195568767F: 0x8DC91F277C6096EE,  # Breaker Spray&Pray, Eruptor
+         0x0807AEA5217E4767: 0xC4232A0E62166D91, 0xFB3A19078694708A: 0xEFDCEF306CEA63FE,  # Pummeler, Purifier
+         0x88F61AFFF48AC8A4: 0x43B2D7766120203B, 0x52CDBFBACA3CB397: 0xC5793B23852109F0}  # Sterilizer, CQC-30
 MANNED = {0x0E977C49DB7604F9, 0xA970CBA66FBEAA11}  # guns with a seat of their own: the Heavy Machine Gun emplacement, called down and found on maps
 
 
@@ -133,7 +140,7 @@ def check(game, gear):
         if kind == "gun":
             entity = game.names.get("ENTITY_" + item["base"].removeprefix("ITEM_"))
             copy, archives = units.pop(f"{gear.id}/{item['key']}", (None, 0))
-            if copy is None or copy != entity or not archives:
+            if copy is None or copy != MODEL.get(entity, entity) or not archives:
                 refuse(item, "its model is not in hellforge-data.json, or is another gun's")
         for words in item["lines"]:
             if words[0] == "seat":

@@ -1,5 +1,5 @@
 """tools/gear.py has to notice each of these mistakes. Usage: gear_test.py <HellForge> <folder of the gear>."""
-import shutil, sys, tempfile
+import json, shutil, sys, tempfile
 from pathlib import Path
 root = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(root / "tools"))
@@ -21,6 +21,11 @@ unlisted.data = {"patches": []}
 if not any("package of the mod's own" in b for b in gear.check(game, unlisted)):
     bad += 1
     print("NOT NOTICED: a mod without a package")
+wrong = gear.Gear(mods / "super-heavy")
+wrong.data = json.loads(json.dumps(wrong.data).replace("0x6E68194B95D60145", "0x4C786785C79D44E7"))
+if not any("belt_rifle: its model" in b for b in gear.check(game, wrong)):
+    bad += 1
+    print("NOT NOTICED: a gun's own id in place of its model's")
 for old, new, says in MISTAKES:
     with tempfile.TemporaryDirectory() as d:
         copy = Path(d) / "gear"
@@ -31,5 +36,5 @@ for old, new, says in MISTAKES:
         if not any(says in b for b in gear.check(game, gear.Gear(copy))):
             bad += 1
             print(f"NOT NOTICED: {new}")
-print(f"gear check: {len(MISTAKES) + 1 - bad} of {len(MISTAKES) + 1} mistakes noticed")
+print(f"gear check: {len(MISTAKES) + 2 - bad} of {len(MISTAKES) + 2} mistakes noticed")
 sys.exit(bad > 0)

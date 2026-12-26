@@ -514,6 +514,9 @@ def bake(doc, blob, mat, idx, triangles, opts, out, prefix):
     return textures,copies,dict(type="material",copy="0x7F112ACD09A5E523",name=f"{prefix}/paint_{idx}",
                                 textures=dict(base_data=data,id_masks_array=masks,material_lut=lut_name))
 
+NO_PHYSICS = {0x439F9E65C18567DA} # the tank's machine gun: HellForge refuses a model that asks for physics the game does not have
+
+
 def table(name):
     path = TOOLS / (name+".json")
     return {int(k,0):v for k,v in json.loads(path.read_text("utf-8")).items()} if path.exists() else {}
@@ -584,7 +587,9 @@ def build_model(folder, out, prefix, opts, extra, kind, unit, rows):
     (out/path.parent).mkdir(exist_ok=True)
     require(not (out/path).exists(), f"model path already exists: {path}")
     geometry(out/path,key,nodes,roots,groups,mats)
-    model = dict(model=path.as_posix(),name=prefix,materials=links,physics=f"0x{unit:016X}")
+    model = dict(model=path.as_posix(),name=prefix,materials=links)
+    if unit not in NO_PHYSICS:
+        model["physics"] = f"0x{unit:016X}"
     # Not every unit has bones and a state machine under its own name: some play another unit's. HellForge looks for them
     # under the name given here, and refuses the whole mod when they are not there.
     rig = opts.get("skeleton",unit)

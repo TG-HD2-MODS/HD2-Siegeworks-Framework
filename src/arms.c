@@ -32,6 +32,8 @@ static uint32_t TypeHook(uint64_t unused, uint32_t weapon)
 static void FireHook(void* projectiles, uint32_t weapon, uint8_t r8, uint64_t r9, uint32_t s5, uint32_t type, uint64_t s7, uint32_t s8, float s9, float s10, float s11)
 {
     Track* t = TrackOf(weapon);
+    Track* vehicle = t && t->item->arc_every ? TrackOf(t->carrier) : NULL;
+    if ((vehicle && vehicle->dug) || (t && t->item->swaps[t->picked].range)) { t->suppressed++; return; }
     if (t != NULL && (t->item->swaps_n > 0 || t->item->brace > 0.0f))
     {
         t->shots++;
@@ -49,6 +51,7 @@ static void FireHook(void* projectiles, uint32_t weapon, uint8_t r8, uint64_t r9
 
 void ArmsHook(const HfApi* hf, HfMod* mod)
 {
+    HandHook(mod);
     int swaps = 0, count = 0;
     for (int i = 0; i < g_item_count; i++) if (g_items[i]->id != 0) { const Item* it = g_items[i]; swaps |= it->swaps_n > 0 || it->dug_name[0] != 0 || it->heat.from > 0.0f; count |= it->brace > 0.0f || it->motions_n > 0 || it->flames_n > 0 || it->heat.shots > 0.0f; }
     for (int i = 0; i < g_item_count; i++) if (g_items[i]->id && g_items[i]->swaps_n)
@@ -214,7 +217,9 @@ void ArmsTick(HfMod* mod, float dt)
             t->brace = 0.0f;
         }
         Cap(mod, t);
-        if (late && t->mine && t->digs && !t->item->worn_sprint) ArmsTell(mod, t, 1);
+        if (t->item->build_time) BeamTick(mod,t,dt);
+        if (t->item->arc_every || t->item->has_spray) CustomTick(mod, t, dt);
+        if (late && t->mine && t->digs && !t->item->worn_sprint && !t->item->hand_stance) ArmsTell(mod, t, 1);
         if (t->item->heat.shots > 0.0f) Warm(mod, t, dt);
         if (t->item->swaps_n > 0) Count(mod, t);
         if (t->item->paced || t->item->heat.shots > 0.0f) Park(mod, t, dt);

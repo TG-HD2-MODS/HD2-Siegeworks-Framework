@@ -59,6 +59,7 @@ static void Calm(HfMod* mod)
 
 void GuardClear(HfMod* mod)
 {
+    HandClear();
     if (g_slow != 1.0f) Live(mod, HELLDIVER, (HfField)HF_FIELD(Avatar, sprint), 1.0f, "sprint");
     for (int i = 0; i < g_calmed_n; i++)
     {
@@ -91,6 +92,8 @@ void GuardTick(HfMod* mod, float dt)
         }
         if (it->kind == K_BOOSTER && it->steady[0] > 0.0f && HF_API(mod)->booster_active(mod, (uint32_t)it->id)) { blast = it->steady[0]; recoil = it->steady[1]; }
     }
+    const Track* held = TrackOf(g_held);
+    if (held && held->item->hand_stance && held->dug) slow = 0;
     if (slow != g_slow)
     {
         Live(mod, HELLDIVER, (HfField)HF_FIELD(Avatar, sprint), slow, "sprint");
@@ -107,6 +110,10 @@ void GuardDamage(HfMod* mod, HfDamagePreEvent* e)
 {
     if (e->damage.kind == 4 && e->damage.amount > 0 && Spared(mod, e->damage.target)) { e->cancel = 1; return; }
     if (e->damage.amount > 0 && (SeatsSameVehicle(e->damage.target, e->damage.dealer) || SeatsSameVehicle(e->damage.target, e->damage.owner))) { e->cancel = 1; return; }
+    const Track* gun = TrackOf(g_held);
+    if (gun && gun->item->build_time && gun->beam_firing && e->damage.amount > 0 && e->damage.dealer != 0x7FFF &&
+        (e->damage.dealer == gun->network || (e->damage.kind == 3 && HF_API(mod)->entity_of_network && HF_API(mod)->entity_of_network(mod,e->damage.dealer) == g_body)))
+        e->damage.amount = (int32_t)fmin(INT32_MAX,ceil(e->damage.amount*(1.0+gun->heat*(gun->item->build_most-1))));
     if (g_body == 0 || e->damage.target != g_body || e->damage.amount <= 0) return; /* -1 kills, and still does */
     float share = g_share * (e->damage.kind == 4 ? g_blast : 1.0f);
     if (share < 1.0f) e->damage.amount = (int32_t)ceilf((float)e->damage.amount * share);

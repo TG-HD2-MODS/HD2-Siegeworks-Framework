@@ -87,7 +87,7 @@ void MovesTick(HfMod* mod, float dt)
         if (t->dig > 0.0f && !t->item->worn_sprint)
         {
             Body b;
-            if (BodyOf(mod, t->entity, &b) && b.record[AIRBORNE] == 0) b.velocity[0] = b.velocity[1] = 0.0f;
+            if (BodyOf(mod, t->item->hand_stance ? g_body : t->entity, &b) && b.record[AIRBORNE] == 0) b.velocity[0] = b.velocity[1] = 0.0f;
         }
         if (t->brace > 0.0f && t->item->mounts_n > 0)
         {

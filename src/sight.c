@@ -45,7 +45,7 @@ static uint32_t Query(HfMod* mod)
 }
 
 /* The first hit from a point along a direction of length 1: how far it is, or -1: nothing, or it can't be asked now. */
-float SightRay(HfMod* mod, const float from[3], const float dir[3], float length, float at[3])
+static float Contact(HfMod* mod, const float from[3], const float dir[3], float length, float at[3], uint32_t* unit, uint32_t* actor)
 {
     Hit hits[5];
     const uint32_t query = length > 0.05f && length < 2000.0f ? Query(mod) : 0;
@@ -53,7 +53,16 @@ float SightRay(HfMod* mod, const float from[3], const float dir[3], float length
     memset(hits, 0, sizeof hits);
     if (g_cast(query, from, dir, length, 0, hits, 5) == 0 || !(hits[0].distance >= 0.0f)) return -1.0f;
     if (at != NULL) memcpy(at, hits[0].pos, 12);
+    if (unit) *unit = hits[0].unit;
+    if (actor) *actor = hits[0].actor;
     return hits[0].distance;
+}
+
+ShotCast GunCast = Contact;
+
+float SightRay(HfMod* mod, const float from[3], const float dir[3], float length, float at[3])
+{
+    return GunCast(mod,from,dir,length,at,NULL,NULL);
 }
 
 int SightBlocked(HfMod* mod, const float from[3], const float to[3])

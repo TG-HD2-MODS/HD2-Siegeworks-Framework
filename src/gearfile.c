@@ -319,13 +319,16 @@ static int Property(Line* l, Item* it)
         if (l->n != 4) return Refuse(l, "a view is: view_dug BACK UP WIDER, not", w);
         return Floats(l, 1, 2, 0, 30, it->view_dug) && Floats(l, 3, 1, 0.5, 2, it->view_dug + 2);
     }
-    if (IS("stance", OF(K_PART)))
+    if (IS("stance", ENTITIES))
     {
         if (WRONG) return 0;
-        if ((l->n != 4 && l->n != 6) || it->stance_key != 0) return Refuse(l, "a stance is, once: stance KEY NAME SECONDS, not", w);
+        if ((l->n != 4 && l->n != 5 && l->n != 6) || it->stance_key != 0) return Refuse(l, "a stance is, once: stance KEY NAME SECONDS, not", w);
+        if (l->n == 5 && !(it->hand_stance = !strcmp(l->word[4], "hands"))) return Refuse(l,"a held stance ends in hands:",w);
+        if (it->kind == K_GUN && !it->hand_stance) return Refuse(l,"a gun stance needs hands:",w);
         if (l->n == 6 && (strcmp(l->word[4], "worn") || !Floats(l, 5, 1, 0.3, 1, &it->worn_sprint))) return Refuse(l, "a worn stance ends in worn SPRINT, not", w);
         return Key(l, 1, &it->stance_key) && Text(l, 2, it->stance, sizeof it->stance) && Floats(l, 3, 1, 0.1, 10, &it->stance_time);
     }
+    if (IS("dug_arc", OF(K_PART))) return !WRONG && l->n == 3 && Floats(l, 1, 1, 0.05, 60, &it->arc_every) && Floats(l, 2, 1, 1, 1000, &it->arc_speed);
     if (IS("dug_swap", OF(K_PART))) return !WRONG && Text(l, 1, it->dug_name, sizeof it->dug_name) && Reference(l, 2, "PROJECTILE", &it->dug_round);
     if (IS("slam", OF(K_PART)))
     {
@@ -372,6 +375,11 @@ static int Property(Line* l, Item* it)
         }
         if (i < l->n && !strcmp(l->word[i], "dug")) { y->dug = 1; i++; }
         return i == l->n ? 1 : Refuse(l, "a volley ends in locks N DEGREES METRES, dug, or both, not", l->word[i]);
+    }
+    if (IS("builds", ENTITIES))
+    {
+        if (WRONG || l->n != 6 || it->build_time) return Refuse(l,"expected builds SECONDS MOST NAME STRIKE LOCK on",it->key);
+        return Floats(l,1,1,.1,60,&it->build_time) && Floats(l,2,1,1,20,&it->build_most) && Text(l,3,it->build.name,sizeof it->build.name) && StrikeOf(l,4,&it->build.strike) && Floats(l,5,1,.1,60,&it->build.lock);
     }
     if (IS("heat", ENTITIES))
     {
@@ -450,7 +458,21 @@ static int Property(Line* l, Item* it)
         if (WRONG) return 0;
         if (it->swaps_n == MAX_SWAPS) return Refuse(l, "too many rounds to swap on", it->key);
         Swap* s = &it->swaps[it->swaps_n++];
-        if (!Text(l, 1, s->name, sizeof s->name) || !Reference(l, 2, "PROJECTILE", &s->round) || !Floats(l, 3, 1, 0, 60, &s->every) || !Number(l, 4, 1, 100, &v)) return 0;
+        if (l->n < 5 || !Text(l,1,s->name,sizeof s->name)) return Refuse(l,"incomplete swap on",it->key);
+        int spray = !strcmp(l->word[2],"spray"), end = spray ? 7 : 5;
+        if (spray)
+        {
+            if (!Floats(l,3,1,1,100,&s->range) || !Reference(l,4,"DAMAGE",&s->spray_damage) || (s->spray_damage.item && s->spray_damage.item->kind != K_HURT)) return Refuse(l,"expected spray RANGE DAMAGE SECONDS ROUNDS on",it->key);
+            it->has_spray = 1;
+        }
+        else if (!Reference(l,2,"PROJECTILE",&s->round)) return 0;
+        if (!Floats(l,end-2,1,spray ? .05 : 0,60,&s->every) || !Number(l,end-1,1,100,&v) || floor(v) != v) return Refuse(l,"invalid interval or round cost on",it->key);
+        if (l->n != end)
+        {
+            if (l->n != end+2 || strcmp(l->word[end], "reach")) return Refuse(l, "a swap may end with reach METRES:", w);
+            if (!Floats(l, end+1, 1, -10, 10, &s->reach)) return 0;
+            it->has_reach = 1;
+        }
         s->cost = (int)v;
         return 1;
     }
@@ -522,7 +544,7 @@ static int Property(Line* l, Item* it)
     if (IS("feeds", OF(K_PART))) { if (WRONG || !Floats(l, 1, 4, 0.01, 100, it->feeds)) return 0; it->feeds_n = (int)it->feeds[3]; return 1; }
     if (IS("armor", OF(K_PART))) return !WRONG && Floats(l, 1, 1, 0.2, 1, &it->armor);
     if (IS("slow", OF(K_PART))) return !WRONG && Floats(l, 1, 1, 0.3, 1, &it->slow);
-    if (IS("steady", OF(K_BOOSTER))) return !WRONG && Floats(l, 1, 2, 0.1, 1, it->steady);
+    if (IS("steady", OF(K_BOOSTER) | ENTITIES)) return !WRONG && Floats(l, 1, 2, 0.1, 1, it->steady);
     if (IS("warn", OF(K_STRIKE))) return !WRONG && Floats(l, 1, 1, 0, 60, &it->warn) && Text(l, 2, it->warning, sizeof it->warning);
     if (IS("stage", OF(K_STRIKE))) return !WRONG && StageLine(l, it);
     if (IS("sticks", OF(K_STRIKE))) { if (WRONG) return 0; it->sticks = 1; return 1; }
@@ -589,6 +611,8 @@ static int Complete(Line* l, const Item* it)
     }
     if (it->slam.item != NULL && it->jump[0] == 0) return Refuse(l, "slam needs jump on", it->key);
     if (it->view_dug[2] > 0.0f && (it->stance_key == 0 || it->view[2] == 0.0f)) return Refuse(l, "view_dug needs stance and view on", it->key);
+    if (it->arc_every && (!it->dug_round.item || it->dug_round.item->kind != K_ROUND)) return Refuse(l, "dug_arc needs a dug_swap round of this file on", it->key);
+    if (it->build_time && (!it->beams.item || it->heat.shots)) return Refuse(l,"builds needs beams and its own heat gauge on",it->key);
     if (!Seats(l, it)) return 0;
     if (it->kind == K_CALL && it->runs.item == NULL && it->drops_n == 0) return Refuse(l, "this call neither drops nor runs anything:", it->key);
     if (it->kind == K_CALL && (it->title[0] == 0 || it->code[0] == 0)) return Refuse(l, "a title or a code is missing on", it->key);

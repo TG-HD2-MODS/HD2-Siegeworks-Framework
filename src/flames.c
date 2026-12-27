@@ -4,6 +4,7 @@
 
 void FlamesOff(HfMod* mod, Track* t)
 {
+    SprayOff(mod,t);
     for (int n = 0; n < MAX_BURNS; n++)
     {
         if (t->flames[n] != 0) HF_API(mod)->stop_effect(mod, t->flames[n], HF_EFFECT_STOP);
@@ -66,17 +67,14 @@ void FlameHeard(HfMod* mod, uint32_t network, int when)
 
 /* The stock gun's single shot, heard from the gear, as HellForge's own abilities do it. On the world's default source, which has no
  * place, only where the gear has none. */
-static uint32_t ShotSound(HfMod* mod, uint32_t unit, uint64_t donor)
+uint32_t UnitSound(HfMod* mod, uint32_t unit, uint32_t event)
 {
     HfGame* game = hf_global_Game(mod);
     HfWwiseApi* api = hf_global_WwiseApi(mod);
     void* (*find)(uint32_t) = (void* (*)(uint32_t))hf_fn_UnitFromHandle(mod);
     void *place = unit != 0 && find != NULL ? find(unit) : NULL, *object = NULL;
-    HfField field = HF_FIELD(ProjectileWeapon, fire_single_audio_event);
-    HfLiveValue value;
     uint32_t source;
-    if (!game || !game->wwise_world || !api || !api->post || !HF_API(mod)->get_live(mod, donor, &field, &value) || value.now.type != HF_TYPE_U32 ||
-        !(value.now.number >= 1 && value.now.number <= UINT32_MAX)) return 0;
+    if (!game || !game->wwise_world || !api || !api->post || !event) return 0;
     if (place != NULL && api->unit_source != NULL && api->source_object != NULL)
     {
         source = ((uint32_t (*)(void*, void*, uint32_t))api->unit_source)(game->wwise_world, place, 0);
@@ -88,7 +86,15 @@ static uint32_t ShotSound(HfMod* mod, uint32_t unit, uint64_t donor)
         if (HF_API(mod)->read((uintptr_t)game->wwise_world + 0x4148, &source, sizeof source) != 0 || source == 0 || source == UINT32_MAX) return 0;
         object = (void*)(uintptr_t)source;
     }
-    return ((uint32_t (*)(void*, uint32_t, void*, uint32_t))api->post)(game->wwise_world, (uint32_t)value.now.number, object, 0);
+    return ((uint32_t (*)(void*, uint32_t, void*, uint32_t))api->post)(game->wwise_world, event, object, 0);
+}
+
+static uint32_t ShotSound(HfMod* mod, uint32_t unit, uint64_t donor)
+{
+    HfField field = HF_FIELD(ProjectileWeapon, fire_single_audio_event);
+    HfLiveValue value;
+    if (!HF_API(mod)->get_live(mod,donor,&field,&value) || value.now.type != HF_TYPE_U32 || !(value.now.number >= 1 && value.now.number <= UINT32_MAX)) return 0;
+    return UnitSound(mod,unit,(uint32_t)value.now.number);
 }
 
 void FlamesTick(HfMod* mod, float dt)

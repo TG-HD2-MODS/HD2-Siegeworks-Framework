@@ -24,13 +24,16 @@ static void Stance(HfMod* mod, Track* t, float dt)
     {
         char text[80];
         const int worn = it->worn_sprint > 0.0f;
-        const int driver = worn ? Worn(mod) == t->entity : Aboard(mod, t->entity), was = t->digs;
-        if (!driver) { t->digs = 0; t->stance_down = 1; }
+        Body body;
+        const int hand = it->hand_stance;
+        const int driver = hand ? g_held == t->entity && g_held_type == it->entity && BodyOf(mod,g_body,&body) && !body.record[0x0D] && t->hand_low != 2 : worn ? Worn(mod) == t->entity : Aboard(mod, t->entity), was = t->digs;
+        if (!driver) { if (hand) t->dig = 0; t->digs = 0; t->stance_down = 1; }
         else if (Pressed(mod, it->stance_key, &t->stance_down) && !t->flying) t->digs = !t->digs;
+        if (hand && !t->digs) t->dig = 0;
         if (t->digs && !was) FlameCue(mod, t, WHEN_DIG);
         if (t->digs != was)
         {
-            if (!worn) ArmsTell(mod, t, t->digs);
+            if (!worn && !hand) ArmsTell(mod, t, t->digs);
             HF_API(mod)->log(mod, "%s: %s", it->key, t->digs ? it->stance : "released");
         }
         snprintf(text, sizeof text, "[%c] %s", it->stance_key, t->digs ? (worn ? "UNBRACE" : "GET UP") : it->stance);

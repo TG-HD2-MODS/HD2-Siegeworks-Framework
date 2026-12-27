@@ -8,7 +8,7 @@ static const char* const kEnds[MUZZLES] = {"muzzle", "barrel_01_muzzle", "barrel
 const char* FireJoint(const Item* it)
 {
     for (int i = 0; i < it->edits_n; i++) if (it->edits[i].joint[0] && !strcmp(it->edits[i].name, "ProjectileWeapon.fire_node")) return it->edits[i].joint;
-    return NULL;
+    return it->has_reach ? "muzzle" : NULL;
 }
 
 /* The local pose that puts a joint where `goal` is. world = local x parent, so parent^-1 = world^-1 x local. */
@@ -84,7 +84,7 @@ void MuzzlesTick(HfMod* mod, float dt)
         const char* joint = t->entity != 0 && t->unit != 0 ? FireJoint(t->item) : NULL;
         if (joint == NULL || !alive(t->unit)) continue;
         if (t->fire_unit != t->unit) Bind(mod, t, joint, has, node);
-        if (t->fire >= 0 && t->item->twin > 0.0f)
+        if (t->fire >= 0 && (t->item->twin > 0.0f || t->item->has_reach))
         {
             /* the game fires from one barrel and we fire the same from the other; they change sides once the flash is gone */
             const int shots = atomic_exchange(&t->side_shots, 0);
@@ -96,7 +96,7 @@ void MuzzlesTick(HfMod* mod, float dt)
                 float to[16];
                 const float off = t->side ? -t->item->twin : t->item->twin;
                 memcpy(to, p, 15 * sizeof(float)); to[15] = 0.0f;
-                for (int k = 0; k < 3; k++) to[9 + k] = t->fire_rest[k] + p[k] * off;
+                for (int k = 0; k < 3; k++) to[9 + k] = t->fire_rest[k] + p[k] * off + p[3 + k] * t->item->swaps[t->picked].reach;
                 place(t->unit, t->fire, to);
                 t->moved = 1;
             }

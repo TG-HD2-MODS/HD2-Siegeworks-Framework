@@ -43,7 +43,7 @@ typedef enum Shape { SHAPE_POINT, SHAPE_SCATTER, SHAPE_LINE, SHAPE_ACROSS, SHAPE
 typedef enum What { WHAT_BLAST, WHAT_SHELL, WHAT_BURN, WHAT_COUNT } What;
 typedef struct Stage { float at, a, b, every; int count; Shape shape; What what; Ref ref; } Stage; /* seconds, metres */
 
-typedef struct Swap { char name[32]; Ref round; float every; int cost; } Swap; /* every: seconds between shots, cost: rounds a shot */
+typedef struct Swap { char name[32]; Ref round; float every, reach, range; Ref spray_damage; int cost; } Swap; /* every: seconds between shots, cost: rounds a shot */
 typedef struct Look { char unit[96], node[64]; float at[3], yaw, scale; } Look;
 typedef enum MotionKind { SPINS, STEPS, TURNS, OPENS, KICKS, DIGS, COUNTS, JETS } MotionKind;
 typedef struct Motion { MotionKind kind; char joint[64]; int axis, warned, unavailable; float amount, offset[3], out, back; } Motion;
@@ -90,7 +90,7 @@ typedef struct Item
     Mounted mounts[MAX_MOUNTS]; int mounts_n;
     int crewed;                         /* a part of a vehicle with seats of ours */
     /* what runs here */
-    Swap swaps[MAX_SWAPS]; float twin; int twin_turns; /* half the distance between a pair of barrels; 1: they take turns instead of both */
+    float build_time, build_most; Heat build; float arc_every, arc_speed; int has_spray, has_reach; Swap swaps[MAX_SWAPS]; float twin; int twin_turns; /* half the distance between a pair of barrels; 1: they take turns instead of both */
     int swaps_n, paced; int swap_key; float swap_time;
     float jump[4];                      /* up and forward speed (m/s), seconds of fuel, seconds to fill it */
     int clip, spare;                    /* the most rounds in its magazine and the most spare ones. -1: as many as the game gives it */
@@ -103,7 +103,7 @@ typedef struct Item
     Flame flames[MAX_BURNS]; int flames_n;
     Volley volley; Heat heat;
     Ref slam; float slam_speed, slam_height; /* the strike a jumping part lands with */
-    int stance_key; char stance[32]; float worn_sprint, stance_time, view_dug[3]; /* digging in */
+    int hand_stance; int stance_key; char stance[32]; float worn_sprint, stance_time, view_dug[3]; /* digging in */
     Ref dug_round; char dug_name[32];   /* an arm's round while its vehicle is dug in */
     int spares;                         /* a strike that does its own side no harm where it starts */
     Copy copies[MAX_COPIES]; int copies_n;
@@ -168,7 +168,7 @@ typedef struct Track
     Item* item;
     int mine;                       /* this machine simulates it */
     int picked; float changing;     /* arms.c */
-    float brace; volatile _Atomic int shots; int rounds;
+    int hand_low; uint32_t pitch_unit; int pitch_node, pitch_warn; float pitch_rest[16]; int beam_firing; float beam_last; float spray_paid, spray_tick; uint32_t spray_effect; int spray_sound, spray_bad; float custom_wait; int custom_state, loading, suppressed; float brace; volatile _Atomic int shots; int rounds;
     volatile _Atomic int motion_shots;
     Joint joints[MAX_MOTIONS]; uint32_t motion_unit;
     float motion_age, firing_window, refresh, reload_time, unit_retry; int retry;
@@ -200,6 +200,9 @@ void TracksTick(HfMod* mod, float dt);
 void TracksClear(HfMod* mod, int world_gone);
 
 /* arms.c, moves.c, wears.c, guard.c */
+void HandHook(HfMod* mod);
+void HandTick(HfMod* mod);
+void HandClear(void);
 void ArmsHook(const HfApi* hf, HfMod* mod);
 int32_t* Magazine(HfMod* mod, uint32_t weapon);
 int Supplies(HfMod* mod, uint32_t pack);
@@ -208,6 +211,13 @@ uint32_t JointId(HfMod* mod, const char* name); /* a joint by its name, or by 0x
 void CopiesTick(HfMod* mod);
 void UnitsApply(HfMod* mod);         /* tracks.c: what motions.c, copies.c and seats.c set takes effect */
 const char* FireJoint(const Item* it); /* muzzles.c: the joint of its own that it fires from, or NULL */
+int GunMuzzle(HfMod* mod, const Track* t, float from[3], float dir[3]);
+void BeamTick(HfMod* mod, Track* t, float dt);
+void SprayOff(HfMod* mod, Track* t);
+uint32_t UnitSound(HfMod* mod, uint32_t unit, uint32_t event);
+typedef float (*ShotCast)(HfMod*,const float*,const float*,float,float*,uint32_t*,uint32_t*);
+extern ShotCast GunCast;
+void CustomTick(HfMod* mod, Track* t, float dt);
 int MuzzlePose(const float goal[16], const float world[16], const float local[16], float out[16]);
 void MuzzlesTick(HfMod* mod, float dt);
 void WatchTick(HfMod* mod, float dt);  /* watch.c: guns that aim by themselves */

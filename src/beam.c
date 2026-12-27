@@ -1,0 +1,57 @@
+/* WeaponHeatInstanceStep documents the 12-byte live row behind WeaponHeats +0x58. */
+#include "works.h"
+
+typedef struct Gauge { uint32_t spare; float heat; uint8_t locked, pad[3]; } Gauge;
+
+static Gauge* HeatRow(HfMod* mod, const Track* t, Gauge* value)
+{
+    const HfApi* hf = HF_API(mod);
+    HfWeaponHeats* m = hf_global_WeaponHeats(mod);
+    uintptr_t rows;
+    if (!m || !m->descriptors || m->count > 200000 || hf->read((uintptr_t)m+0x58,&rows,sizeof rows) || rows < 0x10000) return NULL;
+    HfFn_EntityDescriptor describe = hf_fn_EntityDescriptor(mod);
+    void* desc = describe ? describe(t->entity) : NULL;
+    if (!desc) return NULL;
+    for (uint32_t i = 0; i < m->count; i++)
+    {
+        void* slot = NULL;
+        if (hf->read((uintptr_t)m->descriptors+i*sizeof slot,&slot,sizeof slot) || slot != desc) continue;
+        Gauge* row = (Gauge*)rows+i;
+        if (hf->read((uintptr_t)row,value,sizeof *value) || !(value->heat >= 0 && value->heat <= 1e7f) || value->locked > 1) return NULL;
+        return row;
+    }
+    return NULL;
+}
+
+void BeamTick(HfMod* mod, Track* t, float dt)
+{
+    const HfApi* hf = HF_API(mod);
+    const Item* it = t->item;
+    const int held = g_body && g_held == t->entity && g_held_type == it->entity;
+    Gauge value = {0};
+    Gauge* row = held || t->heat_lock > 0 ? HeatRow(mod,t,&value) : NULL;
+    int firing = held && row && !value.locked && t->heat_lock <= 0 && !MenuOpen(mod) &&
+        (value.heat > t->beam_last || (KeyDown(1) && value.heat > 0));
+    if (held && KeyDown(1) && !row && !t->custom_state) { hf->log(mod,"%s: beam refused, no live heat row",it->key); t->custom_state = 1; }
+    if (!held || !KeyDown(1)) t->custom_state = 0;
+    if (firing != t->beam_firing) hf->log(mod,"%s: beam %s, live heat %.2f",it->key,firing ? "building" : "ended",(double)value.heat);
+    t->beam_firing = firing; t->beam_last = value.heat;
+    if (t->heat_lock > 0)
+    {
+        t->heat_lock = fmaxf(0,t->heat_lock-dt);
+        if (row) row->locked = t->heat_lock > 0;
+        if (!t->heat_lock) hf->log(mod,"%s: beam ready",it->key);
+    }
+    else
+    {
+        t->heat = fminf(1,fmaxf(0,t->heat + (firing ? dt : -dt)/it->build_time));
+        if (t->heat >= 1 && row)
+        {
+            float at[3], dir[3];
+            t->heat = 0; t->heat_lock = it->build.lock; row->locked = 1;
+            if (GunMuzzle(mod,t,at,dir)) { StrikeStart(mod,it->build.strike.item,at,dir[0],dir[1]); hf->log(mod,"%s: beam burst at %.1f %.1f %.1f, locked %.1fs",it->key,(double)at[0],(double)at[1],(double)at[2],(double)t->heat_lock); }
+            else hf->log(mod,"%s: burst refused, muzzle missing",it->key);
+        }
+    }
+    if (held) HudHeat(1,it->build.name,t->heat_lock > 0 ? t->heat_lock/it->build.lock : t->heat,t->heat_lock > 0);
+}

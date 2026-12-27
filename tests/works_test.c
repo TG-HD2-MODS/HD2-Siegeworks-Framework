@@ -191,10 +191,14 @@ static uint32_t own_type = 9, left_type; static int left_n;
 static uint32_t OwnType(uint64_t x, uint32_t w) { return own_type; }
 static void OwnFire(void* p, uint32_t w, uint8_t a, uint64_t b, uint32_t c, uint32_t type, uint64_t d, uint32_t e, float f, float g, float h) { left_type = type; left_n++; }
 static void Shoot(uint32_t w) { fire_hook(NULL, w, 0, 0, 0, type_hook(0, w), 0, 0, 0, 0, 0); live[w][1]--; }
+static HfFn_WeaponDataRecord held_row;
+static HfWeaponData base_hand = {.horizontal_spread=1,.vertical_spread=1,.recoil_multiplier_horizontal=1,.recoil_multiplier_vertical=1};
+static void* HandData(void* d) { return d ? &base_hand : NULL; }
 static int Hook(HfMod* m, const char* n, void* d, void** o, int32_t p)
 {
     if (!strcmp(n, "WeaponProjectileType")) { type_hook = (HfFn_WeaponProjectileType)d; *o = (void*)OwnType; }
     else if (!strcmp(n, "ProjectileFire")) { fire_hook = (HfFn_ProjectileFire)d; *o = (void*)OwnFire; }
+    else if (!strcmp(n,"WeaponDataRecord")) { held_row = (HfFn_WeaponDataRecord)d; *o = (void*)HandData; }
     else CHECK(!strcmp(n, "CameraWorldToScreen"));
     return 0;
 }
@@ -202,9 +206,17 @@ static int updates; static void Update(void* w, void* u) { CHECK(w == world && u
 static uint8_t* DescriptorOf(uint32_t e) { return e < ROOM && map_rows[e][0] == e ? descriptor[e] : NULL; }
 static int reloading;
 static uint8_t Busy(uint64_t unused, uint32_t weapon) { return weapon == 50 && reloading; }
+static int cone_hits;
+static HfDamageInfo stream_row = {.id=17,.standard_damage=12};
+static void* DamageOf(uint32_t id) { return id == stream_row.id ? &stream_row : NULL; }
+static void ConeHit(void* a, uint32_t kind, uint32_t b, uint32_t target, uint32_t amount, uint8_t c, uint32_t dealer, uint32_t owner, uint64_t peer, uint32_t d, float e, float f, float g, const float* dir, const float* at, uint32_t actor, uint32_t j, uint32_t k, float scale)
+{
+    CHECK(kind == 2 && (target == 27 || target == 28) && amount == 12 && actor == 1 && dealer == 5011);
+    cone_hits++;
+}
 static uintptr_t Function(HfMod* m, const char* n)
 {
-    static const struct { const char* name; void* fn; } all[] = {{"EntityDescriptor", (void*)DescriptorOf}, {"UpdateUnit", (void*)Update}, {"WeaponReloadBusy", (void*)Busy}, {"MainWorld", (void*)World}, {"CanGetResource", (void*)Can}, {"WorldSpawnUnit", (void*)SpawnUnit}, {"UnitFromHandle", (void*)Unit}, {"UnitWorldPose", (void*)Pose},
+    static const struct { const char* name; void* fn; } all[] = {{"DamageInfoOf",(void*)DamageOf},{"QueueDamage",(void*)ConeHit},{"EntityDescriptor", (void*)DescriptorOf}, {"UpdateUnit", (void*)Update}, {"WeaponReloadBusy", (void*)Busy}, {"MainWorld", (void*)World}, {"CanGetResource", (void*)Can}, {"WorldSpawnUnit", (void*)SpawnUnit}, {"UnitFromHandle", (void*)Unit}, {"UnitWorldPose", (void*)Pose},
         {"WorldQueueUnitsDestroy", (void*)Destroy}, {"WorldLinkUnitHandles", (void*)Link}, {"UnitSetLocalPose", (void*)SetPose}, {"UnitHasNode", (void*)HasNode}, {"UnitNode", (void*)Node}, {"UnitSetUnitVisibility", (void*)Show},
         {"UnitLocalPose", (void*)LocalPose}, {"UnitSetLocalPosition", (void*)LocalPosition}, {"UnitSetLocalRotation", (void*)LocalRotation}, {"UnitSetLocalScale", (void*)LocalScale},
         {"WeaponRefill", (void*)Refill}, {"OwnSpareAmmo", (void*)OwnSpare}, {"BeamInfoOf", (void*)BeamInfoOf}};
@@ -221,15 +233,17 @@ static uint32_t UnitSource(void* w, void* unit, uint32_t node) { CHECK(unit != N
 static void* SourceObject(void* w, uint32_t source) { CHECK(source == 7); return (void*)77; }
 static uint32_t Post(void* world_at, uint32_t event, uint64_t object, uint32_t flags)
 {
-    CHECK(world_at == sound_world && event == 123 && object == (sound_near ? 77 : 42) && flags == 0);
+    CHECK(world_at == sound_world && (event == 123 || event == 0xc663dd29u || event == 0x21221a4fu) && object == (sound_near ? 77 : 42) && flags == 0);
     return (uint32_t)++sounds_played;
 }
 
+static struct { HfWeaponHeats m; char pad[16]; void* rows; } heat_manager;
+static struct { uint32_t spare; float value; uint32_t locked; } heat_live[ROOM];
 static uintptr_t Global(HfMod* m, const char* n)
 {
-    static void* cell[11];
-    const struct { const char* name; void* object; } all[11] = {{"Game", &sound_game}, {"WwiseApi", &sound_api}, {"EntityManager", manager}, {"MotionManager", &motion}, {"MountManager", mounts_blob}, {"InventoryManager", bags_blob}, {"WeaponMagazines", &magazines}, {"MenuStates", &menu}, {"LocalUser", &me}, {"WeaponManager", world}, {"DepositManager", &deposits}};
-    for (int i = 0; i < 11; i++) if (!strcmp(all[i].name, n)) { cell[i] = all[i].object; return (uintptr_t)&cell[i]; }
+    static HfCombatQueues queues; static void* cell[13];
+    const struct { const char* name; void* object; } all[13] = {{"DepositManager", &deposits}, {"CombatQueues",&queues},{"WeaponHeats", &heat_manager},{"Game", &sound_game}, {"WwiseApi", &sound_api}, {"EntityManager", manager}, {"MotionManager", &motion}, {"MountManager", mounts_blob}, {"InventoryManager", bags_blob}, {"WeaponMagazines", &magazines}, {"MenuStates", &menu}, {"LocalUser", &me}, {"WeaponManager", world}};
+    for (int i = 0; i < 13; i++) if (!strcmp(all[i].name, n)) { cell[i] = all[i].object; return (uintptr_t)&cell[i]; }
     printf("no global %s\n", n); bad++;
     return 0;
 }
@@ -248,7 +262,20 @@ static int Boom(HfMod* m, uint32_t t, const float p[3])
     return HF_ACT_REQUESTED;
 }
 static int wait_for_round;
-static int Fall(HfMod* m, uint32_t t, const float p[3], const float d[3]) { falls++; return wait_for_round ? HF_ACT_WAITING : HF_ACT_REQUESTED; }
+static float launch[3], velocity_dir[3], reticle[3] = {20,105,2};
+static int ceiling_hit, wall_hit;
+static float TraceShot(HfMod* m, const float* p, const float* dir, float len, float* at, uint32_t* unit, uint32_t* actor)
+{
+    if (unit && actor)
+    {
+        *unit = wall_hit ? 9000 : dir[0] > .01f ? 1028 : 1027; *actor = 1;
+        for (int k=0;k<3;k++) at[k]=p[k]+dir[k]*len;
+        return len-.5f;
+    }
+    if (len == 1000 && at) { memcpy(at,reticle,12); return 100; }
+    return ceiling_hit && dir[2] > .8f ? 3 : -1;
+}
+static int Fall(HfMod* m, uint32_t t, const float p[3], const float d[3]) { memcpy(launch,p,12); memcpy(velocity_dir,d,12); falls++; return wait_for_round ? HF_ACT_WAITING : HF_ACT_REQUESTED; }
 static int Status(HfMod* m, uint32_t e, uint32_t s, float b) { burns++; return HF_ACT_REQUESTED; }
 static uint32_t enemy, pal;
 static int pair_found;
@@ -258,7 +285,7 @@ static uint32_t Find(HfMod* m, const HfEntityQuery* q, HfFoundEntity* out, uint3
     if (who == 0) return 0;
     const float* p = poses[who] + 12;
     if (hypotf(p[0] - q->centre[0], p[1] - q->centre[1]) > q->radius) return 0;
-    memset(out, 0, sizeof *out); out->entity = who; out->health = out->max_health = 100; out->distance = hypotf(p[0] - q->centre[0], p[1] - q->centre[1]); memcpy(out->position, p, 12);
+    memset(out, 0, sizeof *out); out->entity = who; out->unit = 1000+who; out->health = out->max_health = 100; out->distance = hypotf(p[0] - q->centre[0], p[1] - q->centre[1]); memcpy(out->position, p, 12);
     if (pair_found && q->sides == HF_FIND_HOSTILE && room >= 2)
     {
         out[1] = out[0]; out[1].entity++; out[1].position[0] += 4;
@@ -677,6 +704,7 @@ int main(int argc, char** argv)
     for (int i = 0; i < ROOM; i++) { map_rows[i][0] = 0xFFFFFFFE; for (int k = 0; k < 6; k++) mounted[i][k] = 0xFFFFFFFF; memset(bags[i], 0xFF, 0x30); descriptors[i] = descriptor[i]; }
     memcpy(manager + 0xF1AEB0, &map, sizeof map); memcpy(mounts_blob + 0x20, &map, sizeof map); memcpy(bags_blob + 0x28, &map, sizeof map); memcpy((uint8_t*)&magazines + 0x20, &map, sizeof map); memcpy((uint8_t*)&deposits + 0x20, &map, sizeof map);
     void* p = mounted; memcpy(mounts_blob + 0x48, &p, 8); p = bags; memcpy(bags_blob + 0x50, &p, 8); magazines.live = live;
+    heat_manager.m.count = ROOM; heat_manager.m.descriptors = descriptors; heat_manager.rows = heat_live;
     motion.count = ROOM; motion.descriptors = descriptors; motion.records = motions; motion.positions = places;
     menu.depth = 1; /* as it is with no menu open: 1 to 5 */
     me.peer = 77; others = ROOM; game_beam.length = 200; game_beam.radius = 0.05f; game_beam.damage = 1;
@@ -760,6 +788,21 @@ int main(int argc, char** argv)
         poses[1][12] = 20.2f; poses[1][14] = 5.6f; Run(0.1f); /* in the seat, a metre above the unit */
         CHECK(*(uint32_t*)(motions[1] + 0x3C) == 0xFFFFFFFF && Aboard(MOD, 13));
         Press('T'); Run(2); CHECK(TrackOf(13)->dug);
+        ShotCast real_cast = GunCast; GunCast = TraceShot;
+        int native = left_n, fired = falls;
+        g_test_key = 1; Shoot(14); Run(.08f); CHECK(left_n == native && falls == fired+1 && live[14][1] == 17 && velocity_dir[2] > .9f);
+        HfProjectileSettings* shell = (HfProjectileSettings*)ShotRow((uint32_t)Get("siege155")->id);
+        double point[3], vel[3], error = 1e6;
+        for (int k=0;k<3;k++) { point[k]=launch[k]; vel[k]=velocity_dir[k]*shell->velocity; }
+        for (double time=0;time<shell->lifetime;time+=.001)
+        {
+            for (int k=0;k<3;k++) point[k]+=vel[k]*.001;
+            point[2]-=.5*9.81*shell->gravity*.001*.001; vel[2]-=9.81*shell->gravity*.001;
+            error=fmin(error,hypot(hypot(point[0]-reticle[0],point[1]-reticle[1]),point[2]-reticle[2]));
+        }
+        CHECK(error < .04); int before_menu=complaints; menu.presenter=1; Run(1.6f); CHECK(complaints==before_menu+1); complaints--; CHECK(falls==fired+1); menu.presenter=0;
+        ceiling_hit=1; Run(.05f); CHECK(falls==fired+2 && velocity_dir[2]<.5f && live[14][1]==16);
+        g_test_key=0; Run(.05f); ceiling_hit=0; GunCast=real_cast;
         const int left = TrackOf(14)->volley_used; Press('H'); Run(4); CHECK(TrackOf(14)->volley_used == left + 1); /* H, with the barrel at the sky or not */
         poses[1][12] = 23.5f; Run(0.1f); CHECK(!Aboard(MOD, 13)); Press('T'); Run(2); CHECK(!TrackOf(13)->dug); /* got out: it stands up, and T does nothing */
         Remove(13); Remove(14); Run(0.5f);
@@ -789,10 +832,18 @@ int main(int argc, char** argv)
     poses[1][12] = 3; poses[1][14] = 6; /* seated: the body is at the seat, and the record stays empty */
     Run(0.1f); CHECK(Sees("[1] AUTOCANNON") && Sees("[2] ROTARY CANNON") && Sees("JUMP JETS"));
     Press('1'); CHECK(TrackOf(11)->picked == 1 && TrackOf(12)->picked == 0 && Sees("FLAMETHROWER"));
-    left_n = 0; Shoot(11); Shoot(11); CHECK(left_n == 2 && left_type == Get("fuel")->id); Run(.05f); CHECK(live[11][1] == 0); Run(1.4f); CHECK(live[11][1] == 884); /* paced: its rounds are held back */
-    live[11][1] = 900; Run(0.4f); Shoot(11); Run(0.05f); CHECK(live[11][1] == 0); Run(0.5f); CHECK(live[11][1] == 892); /* reloaded in between */
+    ShotCast real_cast = GunCast; GunCast = TraceShot;
+    Run(1.3f); Put(27,0x1234,3,12,7); others=28; Put(28,HELLDIVER,4,12,7); others=ROOM; enemy=27; pal=28;
+    int effects=flames_seen, audible=sounds_played, before_burn=burns;
+    left_n=0; g_test_key=1; Shoot(11); Run(.31f);
+    CHECK(left_n==0 && cone_hits==8 && burns==before_burn+8 && live[11][1]==892 && flames_seen==effects+1 && sounds_played==audible+1);
+    wall_hit=1; Run(.2f); CHECK(cone_hits==8 && live[11][1]==884);
+    g_test_key=0; Run(.05f); CHECK(sounds_played==audible+2 && !TrackOf(11)->spray_effect);
+    int before_menu=complaints; menu.presenter=1; g_test_key=1; Run(.4f); CHECK(complaints==before_menu+1); complaints--; CHECK(flames_seen==effects+1 && live[11][1]==884);
+    g_test_key=0; menu.presenter=0; wall_hit=0; GunCast=real_cast; enemy=pal=0; Remove(27); Remove(28);
     menu.presenter = 3; Press('1'); CHECK(TrackOf(11)->picked == 1); menu.presenter = 0;
-    Press('2'); CHECK(TrackOf(12)->picked == 1); Press(0x31); CHECK(TrackOf(11)->picked == 2); Press(0x31); CHECK(TrackOf(11)->picked == 2); /* one change at a time */
+    TestJoint(1012, 1)->pose[4] = 1;
+    Press('2'); Run(.05f); CHECK(TrackOf(12)->picked == 1 && fabsf(LocalPose(1012, 1)[10] - TrackOf(12)->fire_rest[1] - 0.5f) < .001f); Press(0x31); CHECK(TrackOf(11)->picked == 2); Press(0x31); CHECK(TrackOf(11)->picked == 2); /* one change at a time */
     int jump_sound = sounds_played;
     g_test_key = 0x20; Run(1.0f); CHECK(sounds_played == jump_sound + 1); CHECK(Speed(10)[2] > 7 && Speed(10)[2] < 9.1f && motions[10][0x0D] == 1); Run(3.0f); CHECK(TrackOf(10)->fuel < 0.1f && !TrackOf(10)->flying);
     g_test_key = 0; Speed(10)[2] = -10; Run(2.0f); CHECK(TrackOf(10)->fuel < 0.1f); motions[10][0x0D] = 0; Run(15.0f); CHECK(sounds_played == jump_sound + 2); CHECK(TrackOf(10)->fuel == 3.0f); /* the jets fill on the ground only */
@@ -879,7 +930,20 @@ int main(int argc, char** argv)
     Hold(26, Get("heavy_laser")->entity); Run(0.1f); CHECK(Sees("[T] BURN TRENCH  x5"));
     Press('T'); Run(2); CHECK(booms_n == 11 && TrackOf(26)->volley_used == 1);
     Press('T'); Run(2); CHECK(booms_n == 11); /* not again so soon */
+    g_test_key = 1; heat_live[26].value = 0.25f; Run(1.5f);
+    HfDamagePreEvent beam_hit = {.damage = {.dealer=5026,.target=27,.amount=100,.kind=3}};
+    GuardDamage(MOD,&beam_hit); CHECK(beam_hit.damage.amount >= 149 && beam_hit.damage.amount <= 153);
+    Run(1.6f); CHECK(heat_live[26].locked && booms_n == 12); g_test_key = 0; Run(3.1f); CHECK(!heat_live[26].locked);
     Hold(15, belt->entity); enemy = 0; Remove(26); Remove(27); Run(0.4f);
+
+    Item* gat = Get("gatling_ac");
+    Put(26,gat->entity,0,0,5); Hold(26,gat->entity); Run(.4f); Press('T'); Run(.4f); Speed(1)[0] = 2; Run(.05f);
+    CHECK(TrackOf(26)->dug && Speed(1)[0] == 0 && ((HfWeaponData*)held_row(descriptor[26]))->horizontal_spread == .2f);
+    motions[1][0x0D] = 1; Run(.05f); CHECK(!TrackOf(26)->dug && held_row(descriptor[26]) == &base_hand);
+    motions[1][0x0D] = 0; Press('T'); Run(.4f); Hold(15,belt->entity); Run(.1f); CHECK(!TrackOf(26)->dug);
+    Remove(26); Run(.4f); Put(26,Get("tank_cannon")->entity,0,0,5); Hold(26,Get("tank_cannon")->entity); Run(.4f);
+    CHECK(((HfWeaponData*)held_row(descriptor[26]))->recoil_multiplier_vertical == .4f); Hold(15,belt->entity); Run(.1f);
+    CHECK(held_row(descriptor[26]) == &base_hand); Remove(26); Run(.4f);
 
     /* the shield wall: three boxes once it stands, ammo to who is near, all gone with it */
     boxes = gone = refills = 0; packages = HF_PACKAGE_LOADING;

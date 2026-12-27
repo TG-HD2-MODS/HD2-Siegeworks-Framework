@@ -1,4 +1,5 @@
 /* What the gear files describe, given to HellForge. An item HellForge refuses is left out, with what needs it, and the rest goes on. */
+#include <ctype.h>
 #include "works.h"
 
 int RefGood(Ref ref) { return ref.item == NULL || ref.item->id != 0; }
@@ -195,10 +196,29 @@ static void WordsOff(const HfApi* hf, HfMod* mod, const char* list)
     }
 }
 
+/* And another key for one of ours, as key:T=Y. */
+static void KeysChange(const HfApi* hf, HfMod* mod, const char* list)
+{
+    int to[256] = {0};
+    for (const char* p = list; p != NULL && (p = strstr(p, "key:")) != NULL; p += 4)
+    {
+        const int a = toupper((unsigned char)p[4]), b = a != 0 && p[5] == '=' ? toupper((unsigned char)p[6]) : 0;
+        if (!isalnum(a) || !isalnum(b)) continue;
+        to[a] = b;
+        hf->log(mod, "key %c: %c now", a, b);
+    }
+    for (int i = 0; i < g_item_count; i++)
+    {
+        int* const keys[] = {&g_items[i]->swap_key, &g_items[i]->stance_key, &g_items[i]->volley.key};
+        for (int k = 0; k < 3; k++) if (*keys[k] > 0 && *keys[k] < 256 && to[*keys[k]] != 0) *keys[k] = to[*keys[k]];
+    }
+}
+
 void ContentAdd(const HfApi* hf, HfMod* mod)
 {
     char* off = ReadOff();
     WordsOff(hf, mod, off);
+    KeysChange(hf, mod, off);
     uint32_t headings[MAX_GEAR];
     int places[MAX_GEAR];
     for (int g = 0; g < g_gear_count; g++)

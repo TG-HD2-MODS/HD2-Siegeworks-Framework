@@ -19,6 +19,7 @@ static void Tick(HfMod* mod, float dt, void* user)
     if (HF_API(mod)->game_state(mod) == HF_STATE_MISSION)
     {
         TracksTick(mod, dt);
+        AboardTick(mod, dt);
         ArmsTick(mod, dt);
         DriveTick(mod, dt);
         MovesTick(mod, dt);
@@ -28,7 +29,7 @@ static void Tick(HfMod* mod, float dt, void* user)
         SeatsTick(mod, dt);
         WatchTick(mod, dt);
         UnitsApply(mod);
-        MuzzlesTick(mod); /* where the joints are now */
+        MuzzlesTick(mod, dt); /* where the joints are now */
         UnitsApply(mod);
         ViewTick(mod, dt);
         WearsTick(mod, dt);
@@ -51,10 +52,10 @@ static void OnSpawn(HfMod* mod, const HfSpawnEvent* e, void* user)
 }
 static void OnWeapon(HfMod* mod, const HfWeaponEvent* e, void* user)
 {
-    (void)mod; (void)user;
+    (void)user;
     g_held = e->entity;
     g_held_type = e->resource;
-    if (e->avatar != 0) g_body = e->avatar;
+    if (e->avatar != 0 && TypeOf(mod, e->avatar, NULL) == HELLDIVER) g_body = e->avatar; /* in a mech it may be the mech */
 }
 static void OnStratagem(HfMod* mod, const HfStratagemEvent* e, void* user) { (void)user; StrikesUsed(mod, e); }
 static void OnExplosion(HfMod* mod, const HfExplosionEvent* e, void* user) { (void)user; StrikesBlast(mod, e); }

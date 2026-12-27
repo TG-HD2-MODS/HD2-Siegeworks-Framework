@@ -39,6 +39,11 @@ static void FireHook(void* projectiles, uint32_t weapon, uint8_t r8, uint64_t r9
     }
     if (t != NULL && (t->item->motions_n > 0 || t->item->flames_n > 0)) t->motion_shots++;
     if (t != NULL && t->item->heat.shots > 0.0f) t->heat_shots++;
+    if (t != NULL && t->item->twin > 0.0f)
+    {
+        t->twin_type = type != 0 ? type : TypeHook(0, weapon);
+        t->side_shots++;
+    }
     g_fire(projectiles, weapon, r8, r9, s5, type, s7, s8, s9, s10, s11);
 }
 

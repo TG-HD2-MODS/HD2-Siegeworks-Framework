@@ -467,6 +467,13 @@ static int Property(Line* l, Item* it)
         if (!Key(l, 1, &it->swap_key)) return 0;
         return Floats(l, 2, 1, 0, 10, &it->swap_time);
     }
+    if (IS("twin", OF(K_PART)))
+    {
+        if (WRONG || !Floats(l, 1, 1, 0.02, 3, &it->twin)) return 0;
+        if (l->n > 2 && strcmp(l->word[2], "turns")) return Refuse(l, "twin METRES or twin METRES turns, not", l->word[2]);
+        it->twin_turns = l->n > 2;
+        return 1;
+    }
     if (IS("paced", OF(K_PART))) { if (WRONG) return 0; it->paced = 1; return 1; }
     if (IS("clip", ENTITIES)) { if (WRONG || !Number(l, 1, 1, 2047, &v)) return 0; it->clip = (int)v; return 1; }
     if (IS("spare", ENTITIES)) { if (WRONG || !Number(l, 1, 0, 999, &v)) return 0; it->spare = (int)v; return 1; }

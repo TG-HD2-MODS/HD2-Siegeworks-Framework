@@ -6,13 +6,15 @@
 #define SEEN 32
 #define CHECKS 12    /* sight checks a look */
 #define FAR 400.0f
+#define AHEAD 30.0f
 
 /* 1 once for each time a key goes down. */
 static int Pressed(HfMod* mod, int key, int* down)
 {
     const int now = KeyDown(key), was = *down;
     *down = now;
-    return now && !was && !MenuOpen(mod);
+    if (now && !was && MenuOpen(mod)) { HF_API(mod)->log(mod, "key %c: a menu is open", key); return 0; }
+    return now && !was;
 }
 
 static void Stance(HfMod* mod, Track* t, float dt)
@@ -118,7 +120,7 @@ static void VolleyTick(HfMod* mod, Track* t, float dt)
     t->volley_wait = fmaxf(0.0f, t->volley_wait - dt);
     Fire(mod, t, dt); /* what was called comes, also when the driver gets out */
     const int hand = t->carrier == 0 && t->entity == g_held;
-    if (!t->mine || !(hand || (v != NULL && Aboard(mod, v->entity))) || !Barrel(mod, t, from, dir)) { t->volley_down = 1; return; }
+    if (!t->mine || !(hand || (v != NULL && Aboard(mod, v->entity))) || !((hand && ViewLook(mod, from, dir)) || Barrel(mod, t, from, dir))) { t->volley_down = 1; return; }
     const int left = y->charges - t->volley_used, up = y->dug && (v == NULL || !v->dug), ready = left > 0 && !up && t->volley_wait <= 0.0f && t->volley_left == 0;
     if (y->locks > 0 && t->volley_left == 0 && (t->volley_look += dt) >= LOOK_EVERY)
     {
@@ -133,9 +135,16 @@ static void VolleyTick(HfMod* mod, Track* t, float dt)
         int n = t->locks_n;
         if (y->locks == 0)
         {
-            const float out[3] = {from[0] + dir[0] * 4.0f, from[1] + dir[1] * 4.0f, from[2] + dir[2] * 4.0f};
+            const float out[3] = {from[0] + dir[0] * 5.0f, from[1] + dir[1] * 5.0f, from[2] + dir[2] * 5.0f};
             const float hit = SightRay(mod, out, dir, FAR, t->locks[0]);
-            n = hit > 4.0f ? 1 : Locks(mod, from, dir, 0.12f, FAR, 1, t->locks); /* without the raycast: the enemy it points at */
+            n = hit > 4.0f ? 1 : Locks(mod, from, dir, 0.12f, FAR, 1, t->locks); /* the enemy it points at */
+            if (n == 0) /* at the sky, or too near: the ground some way ahead */
+            {
+                const float flat = hypotf(dir[0], dir[1]), down[3] = {0.0f, 0.0f, -1.0f};
+                const float high[3] = {from[0] + (flat > 0.05f ? dir[0] / flat : 0.0f) * AHEAD, from[1] + (flat > 0.05f ? dir[1] / flat : 1.0f) * AHEAD, from[2] + 20.0f};
+                if (SightRay(mod, high, down, 120.0f, t->locks[0]) < 0.0f) { memcpy(t->locks[0], high, sizeof high); t->locks[0][2] = from[2] - 1.5f; }
+                n = 1;
+            }
         }
         if (n > 0)
         {

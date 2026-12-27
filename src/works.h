@@ -90,7 +90,8 @@ typedef struct Item
     Mounted mounts[MAX_MOUNTS]; int mounts_n;
     int crewed;                         /* a part of a vehicle with seats of ours */
     /* what runs here */
-    Swap swaps[MAX_SWAPS]; int swaps_n, paced; int swap_key; float swap_time;
+    Swap swaps[MAX_SWAPS]; float twin; int twin_turns; /* half the distance between a pair of barrels; 1: they take turns instead of both */
+    int swaps_n, paced; int swap_key; float swap_time;
     float jump[4];                      /* up and forward speed (m/s), seconds of fuel, seconds to fill it */
     int clip, spare;                    /* the most rounds in its magazine and the most spare ones. -1: as many as the game gives it */
     float brace;                        /* seconds a shot of this arm holds its vehicle still */
@@ -150,6 +151,8 @@ int MapFind(HfMod* mod, uintptr_t header, uint32_t key, uint32_t* value);
 int BodyOf(HfMod* mod, uint32_t entity, Body* out); /* 0: it is gone, or it does not move */
 uint64_t TypeOf(HfMod* mod, uint32_t entity, uint32_t* unit);
 int Carries(HfMod* mod, uint32_t carrier, uint32_t child); /* on one of its mounts */
+int Seated(HfMod* mod, uint32_t human, uint32_t vehicle);
+void AboardTick(HfMod* mod, float dt);
 int Aboard(HfMod* mod, uint32_t vehicle);  /* this player drives or rides it */
 uint32_t Worn(HfMod* mod);          /* this player's backpack */
 int MenuOpen(HfMod* mod);
@@ -179,6 +182,9 @@ typedef struct Track
     float volley_wait, volley_look, volley_next, volley_way[2]; int volley_used, volley_left; float locks[MAX_LOCKS][3]; int locks_n;
     volatile _Atomic int heat_shots; float heat, heat_rest, heat_lock, pace; int parked;
     unsigned cues;
+    int aboard, seat_told; float seat_wait; /* world.c */
+    int side; float side_wait; volatile _Atomic int side_shots; uint32_t twin_type; /* muzzles.c: the barrel of a pair the game fires from, the other one is ours */
+    float fire_rest[3]; int twin_told;
     uint32_t flame_unit, flames[MAX_BURNS]; float flame_wait[MAX_BURNS];
     int air; float air_top, air_down; /* moves.c: the fall before a landing */
     float feed_clock; int fed;
@@ -201,7 +207,7 @@ void CopiesTick(HfMod* mod);
 void UnitsApply(HfMod* mod);         /* tracks.c: what motions.c, copies.c and seats.c set takes effect */
 const char* FireJoint(const Item* it); /* muzzles.c: the joint of its own that it fires from, or NULL */
 int MuzzlePose(const float goal[16], const float world[16], const float local[16], float out[16]);
-void MuzzlesTick(HfMod* mod);
+void MuzzlesTick(HfMod* mod, float dt);
 void WatchTick(HfMod* mod, float dt);  /* watch.c: guns that aim by themselves */
 void WatchTurn(const float rest[16], int axis, float angle, float out[16]);
 float WatchOff(const float world[16], int axis, const float at[3]);
@@ -213,6 +219,7 @@ void FlameCue(HfMod* mod, Track* t, When when);
 void FlameHeard(HfMod* mod, uint32_t network, int when);
 void FlamesOff(HfMod* mod, Track* t);
 void DriveTick(HfMod* mod, float dt);  /* drive.c: digging in, and volleys */
+int ViewLook(HfMod* mod, float from[3], float dir[3]);
 void ViewMarks(int n, float (*at)[3]); /* view.c: things of the world to mark on the screen */
 int ViewPlace(const float camera[16], float fov, const float at[3], float out[2]);
 int Landed(Track* t, int airborne, float z, float vz); /* moves.c */

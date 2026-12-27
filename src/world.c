@@ -60,11 +60,56 @@ int Carries(HfMod* mod, uint32_t carrier, uint32_t child)
 }
 
 /* Someone seated moves with what they sit in: their motion record names its index. */
+/* How a Helldiver sits in a vehicle: 0 not at all, 1 by the game's record of who rides what, 2 the body is where a seat is. In mechs and
+ * tanks the record stays empty (seen 2026-12-27), only manned emplacements fill it. */
+int Seated(HfMod* mod, uint32_t human, uint32_t vehicle)
+{
+    static const char* const seats[] = {"attach_driver", "attach_driver_final", "attach_gunner_final", "attach_gunner"};
+    Body self, it;
+    uint32_t unit = 0, on = 0;
+    float me[3], seat[3], best[2] = {99.0f, 99.0f};
+    int n = 0;
+    if (human == 0 || vehicle == 0) return 0;
+    if (BodyOf(mod, human, &self) && BodyOf(mod, vehicle, &it) && (on = *(const uint32_t*)(self.record + 0x3C)) == it.index) return 1;
+    Track* t = TrackOf(vehicle);
+    /* a manned gun does have the record, and who only stands beside it is not its gunner */
+    if (t == NULL || t->item->swaps_n > 0 || t->item->heat.shots > 0.0f || t->item->volley.key != 0) return 0;
+    if (t->unit == 0 || TypeOf(mod, human, &unit) == 0 || !Facing(mod, unit, me, NULL)) return 0;
+    for (int i = 0; i < 4; i++)
+    {
+        if (!JointAt(mod, t->unit, JointId(mod, seats[i]), seat)) continue;
+        const float far = hypotf(seat[0] - me[0], seat[1] - me[1]), above = me[2] - seat[2];
+        n++;
+        if (far < best[0]) { best[0] = far; best[1] = above; }
+        if (far < 0.7f && fabsf(above) < 1.2f) return 2;
+    }
+    if (human == g_body && best[0] < 3.0f && t->seat_told < 3 && t->seat_wait <= 0.0f) /* for the log: near, and not in it */
+    {
+        t->seat_told++; t->seat_wait = 5.0f;
+        HF_API(mod)->log(mod, "%s: near, not aboard: record %08x, wants %08x, %d seats, the nearest %.2f m away and %.2f m up", t->item->key, on, it.index, n, (double)best[0], (double)best[1]);
+    }
+    return 0;
+}
+
+/* This player. Worked out once a tick for each thing (AboardTick), and asked many times. */
 int Aboard(HfMod* mod, uint32_t vehicle)
 {
-    Body self, it;
-    if (!BodyOf(mod, g_body, &self) || !BodyOf(mod, vehicle, &it)) return 0;
-    return *(const uint32_t*)(self.record + 0x3C) == it.index;
+    const Track* t = TrackOf(vehicle);
+    (void)mod;
+    return t != NULL && t->aboard != 0;
+}
+
+void AboardTick(HfMod* mod, float dt)
+{
+    for (int i = 0; i < MAX_TRACKS; i++)
+    {
+        Track* t = &g_tracks[i];
+        if (t->entity == 0 || t->carrier != 0) { t->aboard = 0; continue; }
+        t->seat_wait = fmaxf(0.0f, t->seat_wait - dt);
+        const int now = t->item->kind == K_PART ? Seated(mod, g_body, t->entity) : 0;
+        if ((now != 0) != (t->aboard != 0)) HF_API(mod)->log(mod, now ? "%s: you are aboard (%s)" : "%s: you got out%s", t->item->key, !now ? "" : now == 1 ? "the game's record" : "at a seat");
+        t->aboard = now;
+    }
 }
 
 uint32_t Worn(HfMod* mod)

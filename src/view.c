@@ -184,19 +184,6 @@ static void Move(void)
 }
 static void Step(void* app) { Move(); g_step(app); }
 
-/* In its seat. The game's own record of who rides what, or the body is where a seat is. */
-static int Drives(HfMod* mod, const Track* t)
-{
-    static const char* const seats[] = {"attach_driver", "attach_driver_final", "attach_gunner_final", "attach_gunner"};
-    uint32_t unit;
-    float me[3], seat[3];
-    if (Aboard(mod, t->entity)) return 1;
-    if (TypeOf(mod, g_body, &unit) == 0 || !Facing(mod, unit, me, NULL)) return 0;
-    for (int i = 0; i < 4; i++)
-        if (JointAt(mod, t->unit, JointId(mod, seats[i]), seat) && hypotf(seat[0] - me[0], seat[1] - me[1]) < 0.7f && fabsf(seat[2] - me[2]) < 1.2f) return 1;
-    return 0;
-}
-
 void ViewTick(HfMod* mod, float dt)
 {
     const Track* in = NULL;
@@ -204,7 +191,7 @@ void ViewTick(HfMod* mod, float dt)
         for (int i = 0; i < MAX_TRACKS && in == NULL; i++)
         {
             const Track* t = &g_tracks[i];
-            if (t->entity != 0 && t->unit != 0 && t->item->view[2] > 0.0f && t->item->crewed == crewed && Drives(mod, t)) in = t;
+            if (t->entity != 0 && t->unit != 0 && t->item->view[2] > 0.0f && t->item->crewed == crewed && Aboard(mod, t->entity)) in = t;
         }
     for (int k = 0; in != NULL && k < 3; k++)
     {
@@ -212,6 +199,19 @@ void ViewTick(HfMod* mod, float dt)
         g_want[k] = g_blend > 0.0f ? g_want[k] + (to - g_want[k]) * fminf(1.0f, dt * 6.0f) : to;
     }
     g_blend = fmaxf(0.0f, fminf(1.0f, g_blend + (in != NULL ? dt : -dt) / EASE));
+}
+
+/* Where the player looks from, and where to. */
+int ViewLook(HfMod* mod, float from[3], float dir[3])
+{
+    HfFn_MainWorld world = hf_fn_MainWorld(mod);
+    const uint8_t* w = world != NULL ? world() : NULL;
+    float last[16], length;
+    if (w == NULL || !Read((uintptr_t)w + WORLD_LAST_VIEW, last, sizeof last)) return 0;
+    length = sqrtf(last[4] * last[4] + last[5] * last[5] + last[6] * last[6]);
+    if (!(length > 0.5f && length < 2.0f)) return 0;
+    for (int k = 0; k < 3; k++) { from[k] = last[12 + k]; dir[k] = last[4 + k] / length; }
+    return 1;
 }
 
 void ViewClear(void)

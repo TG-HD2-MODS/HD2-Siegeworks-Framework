@@ -1,5 +1,6 @@
 /* A weapon of ours that fires from a joint of its own (set ProjectileWeapon.fire_node joint:NAME). Its base may have several barrels, and
  * its flash, smoke and light may hang on their ends. Those joints are kept on ours, so that everything leaves from the barrel that is seen. */
+#include <stdatomic.h>
 #include "works.h"
 
 static const char* const kEnds[MUZZLES] = {"muzzle", "barrel_01_muzzle", "barrel_02_muzzle", "attach_muzzle", "0x6B5DF8D9", "0x9E6F0E3C"}; /* the last two: the manned emplacement's */
@@ -51,11 +52,24 @@ static void Bind(HfMod* mod, Track* t, const char* joint, HfFn_UnitHasNode has, 
         n += t->ends[i] >= 0;
     }
     t->fire_unit = t->unit;
+    const float* p = t->fire >= 0 ? hf_fn_UnitLocalPose(mod)(t->unit, t->fire) : NULL;
+    if (p != NULL) memcpy(t->fire_rest, p + 9, sizeof t->fire_rest);
     if (!t->item->fire_logged) HF_API(mod)->log(mod, t->fire >= 0 ? "%s: %d barrel ends of its base are kept on %s" : "%s: %d barrel ends, it has NO joint %s to fire from", t->item->key, n, joint);
     t->item->fire_logged = 1;
 }
 
-void MuzzlesTick(HfMod* mod)
+static void Other(HfMod* mod, Track* t, HfFn_UnitWorldPose world)
+{
+    const float* p = world(t->unit, t->fire);
+    float at[3], dir[3];
+    if (p == NULL || t->item->twin_turns || IsJoiner(mod) || t->twin_type == 0) return;
+    for (int k = 0; k < 3; k++) { at[k] = p[12 + k] + p[k] * (t->side ? 2.0f : -2.0f) * t->item->twin; dir[k] = p[4 + k]; }
+    const int sent = HF_API(mod)->spawn_projectile(mod, t->twin_type, at, dir);
+    if (sent <= 0 && t->twin_told++ < 3) HF_API(mod)->log(mod, "%s: the second barrel's shell was refused, answer %d", t->item->key, sent);
+    else if (t->twin_told == 0) { t->twin_told = 1; HF_API(mod)->log(mod, "%s: both barrels fire, %.2f m apart", t->item->key, 2.0 * (double)t->item->twin); }
+}
+
+void MuzzlesTick(HfMod* mod, float dt)
 {
     HfFn_UnitFromHandle alive = hf_fn_UnitFromHandle(mod);
     HfFn_UnitHasNode has = hf_fn_UnitHasNode(mod);
@@ -70,6 +84,23 @@ void MuzzlesTick(HfMod* mod)
         const char* joint = t->entity != 0 && t->unit != 0 ? FireJoint(t->item) : NULL;
         if (joint == NULL || !alive(t->unit)) continue;
         if (t->fire_unit != t->unit) Bind(mod, t, joint, has, node);
+        if (t->fire >= 0 && t->item->twin > 0.0f)
+        {
+            /* the game fires from one barrel and we fire the same from the other; they change sides once the flash is gone */
+            const int shots = atomic_exchange(&t->side_shots, 0);
+            if (shots > 0) { Other(mod, t, world); t->side_wait = t->item->twin_turns ? 0.05f : 0.35f; }
+            const float* p = local(t->unit, t->fire);
+            if (shots == 0 && t->side_wait > 0.0f && (t->side_wait -= dt) <= 0.0f) t->side = !t->side;
+            if (p != NULL)
+            {
+                float to[16];
+                const float off = t->side ? -t->item->twin : t->item->twin;
+                memcpy(to, p, 15 * sizeof(float)); to[15] = 0.0f;
+                for (int k = 0; k < 3; k++) to[9 + k] = t->fire_rest[k] + p[k] * off;
+                place(t->unit, t->fire, to);
+                t->moved = 1;
+            }
+        }
         for (int k = 0; k < MUZZLES && t->fire >= 0; k++)
         {
             float goal[16], was[16], from[16], to[16] = {0};

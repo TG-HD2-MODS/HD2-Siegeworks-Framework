@@ -15,13 +15,16 @@ Siegeworks does nothing by itself. Install at least one set of gear beside it, s
 | 1 | the mech's left arm changes weapon |
 | 2 | the mech's right arm changes weapon |
 | Space | a mech with jump jets jumps. W and S steer it |
-| V | the gun in your hands changes ammo |
+| T | the gun in your hands or the one you man changes ammo, a mech or tank digs in, a pack is braced |
+| H | the special shot of what you drive: a salvo, a broadside, a fire mission |
+
+The game itself doesn't use T and H. If you do, put another key in `off.txt` (see below), for example `key:T=Y`.
 
 They only do something while you use gear that has the feature, and never while a menu is open. A small panel shows what is picked and what is left for the jets.
 
 ## Leaving something out
 
-If one piece of gear gives trouble, it can be left out without touching the mod. Make the file `%LOCALAPPDATA%\HellForgeSiegeworks\off.txt` and write its name from `gear.txt` in it, one a line, such as `jump_mech`. What needs it is left out too. In co-op everyone needs the same list. Also there: a word for the whole of the gear, `word:view` (cameras), `word:watch` (guns that aim by themselves), `word:stance` (digging in), `word:volley`, `word:heat`, `word:slam` or `word:burns` (fire and smoke).
+If one piece of gear gives trouble, it can be left out without touching the mod. Make the file `%LOCALAPPDATA%\HellForgeSiegeworks\off.txt` and write its name from `gear.txt` in it, one a line, such as `jump_mech`. What needs it is left out too. In co-op everyone needs the same list. Also there: a word for the whole of the gear, `word:view` (cameras), `word:watch` (guns that aim by themselves), `word:stance` (digging in), `word:volley`, `word:heat`, `word:slam` or `word:burns` (fire and smoke). And another key for one of these: `key:T=Y` makes Y do what T does.
 
 ## When something is wrong
 

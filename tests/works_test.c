@@ -131,7 +131,7 @@ static void Put(uint32_t e, uint64_t type, float x, float y, float z)
 static void Remove(uint32_t e) { map_rows[e][0] = 0xFFFFFFFE; memset(descriptor[e], 0, 24); }
 static void Hold(uint32_t e, uint64_t type) { HfWeaponEvent w = {{sizeof w, HF_ON_WEAPON}, .entity = e, .resource = type}; listeners[HF_ON_WEAPON](MOD, &w.info, NULL); }
 
-static uint8_t world[16], box[64][64]; static int boxes, gone, linked;
+static uint8_t world[0x230980], box[64][64]; static int boxes, gone, linked;
 static void* World(void) { return world; }
 static uint8_t Can(uint64_t t, uint64_t r) { return 1; }
 static void* SpawnUnit(void* w, const uint64_t* r, const uint64_t* n, const float* p, uint32_t a, uint64_t b, uint8_t c, uint64_t d) { CHECK(w == world && p[15] == 1.0f); uint32_t h = 2000 + (uint32_t)boxes; memcpy(box[boxes] + 8, &h, 4); return box[boxes++]; }
@@ -726,6 +726,36 @@ int main(int argc, char** argv)
     Run(1); calls_loaded = 1; Run(0.1f);
     CHECK(*(uint64_t*)(our_rows[Get("spinal_call")->id - 150] + 0xB0) == 9000 + HF_STRATAGEM_ORBITAL_LASER && *(uint64_t*)(our_rows[Get("tank_cannon_call")->id - 150] + 0xB0) == 0);
 
+    /* What the game really does (TG's log, 2026-12-27): the record of who rides what stays empty in a mech and in a tank. Only the body at the
+     * seat tells. So a mech and a tank are driven here with an empty record, and every ability has to work. */
+    Mission();
+    {
+        Item *mech = Get("howitzer_mech"), *arm = Get("howitzer_gun"), *tank = Get("fortress"), *guns = Get("fortress_guns");
+        HfWeaponEvent wrong = {{sizeof wrong, HF_ON_WEAPON}, .entity = 14, .avatar = 13, .resource = 7};
+        Put(13, mech->entity, 20, 0, 5); Put(14, arm->entity, 20, 0, 6); mounted[13][0] = 14; live[14][1] = 18; Run(1);
+        listeners[HF_ON_WEAPON](MOD, &wrong.info, NULL); /* the event names the mech as who holds the gun */
+        CHECK(!Aboard(MOD, 13)); Press('T'); Run(2); CHECK(!TrackOf(13)->dug);
+        poses[1][12] = 20.2f; poses[1][14] = 5.6f; Run(0.1f); /* in the seat, a metre above the unit */
+        CHECK(*(uint32_t*)(motions[1] + 0x3C) == 0xFFFFFFFF && Aboard(MOD, 13));
+        Press('T'); Run(2); CHECK(TrackOf(13)->dug);
+        const int left = TrackOf(14)->volley_used; Press('H'); Run(4); CHECK(TrackOf(14)->volley_used == left + 1); /* H, with the barrel at the sky or not */
+        poses[1][12] = 23.5f; Run(0.1f); CHECK(!Aboard(MOD, 13)); Press('T'); Run(2); CHECK(!TrackOf(13)->dug); /* got out: it stands up, and T does nothing */
+        Remove(13); Remove(14); Run(0.5f);
+        guns->edits[guns->edits_n].name = "ProjectileWeapon.fire_node"; strcpy(guns->edits[guns->edits_n++].joint, "muzzle2"); /* as look.txt has it, once packed */
+        Put(20, tank->entity, 40, 0, 0); Put(21, guns->entity, 40, 0, 2); mounted[20][0] = 21; Run(1);
+        poses[1][12] = 40; poses[1][14] = 1; Run(0.1f); CHECK(Aboard(MOD, 20));
+        Press('H'); Run(4); CHECK(TrackOf(21)->volley_used == 1);
+        /* its two barrels: the game's shell from one side, ours from the other, and then the other way round */
+        const int shells = falls; TestJoint(1021, 1)->pose[0] = 1; Run(0.05f); const float side = LocalPose(1021, 1)[9];
+        Shoot(21); Run(0.05f); CHECK(falls == shells + 1); Run(0.6f); CHECK(fabsf(fabsf(LocalPose(1021, 1)[9] - side) - 2 * guns->twin) < 0.01f && TrackOf(21)->side == 1);
+        guns->edits_n--;
+        Remove(20); Remove(21); poses[1][12] = 0; poses[1][14] = 5; Run(0.5f);
+    }
+    {
+        HfWeaponEvent mine = {{sizeof mine, HF_ON_WEAPON}, .entity = 0, .avatar = 1, .resource = 0};
+        listeners[HF_ON_WEAPON](MOD, &mine.info, NULL);
+    }
+
     /* the jump mech: its arms find it, 1 and 2 swap them, Space jumps, and only for who sits in it */
     Mission();
     Item *jump = Get("jump_mech"), *left = Get("jump_left"), *right = Get("jump_right");
@@ -734,7 +764,7 @@ int main(int argc, char** argv)
     Run(0.6f);
     CHECK(TrackOf(11)->carrier == 10 && TrackOf(12)->carrier == 10);
     Press('1'); Press(0x20); CHECK(TrackOf(11)->picked == 0 && Speed(10)[2] == 0 && !Sees("AUTOCANNON"));
-    *(uint32_t*)(motions[1] + 0x3C) = 10; /* seated */
+    poses[1][12] = 3; poses[1][14] = 6; /* seated: the body is at the seat, and the record stays empty */
     Run(0.1f); CHECK(Sees("[1] AUTOCANNON") && Sees("[2] ROTARY CANNON") && Sees("JUMP JETS"));
     Press('1'); CHECK(TrackOf(11)->picked == 1 && TrackOf(12)->picked == 0 && Sees("FLAMETHROWER"));
     left_n = 0; Shoot(11); Shoot(11); CHECK(left_n == 2 && left_type == Get("fuel")->id); Run(.05f); CHECK(live[11][1] == 0); Run(1.4f); CHECK(live[11][1] == 884); /* paced: its rounds are held back */
@@ -775,15 +805,15 @@ int main(int argc, char** argv)
 
     *(uint32_t*)(motions[1] + 0x3C) = 13; Run(.2f);
     int dig_sound = sounds_played;
-    Press('G'); Run(2); CHECK(TrackOf(13)->dug && sounds_played == dig_sound + 1);
-    Press('G'); Run(2); CHECK(!TrackOf(13)->dug && sounds_played == dig_sound + 1);
+    Press('T'); Run(2); CHECK(TrackOf(13)->dug && sounds_played == dig_sound + 1);
+    Press('T'); Run(2); CHECK(!TrackOf(13)->dug && sounds_played == dig_sound + 1);
     /* A seat chooses the shell even when another machine simulates the gun. */
     Put(26, Get("siege_gun")->entity, 0, 0, 5); live[26][1] = 15; Run(.4f);
-    Press('V'); CHECK(TrackOf(26)->picked == 0);
-    *(uint32_t*)(motions[1] + 0x3C) = 26; Run(.2f); Press('V');
-    CHECK(Sees("[V] ARMOR PIERCING")); Shoot(26); Run(.1f);
+    Press('T'); CHECK(TrackOf(26)->picked == 0);
+    *(uint32_t*)(motions[1] + 0x3C) = 26; Run(.2f); Press('T');
+    CHECK(Sees("[T] ARMOR PIERCING")); Shoot(26); Run(.1f);
     CHECK(left_type == Get("ap155")->id && live[26][1] == 13);
-    others = 26; Run(1.2f); Press('V'); CHECK(TrackOf(26)->picked == 0); others = ROOM;
+    others = 26; Run(1.2f); Press('T'); CHECK(TrackOf(26)->picked == 0); others = ROOM;
     Remove(26); Run(.4f);
 
     Put(26, Get("ac_nest")->entity, 0, 0, 5); live[26][1] = 240; Run(.4f);
@@ -805,10 +835,10 @@ int main(int argc, char** argv)
     role = HF_SESSION_SOLO; enemy = 0; pair_found = 0; Remove(26); Remove(27); Run(.4f);
 
     Put(26, Get("ammo_hauler")->entity, 0, 0, 5); Run(.4f);
-    Press('G'); CHECK(!TrackOf(26)->digs);
+    Press('T'); CHECK(!TrackOf(26)->digs);
     memcpy(bags[1] + 0x0C, &(uint32_t){26}, 4); Run(.4f);
     CHECK(Hit(1, 100, 1) == 100 && fabs(sprint - .85) < .01);
-    Press('G'); Run(1.8f); CHECK(Hit(1, 100, 1) == 50 && sprint == .5);
+    Press('T'); Run(1.8f); CHECK(Hit(1, 100, 1) == 50 && sprint == .5);
     memset(bags[1], 0xFF, 0x30); Run(.4f); CHECK(Hit(1, 100, 1) == 100 && sprint == 1);
     Remove(26); Run(.4f);
 
@@ -817,16 +847,16 @@ int main(int argc, char** argv)
     Item *belt = Get("belt_rifle"), *cannon = Get("hand_cannon");
     Put(15, belt->entity, 0, 0, 6); live[15][1] = 150; Put(16, cannon->entity, 0, 0, 6); live[16][0] = 9; live[16][1] = 15;
     Run(0.5f); CHECK(live[16][0] == 6 && live[16][1] == 4);
-    Press('V'); CHECK(TrackOf(15)->picked == 0); Hold(15, belt->entity); Run(0.1f); Press('V'); CHECK(TrackOf(15)->picked == 1 && Sees("[V] ARMOR PIERCING"));
+    Press('T'); CHECK(TrackOf(15)->picked == 0); Hold(15, belt->entity); Run(0.1f); Press('T'); CHECK(TrackOf(15)->picked == 1 && Sees("[T] ARMOR PIERCING"));
     Run(1.6f); Shoot(15); Run(0.05f); CHECK(left_type == Get("belt_ap")->id && live[15][1] == 147);
     live[15][1] = 2; Run(0.2f); Shoot(15); Run(0.05f); CHECK(live[15][1] == 0);
 
     /* the laser burns its trench only from the hands, away from who holds it */
     Put(26, Get("heavy_laser")->entity, 0, 0, 6); enemy = 27; Put(27, 0x1234, 0, 40, 6); booms_n = 0; Run(0.5f);
-    Press('V'); Run(2); CHECK(booms_n == 0);
-    Hold(26, Get("heavy_laser")->entity); Run(0.1f); CHECK(Sees("[V] BURN TRENCH  x5"));
-    Press('V'); Run(2); CHECK(booms_n == 11 && TrackOf(26)->volley_used == 1);
-    Press('V'); Run(2); CHECK(booms_n == 11); /* not again so soon */
+    Press('T'); Run(2); CHECK(booms_n == 0);
+    Hold(26, Get("heavy_laser")->entity); Run(0.1f); CHECK(Sees("[T] BURN TRENCH  x5"));
+    Press('T'); Run(2); CHECK(booms_n == 11 && TrackOf(26)->volley_used == 1);
+    Press('T'); Run(2); CHECK(booms_n == 11); /* not again so soon */
     Hold(15, belt->entity); enemy = 0; Remove(26); Remove(27); Run(0.4f);
 
     /* the shield wall: three boxes once it stands, ammo to who is near, all gone with it */

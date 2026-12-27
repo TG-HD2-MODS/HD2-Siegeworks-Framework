@@ -126,11 +126,9 @@ static int Crewed(HfMod* mod, const Track* t, const float at[3])
 {
     HfFoundEntity found[8];
     HfEntityQuery q = {.size = sizeof q, .sides = HF_FIND_FRIENDLY, .centre = {at[0], at[1], at[2]}, .radius = 14.0f, .resource = HELLDIVER};
-    Body it, who;
     if (Aboard(mod, t->entity)) return 1;
-    if (!BodyOf(mod, t->entity, &it)) return 0;
     const uint32_t n = HF_API(mod)->find_entities(mod, &q, found, 8);
-    for (uint32_t i = 0; i < n && i < 8; i++) if (BodyOf(mod, found[i].entity, &who) && *(const uint32_t*)(who.record + 0x3C) == it.index) return 1;
+    for (uint32_t i = 0; i < n && i < 8; i++) if (Seated(mod, found[i].entity, t->entity)) return 1;
     return 0;
 }
 

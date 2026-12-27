@@ -562,12 +562,25 @@ def options(folder, kind, own):
     return opts,extra
 
 
-def build_model(folder, out, prefix, opts, extra, kind, unit, rows):
+JOINT_WORDS = dict(watch=(1,2,3), burns=(2,), **dict.fromkeys(("spins","steps","turns","kicks","counts","opens","digs","jets"), (1,)))
+
+
+def check_joints(block, names):
+    """A line that moves a joint the finished model lacks would do nothing in the game, without a word."""
+    for line in block:
+        w = words(line)
+        for i in JOINT_WORDS.get(w[0], ()) if w else ():
+            joint = plain(w[i]) if i < len(w) else "-"
+            require(joint == "-" or joint in names or f"Bone_{gear.murmur(joint) >> 32:08x}" in names, f"{w[0]}: the model has no joint {joint}")
+
+
+def build_model(folder, out, prefix, opts, extra, block, kind, unit, rows):
     key = folder.name
     doc, blob = read_glb(folder/"model.glb")
     nodes, rest, names, roots, fallback = skeleton(rows)
     own_joints(doc, rows, nodes, rest, names)
     filled = [copy_line(line, rows, nodes, names) for line in extra]
+    check_joints(block + extra, names)
     groups, counts = collect(doc,blob,rest,names,fallback)
     mats, links, textures, copies, materials = {}, {}, [], [], []
     indices = sorted({g[3] for g in groups})
@@ -655,7 +668,7 @@ def build(mod, out, roots, forge):
                     sid = opts.get("skeleton",unit)
                     rows = table("skeletons").get(sid)
                     require(rows, f"missing skeleton 0x{sid:016X} in tools/skeletons.json")
-                    resources,extra = build_model(folder,out,prefix,opts,extra,kind,unit,rows)
+                    resources,extra = build_model(folder,out,prefix,opts,extra,text[i+1:end],kind,unit,rows)
                     text[end:end] = extra
                 else:
                     resources = [dict(type="unit",copy=f"0x{unit:016X}",name=prefix)]

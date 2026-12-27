@@ -189,6 +189,15 @@ class PackTest(unittest.TestCase):
             self.assertEqual(code,1)
             self.assertIn(why,error)
 
+    def test_missing_joint(self):
+        """A gun of our own whose joints got lost in the model."""
+        (self.weapon/"look.txt").write_text("jets boss\n")
+        self.assertEqual(self.run_pack(self.out),(0,""))
+        (self.weapon/"look.txt").write_text("jets nozzle\n")
+        code,error = self.run_pack(self.root/"bad")
+        self.assertEqual(code,1)
+        self.assertIn("jets: the model has no joint nozzle",error)
+
     def test_refusals(self):
         path = self.weapon/"model.glb"
         data = bytearray(path.read_bytes())

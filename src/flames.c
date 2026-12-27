@@ -24,6 +24,19 @@ static int Burning(const Track* t, When when)
     }
 }
 
+/* Whether nothing solid stands between a joint and the place ahead of it where a flame goes on. */
+static int Clear(HfMod* mod, const Track* t, const Flame* f)
+{
+    HfFn_UnitHasNode has = hf_fn_UnitHasNode(mod);
+    HfFn_UnitNode node = hf_fn_UnitNode(mod);
+    HfFn_UnitWorldPose world = hf_fn_UnitWorldPose(mod);
+    const uint32_t joint = JointId(mod, f->joint);
+    float hit[3];
+    if (!has || !node || !world || !has(t->unit, joint)) return 0;
+    const float* p = world(t->unit, (int)node(t->unit, joint));
+    return p != NULL && SightRay(mod, p + 12, p + 4, f->ahead, hit) < 0.0f;
+}
+
 /* A burst starts on the machine that made the decision. Peers play it on their next tick. */
 void FlameCue(HfMod* mod, Track* t, When when)
 {
@@ -108,14 +121,14 @@ void FlamesTick(HfMod* mod, float dt)
                 }
                 continue;
             }
-            if (!Burning(t, f->when))
+            if (!Burning(t, f->when) || (f->ahead > 0.0f && !Clear(mod, t, f)))
             {
                 if (t->flames[n] != 0) hf->stop_effect(mod, t->flames[n], HF_EFFECT_STOP);
                 t->flames[n] = 0;
                 continue;
             }
             if (t->flames[n] != 0 || t->flame_wait[n] > 0.0f) continue;
-            const HfEffect fx = {.size = sizeof fx, .particles = f->effect, .entity = t->entity, .node = f->joint};
+            const HfEffect fx = {.size = sizeof fx, .particles = f->effect, .entity = t->entity, .node = f->joint, .position = {0.0f, f->ahead, 0.0f}};
             t->flames[n] = hf->play_effect(mod, &fx);
             if (t->flames[n] != 0) continue;
             t->flame_wait[n] = 1.0f;

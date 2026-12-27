@@ -573,6 +573,23 @@ static void Driving(void)
     GuardDamage(MOD, &hit); CHECK(hit.cancel == 1);
     for (int i = 0; i < 16; i++) ArmsTick(MOD, 0.1f);
     CHECK(g->heat_lock <= 0 && g->heat < 0.1f);
+
+    /* a flamethrower's stream is no projectile: its heat comes from what leaves the tank, and hot it hurts more */
+    static Item hurt; hurt = (Item){.kind = K_HURT, .id = 700, .key = "flame"};
+    static Item spray; spray = *arm; spray.sprays = 1; spray.heat.hot.item = NULL; spray.heat.shots = 10; spray.heat.from = 0.5f; spray.heat.harder = 2;
+    spray.edits_n = 1; spray.edits[0] = (Edit){.name = "SprayWeapon.damage", .ref = {&hurt, 0}};
+    if (n_hurt == 0) n_hurt = 1;
+    HfDamageInfo* flame = (HfDamageInfo*)HurtRow(700); flame->standard_damage = 40; flame->durable_damage = 15;
+    Item* first = g_items[0]; g_items[0] = &spray;
+    *g = (Track){.entity = 51, .unit = 1051, .item = &spray, .mine = 1, .carrier = 50, .rounds = -1};
+    live[51][1] = 100; ArmsTick(MOD, 0.1f); CHECK(g->heat == 0);
+    live[51][1] = 96; ArmsTick(MOD, 0.1f); CHECK(fabsf(g->heat - 0.4f) < 1e-3f && flame->standard_damage == 40);
+    live[51][1] = 94; ArmsTick(MOD, 0.1f); ArmsTick(MOD, 0.1f); CHECK(flame->standard_damage == 80 && flame->durable_damage == 30);
+    live[51][1] = 90; ArmsTick(MOD, 0.1f); CHECK(g->heat_lock > 0 && live[51][1] == 0);
+    for (int i = 0; i < 20; i++) ArmsTick(MOD, 0.1f);
+    CHECK(g->heat_lock <= 0 && live[51][1] == 90 && flame->standard_damage == 40 && flame->durable_damage == 15);
+    live[51][1] = 500; ArmsTick(MOD, 0.1f); CHECK(g->heat < 0.1f); /* refilled */
+    g_items[0] = first; StrikesClear(); booms_n = 0;
     GuardTick(MOD, 60); hit.cancel = 0; GuardDamage(MOD, &hit); CHECK(hit.cancel == 0);
 
     float xy[2]; const float camera[16] = {1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 1};

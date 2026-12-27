@@ -23,7 +23,7 @@
 #define MAX_COPIES 192
 #define MAX_LOOKS 4
 #define MAX_SOLIDS 8
-#define MUZZLES 6
+#define MUZZLES 7
 #define KEY_SIZE 40
 
 typedef struct FieldName { const char* name; HfField field; size_t record; int count; } FieldName; /* record: its record's bytes */
@@ -58,10 +58,10 @@ typedef struct Watch { char yaw[64], pitch[64], muzzle[64]; Ref round; float rat
 typedef struct Aim { uint32_t unit, target; int ok, node[3], crewed, spent, loading; float rest[2][16], angle[2], at[3], speed[3], age, look, wait; } Aim;
 /* a particle effect on a joint */
 typedef enum When { WHEN_JETS, WHEN_FIRES, WHEN_HOT, WHEN_DUG, WHEN_ALWAYS, WHEN_JUMP, WHEN_SLAM, WHEN_DIG, WHEN_VOLLEY, WHEN_VENT, WHEN_COUNT } When;
-typedef struct Flame { uint64_t effect, sound_from; char joint[64]; When when; int warned; } Flame;
+typedef struct Flame { uint64_t effect, sound_from; char joint[64]; When when; float ahead; int warned; } Flame; /* ahead: metres in front of the joint, where nothing solid is in between */
 /* a strike a key calls down where a gun points, or on what it has locked. cone: radians */
 typedef struct Volley { int key; char name[32]; Ref strike; float wait; int charges, locks, group; float cone, range; int dug; } Volley;
-typedef struct Heat { float shots, cool, lock; char name[32]; Ref strike, hot; float from; } Heat; /* above `from` it fires `hot` */
+typedef struct Heat { float shots, cool, lock; char name[32]; Ref strike, hot; float from, harder; } Heat; /* above `from` it fires `hot`, or a spray hurts `harder` times as much */
 typedef struct Solid { float at[3], half[3], yaw; } Solid;
 /* seat: a manned gun on a slot the game leaves empty, at a place of the vehicle's node (metres; turn: degrees, 0 faces its front). */
 typedef struct Mounted { uint32_t slot; Ref ref; int seat; char node[64]; float at[3], turn; } Mounted;
@@ -96,7 +96,7 @@ typedef struct Item
     int clip, spare;                    /* the most rounds in its magazine and the most spare ones. -1: as many as the game gives it */
     float brace;                        /* seconds a shot of this arm holds its vehicle still */
     Look looks[MAX_LOOKS]; int looks_n, hide_base; /* models of ours it wears */
-    Motion motions[MAX_MOTIONS]; int motions_n, own_look, bare_slots, bare_logged, opens, unit_warned, nodes_logged, fire_logged;
+    Motion motions[MAX_MOTIONS]; int motions_n, own_look, bare_slots, bare_logged, opens, unit_warned, nodes_logged, fire_logged, is_hot, cool[2], sprays; /* sprays: a flamethrower, whose stream is no projectile; cool: what it hurts when it is not hot */
     Ref look;                           /* own_look: the part of the file whose model it wears, or none for its own */
     float view[3];                      /* the driver's view: metres further back and up, and how much wider. All 0: the game's */
     Watch watch; int watch_logged;
@@ -131,6 +131,7 @@ int GearParse(Gear* gear, const char* text, char* why, size_t why_size);
 
 /* content.c */
 void ContentAdd(const HfApi* hf, HfMod* mod);
+void ContentHot(HfMod* mod, Item* it, int hot);
 void ContentRows(HfMod* mod);       /* rounds, blasts and damage are in their tables */
 void ContentEntities(HfMod* mod);   /* entity records can be written */
 void ContentIcons(HfMod* mod);      /* every update: the calls' icons, once the game has loaded its stratagems */
@@ -180,7 +181,7 @@ typedef struct Track
     Aim aim;                        /* watch.c */
     int digs, dug, stance_down, volley_down; float dig; /* drive.c: digs is what is wanted, dig how far it is (0 to 1), dug: all the way */
     float volley_wait, volley_look, volley_next, volley_way[2]; int volley_used, volley_left; float locks[MAX_LOCKS][3]; int locks_n;
-    volatile _Atomic int heat_shots; float heat, heat_rest, heat_lock, pace; int parked;
+    volatile _Atomic int heat_shots; int spray_was; float heat, heat_rest, heat_lock, pace; int parked;
     unsigned cues;
     int aboard, seat_told; float seat_wait; /* world.c */
     int side; float side_wait; volatile _Atomic int side_shots; uint32_t twin_type; /* muzzles.c: the barrel of a pair the game fires from, the other one is ours */

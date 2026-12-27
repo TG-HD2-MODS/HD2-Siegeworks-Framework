@@ -3,7 +3,7 @@
 #include <stdatomic.h>
 #include "works.h"
 
-static const char* const kEnds[MUZZLES] = {"muzzle", "barrel_01_muzzle", "barrel_02_muzzle", "attach_muzzle", "0x6B5DF8D9", "0x9E6F0E3C"}; /* the last two: the manned emplacement's */
+static const char* const kEnds[MUZZLES] = {"muzzle", "barrel_01_muzzle", "barrel_02_muzzle", "attach_muzzle", "0x6B5DF8D9", "0x9E6F0E3C", "igniter"}; /* the manned emplacement's two, and a flamethrower's pilot light */
 
 const char* FireJoint(const Item* it)
 {

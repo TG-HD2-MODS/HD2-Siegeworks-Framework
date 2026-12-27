@@ -338,13 +338,14 @@ static int Property(Line* l, Item* it)
         static const char* const when[WHEN_COUNT] = {"jets", "fires", "hot", "dug", "always", "jump", "slam", "dig", "volley", "vent"};
         Ref r;
         if (WRONG) return 0;
-        if (l->n != 4 && l->n != 5) return Refuse(l, "burns takes EFFECT JOINT WHEN and, for a burst, a sound source:", w);
+        if (l->n < 4 || l->n > 6) return Refuse(l, "burns takes EFFECT JOINT WHEN and, for a burst, a sound source:", w);
         if (it->flames_n == MAX_BURNS) return Refuse(l, "too many effects on", it->key);
         Flame* f = &it->flames[it->flames_n++];
         if (!Reference(l, 1, "EFFECT", &r) || !Text(l, 2, f->joint, sizeof f->joint)) return 0;
         if ((f->effect = r.value) == 0) return Refuse(l, "not the number of an effect:", l->word[1]);
         for (f->when = 0; f->when < WHEN_COUNT; f->when++) if (!strcmp(l->word[3], when[f->when]))
         {
+            if (f->when < WHEN_JUMP && l->n == 6 && !strcmp(l->word[4], "ahead")) return Floats(l, 5, 1, 0.5, 60, &f->ahead);
             if (f->when < WHEN_JUMP) return l->n == 4 || Refuse(l, "only a burst takes a sound source:", w);
             if (l->n != 5 || !Reference(l, 4, "ENTITY", &r) || r.value == 0) return Refuse(l, "a burst needs a stock projectile weapon for its sound:", w);
             f->sound_from = r.value;
@@ -377,8 +378,15 @@ static int Property(Line* l, Item* it)
         Heat* h = &it->heat;
         if (WRONG) return 0;
         if (h->shots > 0.0f) return Refuse(l, "two heats on", it->key);
-        if (l->n != 6 && l->n != 8) return Refuse(l, "heat is: heat SHOTS COOL NAME STRIKE LOCK [HOT_ROUND FROM], not", w);
+        if (l->n != 6 && l->n != 8) return Refuse(l, "heat is: heat SHOTS COOL NAME STRIKE LOCK [HOT_ROUND|xTIMES FROM], not", w);
         if (!Floats(l, 1, 1, 2, 2000, &h->shots) || !Floats(l, 2, 1, 0.5, 60, &h->cool) || !Text(l, 3, h->name, sizeof h->name) || !StrikeOf(l, 4, &h->strike) || !Floats(l, 5, 1, 0.5, 30, &h->lock)) return 0;
+        if (l->n == 8 && l->word[6][0] == 'x')
+        {
+            char* end;
+            h->harder = strtof(l->word[6] + 1, &end);
+            if (*end != 0 || !(h->harder > 1.0f && h->harder <= 5.0f)) return Refuse(l, "a hot spray hurts x1.1 to x5 as much, not", l->word[6]);
+            return Floats(l, 7, 1, 0.05, 0.95, &h->from);
+        }
         return l->n == 6 || (Reference(l, 6, "PROJECTILE", &h->hot) && Floats(l, 7, 1, 0.05, 0.95, &h->from));
     }
     if (IS("spares", OF(K_STRIKE))) { if (WRONG) return 0; it->spares = 1; return 1; }

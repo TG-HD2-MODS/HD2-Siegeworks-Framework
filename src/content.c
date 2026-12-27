@@ -425,6 +425,33 @@ static void Muzzles(HfMod* mod, Item* it, const Edit* e)
     it->nodes_logged = 1;
 }
 
+/* A flamethrower's stream is a particle effect on a joint its SprayWeapon record names, 12 bytes in. */
+#define SPRAY_NODE 0x0C
+static int Sprays(HfMod* mod, Item* it)
+{
+    const char* joint = FireJoint(it);
+    if (joint == NULL && it->heat.shots == 0.0f) return 0;
+    uint8_t* r = (uint8_t*)hf_record(mod, it->entity, HfSprayWeapon);
+    if (r == NULL) return 0;
+    if (joint != NULL) { const uint32_t node = JointId(mod, joint); memcpy(r + SPRAY_NODE, &node, 4); }
+    if (!it->sprays) HF_API(mod)->log(mod, "%s: sprays from %s", it->key, joint != NULL ? joint : "its base's joint");
+    return 1;
+}
+
+/* While any of them is hot, the damage row of a spray counts for more. The row is its own, so no other weapon changes. */
+void ContentHot(HfMod* mod, Item* it, int hot)
+{
+    const Item* hurt = NULL;
+    for (int i = 0; i < it->edits_n; i++) if (!strcmp(it->edits[i].name, "SprayWeapon.damage")) hurt = it->edits[i].ref.item;
+    HfDamageInfo* row = hurt != NULL ? (HfDamageInfo*)HF_API(mod)->damage_row((uint32_t)hurt->id) : NULL;
+    if (row == NULL) { if (hot) HF_API(mod)->log(mod, "%s: hot, but it has no damage of its own to raise", it->key); return; }
+    if (hot) { it->cool[0] = row->standard_damage; it->cool[1] = row->durable_damage; }
+    const float times = hot ? it->heat.harder : 1.0f;
+    row->standard_damage = (int32_t)lroundf((float)it->cool[0] * times);
+    row->durable_damage = (int32_t)lroundf((float)it->cool[1] * times);
+    HF_API(mod)->log(mod, "%s: %s, its flames now do %d", it->key, hot ? "hot" : "cooled", row->standard_damage);
+}
+
 void ContentEntities(HfMod* mod)
 {
     g_entities = 1;
@@ -434,10 +461,11 @@ void ContentEntities(HfMod* mod)
         Item* it = g_items[i];
         if (it->entity == 0) continue;
         if (it->bare_slots) Bare(mod, it);
+        it->sprays = Sprays(mod, it);
         for (int k = 0; k < it->edits_n; k++)
         {
             Edit* e = &it->edits[k];
-            if (e->joint[0] && e->joint == FireJoint(it)) Muzzles(mod, it, e);
+            if (e->joint[0] && e->joint == FireJoint(it)) { if (it->sprays) continue; Muzzles(mod, it, e); }
             if (e->refused && e->op != EDIT_SCALE) continue;
             uint8_t* record = hf->record(mod, it->entity, e->field.component, e->field.layout, (uint32_t)e->record);
             if (record == NULL) { if (!e->refused) hf->log(mod, "%s line %u: no own record for %s: %s", it->name, e->field.line, e->name, hf->last_log(mod)); e->refused = 1; }

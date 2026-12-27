@@ -143,7 +143,14 @@ static void Park(HfMod* mod, Track* t, float dt)
 static void Warm(HfMod* mod, Track* t, float dt)
 {
     const Heat* h = &t->item->heat;
-    const int shots = atomic_exchange(&t->heat_shots, 0);
+    int shots = atomic_exchange(&t->heat_shots, 0);
+    if (t->item->sprays) /* its stream is no projectile, so what left the tank is counted. `spray_was` is one more than what was left */
+    {
+        const int32_t* tank = t->mine ? Magazine(mod, t->entity) : NULL;
+        const int left = tank != NULL && t->heat_lock <= 0.0f && t->parked == 0 ? tank[1] + 1 : 0;
+        shots = left > 0 && t->spray_was > left ? t->spray_was - left : 0;
+        t->spray_was = left;
+    }
     if (t->heat_lock > 0.0f)
     {
         t->heat_lock -= dt;
@@ -177,6 +184,14 @@ void ArmsTick(HfMod* mod, float dt)
 {
     static float again;
     int late = (again += dt) >= TELL_AGAIN, menu = -1;
+    for (int i = 0; i < g_item_count; i++)
+    {
+        Item* it = g_items[i];
+        if (it->heat.harder == 0.0f || !it->sprays) continue;
+        int hot = 0;
+        for (int k = 0; k < MAX_TRACKS; k++) hot |= g_tracks[k].entity != 0 && g_tracks[k].item == it && g_tracks[k].mine && g_tracks[k].heat >= it->heat.from;
+        if (hot != it->is_hot) { ContentHot(mod, it, hot); it->is_hot = hot; }
+    }
     if (late) again = 0.0f;
     for (int i = 0; i < MAX_TRACKS; i++)
     {

@@ -55,12 +55,12 @@ typedef struct Joint
 typedef struct Copy { char to[64], from[64]; int mirror, warned; float scale, at[3]; } Copy; /* mirror: the axis it is mirrored along, or -1 */
 /* a gun on a vehicle that aims and fires by itself. arc: radians to each side */
 typedef struct Watch { char yaw[64], pitch[64], muzzle[64]; Ref round; float rate, range, arc; int ammo, driver, dug; } Watch;
-typedef struct Aim { uint32_t unit, target; int ok, node[3], crewed, spent; float rest[2][16], angle[2], at[3], speed[3], age, look, wait; } Aim;
+typedef struct Aim { uint32_t unit, target; int ok, node[3], crewed, spent, loading; float rest[2][16], angle[2], at[3], speed[3], age, look, wait; } Aim;
 /* a particle effect on a joint */
-typedef enum When { WHEN_JETS, WHEN_FIRES, WHEN_HOT, WHEN_DUG, WHEN_ALWAYS, WHEN_COUNT } When;
-typedef struct Flame { uint64_t effect; char joint[64]; When when; int warned; } Flame;
+typedef enum When { WHEN_JETS, WHEN_FIRES, WHEN_HOT, WHEN_DUG, WHEN_ALWAYS, WHEN_JUMP, WHEN_SLAM, WHEN_DIG, WHEN_VOLLEY, WHEN_VENT, WHEN_COUNT } When;
+typedef struct Flame { uint64_t effect, sound_from; char joint[64]; When when; int warned; } Flame;
 /* a strike a key calls down where a gun points, or on what it has locked. cone: radians */
-typedef struct Volley { int key; char name[32]; Ref strike; float wait; int charges, locks; float cone, range; int dug; } Volley;
+typedef struct Volley { int key; char name[32]; Ref strike; float wait; int charges, locks, group; float cone, range; int dug; } Volley;
 typedef struct Heat { float shots, cool, lock; char name[32]; Ref strike, hot; float from; } Heat; /* above `from` it fires `hot` */
 typedef struct Solid { float at[3], half[3], yaw; } Solid;
 /* seat: a manned gun on a slot the game leaves empty, at a place of the vehicle's node (metres; turn: degrees, 0 faces its front). */
@@ -102,7 +102,7 @@ typedef struct Item
     Flame flames[MAX_BURNS]; int flames_n;
     Volley volley; Heat heat;
     Ref slam; float slam_speed, slam_height; /* the strike a jumping part lands with */
-    int stance_key; char stance[32]; float stance_time, view_dug[3]; /* digging in */
+    int stance_key; char stance[32]; float worn_sprint, stance_time, view_dug[3]; /* digging in */
     Ref dug_round; char dug_name[32];   /* an arm's round while its vehicle is dug in */
     int spares;                         /* a strike that does its own side no harm where it starts */
     Copy copies[MAX_COPIES]; int copies_n;
@@ -178,6 +178,7 @@ typedef struct Track
     int digs, dug, stance_down, volley_down; float dig; /* drive.c: digs is what is wanted, dig how far it is (0 to 1), dug: all the way */
     float volley_wait, volley_look, volley_next, volley_way[2]; int volley_used, volley_left; float locks[MAX_LOCKS][3]; int locks_n;
     volatile _Atomic int heat_shots; float heat, heat_rest, heat_lock, pace; int parked;
+    unsigned cues;
     uint32_t flame_unit, flames[MAX_BURNS]; float flame_wait[MAX_BURNS];
     int air; float air_top, air_down; /* moves.c: the fall before a landing */
     float feed_clock; int fed;
@@ -208,6 +209,8 @@ int WatchRisk(const float from[3], const float dir[3], float length, const float
 int SightBlocked(HfMod* mod, const float from[3], const float to[3]); /* sight.c */
 float SightRay(HfMod* mod, const float from[3], const float dir[3], float length, float at[3]);
 void FlamesTick(HfMod* mod, float dt); /* flames.c */
+void FlameCue(HfMod* mod, Track* t, When when);
+void FlameHeard(HfMod* mod, uint32_t network, int when);
 void FlamesOff(HfMod* mod, Track* t);
 void DriveTick(HfMod* mod, float dt);  /* drive.c: digging in, and volleys */
 void ViewMarks(int n, float (*at)[3]); /* view.c: things of the world to mark on the screen */
@@ -244,6 +247,7 @@ void StrikePlace(const Stage* s, int n, uint32_t seed, float hx, float hy, float
 /* messages between the machines of a game */
 #define MSG_STRIKE 0x53574B31u
 #define MSG_PICK 0x53574B32u
+#define MSG_CUE 0x53574B35u /* PickMsg with the event in picked */
 #define MSG_WARN 0x53574B33u
 #define MSG_SPARE 0x53574B34u /* a StrikeMsg too */
 typedef struct StrikeMsg { uint32_t magic, which, seed; float at[3], hx, hy; } StrikeMsg;

@@ -147,6 +147,7 @@ void StrikesMessage(HfMod* mod, const HfMessageEvent* e)
         const Item* it = ItemByHash(m.which);
         if (it != NULL && it->spares && fabsf(m.at[0]) < 1e5f && fabsf(m.at[1]) < 1e5f && fabsf(m.at[2]) < 1e5f) Spare(it, m.at);
     }
+    if (magic == MSG_CUE && e->bytes == sizeof(PickMsg)) { PickMsg m; memcpy(&m, e->data, sizeof m); FlameHeard(mod, m.network, m.picked); }
     if (magic == MSG_PICK && e->bytes == sizeof(PickMsg)) { PickMsg m; memcpy(&m, e->data, sizeof m); ArmsPicked(mod, m.network, m.picked); }
     if (magic == MSG_WARN && e->bytes == sizeof(WarnMsg))
     {

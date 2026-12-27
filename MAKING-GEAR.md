@@ -101,6 +101,22 @@ A field is a record and its field, such as `WeaponMagazine.capacity`. The third 
 
 The game controls the firing interval, including during a swap. SDK 23 exposes the rate used at spawn but has no writable live interval. Keep the game's own weapon as the base of the arm, because the sound and muzzle flash stay.
 
+### Emplacements, sentries and backpacks
+
+The gunner of a stand-alone HMG emplacement can use `swap` and `swap_key` and see the selected shell. Its `heat` line uses the same hot round, vent strike and magazine lock as a mech arm.
+
+`volley auto TEXT STRIKE SECONDS CHARGES METRES` lets a sentry call a strike between the nearest pair of living enemies within 12 metres of each other. The host checks the nearest 32 enemies within METRES. Single enemies cost no charge. A `ring` stage spaces shells around the pair.
+
+`stance KEY TEXT SECONDS worn SPRINT` lets the wearer brace a backpack. Its `armor` applies once fully braced, and SPRINT is the share of sprint speed left then. At other times the wearer has normal protection and the pack's usual `slow`. Removing the pack ends its protection.
+
+`burns EFFECT JOINT EVENT SOUND_WEAPON` plays a short particle burst and the stock weapon's single-shot sound when a jump starts (`jump`), a hard landing triggers a strike (`slam`), digging in begins (`dig`), a volley is called (`volley`), or the gun vents (`vent`). Use `-` for the root. Hold the packages for the particles and sound. Each machine plays the sound once, from the gear. The log gives both playback handles, with zero for a refusal.
+
+These forms use the existing `word:volley`, `word:stance` and `word:burns` switches. Turning off the backpack stance leaves the pack's normal sprint speed and protection.
+
+A watch gun gives its round 30 loading attempts, half a second apart. If the package is still loading, that gun stops and logs the answer code.
+
+SDK 23 exposes the beam's damage, radius and length, plus the weapon's heat settings. A close-range cutting beam can trade reach for width and armor penetration using `size` and a beam damage row. The projectile fire hook cannot time a continuous beam or locate its endpoint.
+
 ## Moving parts
 
 On a gun or part, up to twelve lines can move named joints in its model. A joint can turn and slide at the same time. Use one word per joint for each of turning, sliding and showing.

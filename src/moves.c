@@ -33,15 +33,17 @@ static void Jump(HfMod* mod, Track* t, float dt)
     {
         const float at[3] = {b.at[0], b.at[1], b.at[2]};
         HF_API(mod)->log(mod, "%s: lands hard", t->item->key);
+        FlameCue(mod, t, WHEN_SLAM);
         StrikeStart(mod, t->item->slam.item, at, 0.0f, 1.0f);
     }
-    int up = b.record[AIRBORNE] != 0, want = aboard && !MenuOpen(mod) && KeyDown(KEY_JUMP);
+    int up = b.record[AIRBORNE] != 0, want = aboard && t->dig == 0.0f && !t->digs && !MenuOpen(mod) && KeyDown(KEY_JUMP);
     if (want && t->fuel > (t->flying ? 0.0f : LEAST_FUEL * j[2]))
     {
         float yaw;
         if (!t->flying)
         {
             HF_API(mod)->log(mod, "%s: jump, fuel %.1f s", t->item->key, (double)t->fuel);
+            FlameCue(mod, t, WHEN_JUMP);
             b.velocity[2] = fmaxf(b.velocity[2], j[0] * 0.5f);
         }
         t->flying = 1;
@@ -82,7 +84,7 @@ void MovesTick(HfMod* mod, float dt)
         if (t->entity == 0) continue;
         if (!t->mine) { if (t->item->jump[0] > 0.0f && t->unit != 0) Others(mod, t, dt); continue; }
         if (t->item->jump[0] > 0.0f) Jump(mod, t, dt);
-        if (t->dig > 0.0f)
+        if (t->dig > 0.0f && !t->item->worn_sprint)
         {
             Body b;
             if (BodyOf(mod, t->entity, &b) && b.record[AIRBORNE] == 0) b.velocity[0] = b.velocity[1] = 0.0f;

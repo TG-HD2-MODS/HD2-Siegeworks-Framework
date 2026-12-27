@@ -18,14 +18,20 @@ static int Pressed(HfMod* mod, int key, int* down)
 static void Stance(HfMod* mod, Track* t, float dt)
 {
     const Item* it = t->item;
-    if (t->mine)
+    if (t->mine || it->worn_sprint > 0.0f)
     {
         char text[80];
-        const int driver = Aboard(mod, t->entity), was = t->digs;
+        const int worn = it->worn_sprint > 0.0f;
+        const int driver = worn ? Worn(mod) == t->entity : Aboard(mod, t->entity), was = t->digs;
         if (!driver) { t->digs = 0; t->stance_down = 1; }
         else if (Pressed(mod, it->stance_key, &t->stance_down) && !t->flying) t->digs = !t->digs;
-        if (t->digs != was) { ArmsTell(mod, t, t->digs); HF_API(mod)->log(mod, "%s: %s", it->key, t->digs ? "digs in" : "gets up"); }
-        snprintf(text, sizeof text, "[%c] %s", it->stance_key, t->digs ? "GET UP" : it->stance);
+        if (t->digs && !was) FlameCue(mod, t, WHEN_DIG);
+        if (t->digs != was)
+        {
+            if (!worn) ArmsTell(mod, t, t->digs);
+            HF_API(mod)->log(mod, "%s: %s", it->key, t->digs ? it->stance : "released");
+        }
+        snprintf(text, sizeof text, "[%c] %s", it->stance_key, t->digs ? (worn ? "UNBRACE" : "GET UP") : it->stance);
         if (driver) HudKey(0, text, t->digs ? t->dig : 1.0f - t->dig, 1);
     }
     t->dig = t->digs ? fminf(1.0f, t->dig + dt / it->stance_time) : fmaxf(0.0f, t->dig - dt / it->stance_time);
@@ -77,6 +83,32 @@ static void Fire(HfMod* mod, Track* t, float dt)
     t->volley_next = APART;
 }
 
+/* The SDK returns nearest first. A lone enemy does not earn a ring. */
+static void GroupVolley(HfMod* mod, Track* t, float dt)
+{
+    const Volley* y = &t->item->volley;
+    if (IsJoiner(mod) || t->volley_used >= y->charges || (t->volley_wait -= dt) > 0.0f) return;
+    float at[3];
+    t->volley_wait = LOOK_EVERY;
+    if (!Facing(mod, t->unit, at, NULL)) return;
+    HfEntityQuery q = {.size = sizeof q, .sides = HF_FIND_HOSTILE, .radius = y->range, .centre = {at[0], at[1], at[2]}};
+    HfFoundEntity found[SEEN];
+    uint32_t n = HF_API(mod)->find_entities(mod, &q, found, SEEN);
+    if (n > SEEN) n = SEEN;
+    for (uint32_t i = 0; i < n; i++) for (uint32_t j = i + 1; j < n; j++)
+    {
+        const float *a = found[i].position, *b = found[j].position;
+        if (found[i].health <= 0 || found[j].health <= 0 || hypotf(hypotf(a[0]-b[0], a[1]-b[1]), a[2]-b[2]) > 12.0f) continue;
+        for (int k = 0; k < 3; k++) at[k] = (a[k] + b[k]) * 0.5f;
+        FlameCue(mod, t, WHEN_VOLLEY);
+        StrikeStart(mod, y->strike.item, at, 0, 1);
+        t->volley_wait = y->wait;
+        t->volley_used++;
+        HF_API(mod)->log(mod, "%s: ring on two of %u enemies at %.1f %.1f %.1f, %d left", t->item->key, n, (double)at[0], (double)at[1], (double)at[2], y->charges - t->volley_used);
+        return;
+    }
+}
+
 static void VolleyTick(HfMod* mod, Track* t, float dt)
 {
     const Volley* y = &t->item->volley;
@@ -93,7 +125,9 @@ static void VolleyTick(HfMod* mod, Track* t, float dt)
         t->locks_n = ready ? Locks(mod, from, dir, y->cone, y->range, y->locks, t->locks) : 0;
     }
     if (y->locks > 0) ViewMarks(ready ? t->locks_n : 0, t->locks);
-    if (Pressed(mod, y->key, &t->volley_down) && ready)
+    const int pressed = Pressed(mod, y->key, &t->volley_down);
+    if (pressed && !ready) HF_API(mod)->log(mod, "%s: %s unavailable, %d charges, %.1f s left%s", t->item->key, y->name, left, (double)t->volley_wait, up ? ", dig in first" : "");
+    if (pressed && ready)
     {
         int n = t->locks_n;
         if (y->locks == 0)
@@ -106,6 +140,7 @@ static void VolleyTick(HfMod* mod, Track* t, float dt)
         {
             const float flat = hypotf(dir[0], dir[1]);
             t->volley_way[0] = flat > 0.01f ? dir[0] / flat : 0.0f; t->volley_way[1] = flat > 0.01f ? dir[1] / flat : 1.0f;
+            FlameCue(mod, t, WHEN_VOLLEY);
             t->volley_left = n; t->volley_next = 0.0f; t->locks_n = 0;
             t->volley_used++; t->volley_wait = y->wait;
         }
@@ -120,11 +155,14 @@ static void VolleyTick(HfMod* mod, Track* t, float dt)
 
 void DriveTick(HfMod* mod, float dt)
 {
+    ViewMarks(0, NULL); /* the gun that drew them may have lost its driver */
     for (int i = 0; i < MAX_TRACKS; i++)
     {
         Track* t = &g_tracks[i];
         if (t->entity == 0) continue;
         if (t->item->stance_key != 0) Stance(mod, t, dt);
-        if (t->item->volley.key != 0) VolleyTick(mod, t, dt);
+        if (t->item->volley.key == 0) continue;
+        if (t->item->volley.group) GroupVolley(mod, t, dt);
+        else VolleyTick(mod, t, dt);
     }
 }

@@ -133,7 +133,7 @@ void ViewMarks(int n, float (*at)[3])
 {
     if (n > MAX_LOCKS) n = MAX_LOCKS;
     g_marks_n = 0;
-    memcpy(g_marks, at, (size_t)n * sizeof g_marks[0]);
+    if (n > 0) memcpy(g_marks, at, (size_t)n * sizeof g_marks[0]);
     g_marks_n = n;
 }
 static void Mark(const float camera[16])
@@ -172,7 +172,7 @@ static void Move(void)
     float game[16], ours[16], k = g_blend * g_blend * (3.0f - 2.0f * g_blend);
     const float* p = pose(g_camera, 0);
     if (p == NULL) return;
-    memcpy(game, p, sizeof game);
+    memcpy(game, p, 15 * sizeof(float)); game[15] = 0.0f;
     Widen(Lens(game, g_wrote), 1.0f + (g_want[2] - 1.0f) * k);
     if (!memcmp(game, g_wrote, 12 * sizeof(float))) memcpy(game, g_game, sizeof game); /* the game did not touch it: it is ours already */
     memcpy(g_game, game, sizeof game);
@@ -217,6 +217,7 @@ void ViewTick(HfMod* mod, float dt)
 void ViewClear(void)
 {
     g_blend = 0.0f;
+    g_camera = 0; g_wait = g_away = 0;
     g_lens = NULL;
     g_marks_n = 0;
     for (int i = 0; i < CAMERAS; i++) g_seen[i] = NULL; /* the world they were in is gone */

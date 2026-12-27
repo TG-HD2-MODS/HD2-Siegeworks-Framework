@@ -7,6 +7,7 @@
 #define FOLD 1.0f
 #define ON_TARGET 0.055f /* it fires within about 3 degrees */
 #define SEEN 24
+#define LOAD_TRIES 30 /* half a second apart */
 #define BURST 7
 #define PAUSE 0.7f
 #define NEAR 4.0f        /* its own crew is closer than this */
@@ -145,11 +146,12 @@ static void One(HfMod* mod, Track* t, float dt)
     if (t->aim.unit != t->unit && !Bind(mod, t, w)) return;
     if (!t->aim.ok || (p = pose(t->unit, t->aim.node[0])) == NULL) return;
     memcpy(world, p, sizeof world);
-    const int awake = t->aim.spent < w->ammo && !(w->driver && !t->aim.crewed) && !(w->dug && !t->dug);
-    if ((t->aim.look += dt) >= LOOK_EVERY)
+    const int look = (t->aim.look += dt) >= LOOK_EVERY;
+    if (look) t->aim.crewed = !w->driver || Crewed(mod, t, world + 12);
+    const int awake = t->aim.loading < LOAD_TRIES && t->aim.spent < w->ammo && !(w->driver && !t->aim.crewed) && !(w->dug && !t->dug);
+    if (look)
     {
         t->aim.look = 0.0f;
-        t->aim.crewed = !w->driver || Crewed(mod, t, world + 12);
         if (awake) Seek(mod, t, w, world);
         else t->aim.target = 0;
     }
@@ -189,7 +191,16 @@ static void One(HfMod* mod, Track* t, float dt)
     for (int k = 0; k < 3; k++) dir[k] = dir[k] / length + jitter * muzzle[k];
     if (Held(mod, t, muzzle + 12, dir, length)) { t->aim.wait = 0.3f; return; }
     const int sent = HF_API(mod)->spawn_projectile(mod, (uint32_t)RefId(w->round), muzzle + 12, dir);
-    if (sent <= 0 || sent == HF_ACT_WAITING) { t->aim.wait = 0.5f; return; } /* its packages load */
+    if (sent == HF_ACT_WAITING)
+    {
+        t->aim.loading++;
+        if (t->aim.loading == 1 || t->aim.loading == LOAD_TRIES)
+            HF_API(mod)->log(mod, "%s: watch round loading, answer %d, try %d of %d", t->item->key, sent, t->aim.loading, LOAD_TRIES);
+        t->aim.wait = 0.5f;
+        return;
+    }
+    t->aim.loading = 0;
+    if (sent <= 0) { HF_API(mod)->log(mod, "%s: watch shot refused, answer %d", t->item->key, sent); t->aim.wait = 0.5f; return; }
     t->aim.spent++;
     if (t->item->motions_n > 0 || t->item->flames_n > 0) t->motion_shots++;
     t->aim.wait = t->aim.spent % BURST == 0 ? PAUSE : 60.0f / w->rate;

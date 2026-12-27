@@ -76,13 +76,19 @@ void GuardTick(HfMod* mod, float dt)
     for (int i = 0; i < 8; i++) if (g_spare[i].left > 0.0f) g_spare[i].left -= dt;
     if ((clock += dt) < CHECK_EVERY) return;
     clock = 0.0f;
-    uint64_t pack = TypeOf(mod, Worn(mod), NULL);
+    uint32_t worn = Worn(mod);
+    uint64_t pack = TypeOf(mod, worn, NULL);
     float share = 1.0f, slow = 1.0f, blast = 1.0f, recoil = 1.0f;
     for (int i = 0; i < g_item_count; i++)
     {
         const Item* it = g_items[i];
         if (it->id == 0) continue;
-        if (it->kind == K_PART && pack != 0 && it->entity == pack) { share = it->armor; slow = it->slow; }
+        if (it->kind == K_PART && pack != 0 && it->entity == pack) {
+            const Track* t = TrackOf(worn);
+            const int braced = it->stance_key && t && t->dug;
+            share = !it->worn_sprint || braced ? it->armor : 1.0f;
+            slow = it->worn_sprint && braced ? it->worn_sprint : it->slow;
+        }
         if (it->kind == K_BOOSTER && it->steady[0] > 0.0f && HF_API(mod)->booster_active(mod, (uint32_t)it->id)) { blast = it->steady[0]; recoil = it->steady[1]; }
     }
     if (slow != g_slow)

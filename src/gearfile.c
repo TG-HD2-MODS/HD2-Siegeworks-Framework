@@ -322,7 +322,8 @@ static int Property(Line* l, Item* it)
     if (IS("stance", OF(K_PART)))
     {
         if (WRONG) return 0;
-        if (l->n != 4 || it->stance_key != 0) return Refuse(l, "a stance is, once: stance KEY NAME SECONDS, not", w);
+        if ((l->n != 4 && l->n != 6) || it->stance_key != 0) return Refuse(l, "a stance is, once: stance KEY NAME SECONDS, not", w);
+        if (l->n == 6 && (strcmp(l->word[4], "worn") || !Floats(l, 5, 1, 0.3, 1, &it->worn_sprint))) return Refuse(l, "a worn stance ends in worn SPRINT, not", w);
         return Key(l, 1, &it->stance_key) && Text(l, 2, it->stance, sizeof it->stance) && Floats(l, 3, 1, 0.1, 10, &it->stance_time);
     }
     if (IS("dug_swap", OF(K_PART))) return !WRONG && Text(l, 1, it->dug_name, sizeof it->dug_name) && Reference(l, 2, "PROJECTILE", &it->dug_round);
@@ -334,16 +335,22 @@ static int Property(Line* l, Item* it)
     }
     if (IS("burns", ENTITIES))
     {
-        static const char* const when[WHEN_COUNT] = {"jets", "fires", "hot", "dug", "always"};
+        static const char* const when[WHEN_COUNT] = {"jets", "fires", "hot", "dug", "always", "jump", "slam", "dig", "volley", "vent"};
         Ref r;
         if (WRONG) return 0;
-        if (l->n != 4) return Refuse(l, "burns takes EFFECT JOINT WHEN, not", w);
+        if (l->n != 4 && l->n != 5) return Refuse(l, "burns takes EFFECT JOINT WHEN and, for a burst, a sound source:", w);
         if (it->flames_n == MAX_BURNS) return Refuse(l, "too many effects on", it->key);
         Flame* f = &it->flames[it->flames_n++];
         if (!Reference(l, 1, "EFFECT", &r) || !Text(l, 2, f->joint, sizeof f->joint)) return 0;
         if ((f->effect = r.value) == 0) return Refuse(l, "not the number of an effect:", l->word[1]);
-        for (f->when = 0; f->when < WHEN_COUNT; f->when++) if (!strcmp(l->word[3], when[f->when])) return 1;
-        return Refuse(l, "an effect burns with jets, fires, hot, dug or always, not", l->word[3]);
+        for (f->when = 0; f->when < WHEN_COUNT; f->when++) if (!strcmp(l->word[3], when[f->when]))
+        {
+            if (f->when < WHEN_JUMP) return l->n == 4 || Refuse(l, "only a burst takes a sound source:", w);
+            if (l->n != 5 || !Reference(l, 4, "ENTITY", &r) || r.value == 0) return Refuse(l, "a burst needs a stock projectile weapon for its sound:", w);
+            f->sound_from = r.value;
+            return 1;
+        }
+        return Refuse(l, "an effect burns with jets, fires, hot, dug, always, jump, slam, dig, volley or vent, not", l->word[3]);
     }
     if (IS("volley", OF(K_PART)))
     {
@@ -352,8 +359,11 @@ static int Property(Line* l, Item* it)
         int i = 6;
         if (WRONG) return 0;
         if (y->key != 0) return Refuse(l, "two volleys on", it->key);
-        if (!Key(l, 1, &y->key) || !Text(l, 2, y->name, sizeof y->name) || !StrikeOf(l, 3, &y->strike) || !Floats(l, 4, 1, 0.5, 600, &y->wait) || !Number(l, 5, 1, 100, &n)) return 0;
+        if (l->n > 1 && !strcmp(l->word[1], "auto")) { y->group = 1; y->key = -1; }
+        else if (!Key(l, 1, &y->key)) return 0;
+        if (!Text(l, 2, y->name, sizeof y->name) || !StrikeOf(l, 3, &y->strike) || !Floats(l, 4, 1, 0.5, 600, &y->wait) || !Number(l, 5, 1, 100, &n)) return 0;
         y->charges = (int)n;
+        if (y->group) return l->n == 7 && Floats(l, 6, 1, 5, 500, &y->range) ? 1 : Refuse(l, "an automatic volley ends in its range:", w);
         if (i < l->n && !strcmp(l->word[i], "locks"))
         {
             if (!Number(l, i + 1, 1, MAX_LOCKS, &n) || !Floats(l, i + 2, 1, 1, 90, &y->cone) || !Floats(l, i + 3, 1, 5, 500, &y->range)) return 0;

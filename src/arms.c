@@ -94,16 +94,28 @@ void ArmsTell(HfMod* mod, const Track* t, int picked)
     if (s.role != HF_SESSION_SOLO && HF_API(mod)->send(mod, HF_TO_ALL, &m, sizeof m) != 0) HF_API(mod)->log(mod, "%s: the others were not told: %s", t->item->key, HF_API(mod)->last_log(mod));
 }
 
+static int Emplacement(const Track* t)
+{
+    return t->carrier == 0 && t->item->kind == K_PART &&
+        (t->item->base.value == 0x0E977C49DB7604F9ull || t->item->base.value == 0xA970CBA66FBEAA11ull);
+}
+
 void ArmsPicked(HfMod* mod, uint32_t network, int picked)
 {
-    (void)mod;
     for (int i = 0; i < MAX_TRACKS; i++)
     {
         Track* t = &g_tracks[i];
-        if (t->entity == 0 || t->network != network || t->mine || picked < 0) continue;
+        if (t->entity == 0 || t->network != network || picked < 0) continue;
+        if (Emplacement(t) ? Aboard(mod, t->entity) : t->mine) continue;
         if (picked < t->item->swaps_n) t->picked = picked;
         if (t->item->stance_key != 0 && picked < 2) t->digs = picked;
     }
+}
+
+static int Operating(HfMod* mod, const Track* t)
+{
+    if (t->carrier != 0) return Aboard(mod, t->carrier);
+    return t->entity == g_held || (Emplacement(t) && Aboard(mod, t->entity));
 }
 
 static int Side(const Track* t);
@@ -119,7 +131,7 @@ static void Park(HfMod* mod, Track* t, float dt)
     if (magazine[1] > t->parked) t->parked = magazine[1];
     magazine[1] = wait ? 0 : t->parked;
     if (!wait) t->parked = 0;
-    t->rounds = -1;
+    t->rounds = wait ? -1 : magazine[1];
 }
 
 /* Every shot heats it. At the top it bursts, and its rounds are out of reach until it has vented. */
@@ -139,9 +151,14 @@ static void Warm(HfMod* mod, Track* t, float dt)
         float at[3];
         t->heat = 1.0f; t->heat_lock = h->lock;
         HF_API(mod)->log(mod, "%s: too hot, for %.1f s", t->item->key, (double)h->lock);
-        if (t->mine && t->unit != 0 && Facing(mod, t->unit, at, NULL)) StrikeStart(mod, h->strike.item, at, 0.0f, 1.0f);
+        if (t->mine)
+        {
+            FlameCue(mod, t, WHEN_VENT);
+            if (Facing(mod, t->unit, at, NULL)) StrikeStart(mod, h->strike.item, at, 0.0f, 1.0f);
+            else HF_API(mod)->log(mod, "%s: vent strike refused, no gun position", t->item->key);
+        }
     }
-    if (t->mine && (t->carrier != 0 ? Aboard(mod, t->carrier) : t->entity == g_held)) HudHeat(Side(t), h->name, t->heat, t->heat_lock > 0.0f);
+    if ((t->mine || Emplacement(t)) && Operating(mod, t)) HudHeat(Side(t), h->name, t->heat, t->heat_lock > 0.0f);
 }
 
 static int Side(const Track* t) /* 0 left, 1 right */
@@ -167,10 +184,10 @@ void ArmsTick(HfMod* mod, float dt)
             t->brace = 0.0f;
         }
         Cap(mod, t);
-        if (late && t->mine && t->digs) ArmsTell(mod, t, 1);
+        if (late && t->mine && t->digs && !t->item->worn_sprint) ArmsTell(mod, t, 1);
         if (t->item->heat.shots > 0.0f) Warm(mod, t, dt);
         if (t->item->swaps_n > 0) Count(mod, t);
-        Park(mod, t, dt);
+        if (t->item->paced || t->item->heat.shots > 0.0f) Park(mod, t, dt);
         if (t->item->swaps_n == 0)
         {
             const Track* v = t->item->dug_name[0] != 0 && t->mine ? TrackOf(t->carrier) : NULL;
@@ -179,8 +196,8 @@ void ArmsTick(HfMod* mod, float dt)
             continue;
         }
         if (t->changing > 0.0f) t->changing -= dt;
-        if (late && t->mine && t->picked != 0) ArmsTell(mod, t, t->picked);
-        if (!t->mine || !(t->carrier != 0 ? Aboard(mod, t->carrier) : t->entity == g_held)) { t->held_key = 1; continue; }
+        if (late && (Emplacement(t) ? Aboard(mod, t->entity) : t->mine) && t->picked != 0) ArmsTell(mod, t, t->picked);
+        if ((!t->mine && !Emplacement(t)) || !Operating(mod, t)) { t->held_key = 1; continue; }
         if (menu < 0) menu = MenuOpen(mod);
         int down = KeyDown(t->item->swap_key);
         if (down && !t->held_key && !menu && t->changing <= 0.0f)

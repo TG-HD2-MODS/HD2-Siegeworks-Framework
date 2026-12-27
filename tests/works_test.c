@@ -211,11 +211,24 @@ static uintptr_t Function(HfMod* m, const char* n)
     printf("no function %s\n", n); bad++;
     return 0;
 }
+static uint8_t sound_world[0x4148 + 4];
+static HfGame sound_game;
+static HfWwiseApi sound_api;
+static int sounds_played;
+static int sound_near; /* the gear has a place to sound from */
+static uint32_t UnitSource(void* w, void* unit, uint32_t node) { CHECK(unit != NULL && node == 0); return sound_near ? 7 : UINT32_MAX; }
+static void* SourceObject(void* w, uint32_t source) { CHECK(source == 7); return (void*)77; }
+static uint32_t Post(void* world_at, uint32_t event, uint64_t object, uint32_t flags)
+{
+    CHECK(world_at == sound_world && event == 123 && object == (sound_near ? 77 : 42) && flags == 0);
+    return (uint32_t)++sounds_played;
+}
+
 static uintptr_t Global(HfMod* m, const char* n)
 {
-    static void* cell[8];
-    const struct { const char* name; void* object; } all[8] = {{"EntityManager", manager}, {"MotionManager", &motion}, {"MountManager", mounts_blob}, {"InventoryManager", bags_blob}, {"WeaponMagazines", &magazines}, {"MenuStates", &menu}, {"LocalUser", &me}, {"WeaponManager", world}};
-    for (int i = 0; i < 8; i++) if (!strcmp(all[i].name, n)) { cell[i] = all[i].object; return (uintptr_t)&cell[i]; }
+    static void* cell[10];
+    const struct { const char* name; void* object; } all[10] = {{"Game", &sound_game}, {"WwiseApi", &sound_api}, {"EntityManager", manager}, {"MotionManager", &motion}, {"MountManager", mounts_blob}, {"InventoryManager", bags_blob}, {"WeaponMagazines", &magazines}, {"MenuStates", &menu}, {"LocalUser", &me}, {"WeaponManager", world}};
+    for (int i = 0; i < 10; i++) if (!strcmp(all[i].name, n)) { cell[i] = all[i].object; return (uintptr_t)&cell[i]; }
     printf("no global %s\n", n); bad++;
     return 0;
 }
@@ -233,9 +246,11 @@ static int Boom(HfMod* m, uint32_t t, const float p[3])
     if (listeners[HF_ON_EXPLOSION] != NULL) listeners[HF_ON_EXPLOSION](MOD, &e.info, NULL);
     return HF_ACT_REQUESTED;
 }
-static int Fall(HfMod* m, uint32_t t, const float p[3], const float d[3]) { falls++; return HF_ACT_REQUESTED; }
+static int wait_for_round;
+static int Fall(HfMod* m, uint32_t t, const float p[3], const float d[3]) { falls++; return wait_for_round ? HF_ACT_WAITING : HF_ACT_REQUESTED; }
 static int Status(HfMod* m, uint32_t e, uint32_t s, float b) { burns++; return HF_ACT_REQUESTED; }
 static uint32_t enemy, pal;
+static int pair_found;
 static uint32_t Find(HfMod* m, const HfEntityQuery* q, HfFoundEntity* out, uint32_t room)
 {
     const uint32_t who = q->sides == HF_FIND_FRIENDLY ? pal : enemy;
@@ -243,6 +258,11 @@ static uint32_t Find(HfMod* m, const HfEntityQuery* q, HfFoundEntity* out, uint3
     const float* p = poses[who] + 12;
     if (hypotf(p[0] - q->centre[0], p[1] - q->centre[1]) > q->radius) return 0;
     memset(out, 0, sizeof *out); out->entity = who; out->health = out->max_health = 100; out->distance = hypotf(p[0] - q->centre[0], p[1] - q->centre[1]); memcpy(out->position, p, 12);
+    if (pair_found && q->sides == HF_FIND_HOSTILE && room >= 2)
+    {
+        out[1] = out[0]; out[1].entity++; out[1].position[0] += 4;
+        return 2;
+    }
     return 1;
 }
 static uint8_t sent[128]; static uint32_t sent_n; static uint64_t sent_to; static int sends;
@@ -250,7 +270,7 @@ static int Send(HfMod* m, uint64_t to, const void* d, uint32_t n) { CHECK(role !
 static void Deliver(void) { HfMessageEvent e = {.info = {sizeof e, HF_ON_MESSAGE}, .bytes = sent_n}; memcpy(e.data, sent, sent_n); listeners[HF_ON_MESSAGE](MOD, &e.info, NULL); }
 static uint32_t booster_on; static int BoosterActive(HfMod* m, uint32_t b) { return b == booster_on && b != 0; }
 static double sprint = 1.0, recoil = 1.0;
-static int GetLive(HfMod* m, uint64_t e, const HfField* f, HfLiveValue* v) { memset(v, 0, sizeof *v); v->now = (HfValue)HF_F32(1.0); return 1; }
+static int GetLive(HfMod* m, uint64_t e, const HfField* f, HfLiveValue* v) { memset(v, 0, sizeof *v); v->now = e == 0x1FA1F596769225C2ull || e == 0xE5F64DCC3BFE9DD1ull ? (HfValue)HF_U32(123) : (HfValue)HF_F32(1.0); return 1; }
 static int SetLive(HfMod* m, uint64_t e, const HfField* f, const HfValue* v, uint32_t flags) { double n = v != NULL ? v->number : 1.0; if (e == HELLDIVER) sprint = n; else recoil = n; return 1; }
 
 static HfScreen screen; static int shown;
@@ -491,6 +511,12 @@ static void Watches(void)
     pal = 0;
     for (int i = 0; i < 200; i++) WatchTick(MOD, 0.05f);
     CHECK(falls == was + 9 && t->aim.spent == 9 && t->aim.target == 0 && it->watch_logged == 1);
+    t->aim.spent = 0; t->aim.wait = 0; wait_for_round = 1;
+    for (int i = 0; i < 450; i++) WatchTick(MOD, .05f);
+    CHECK(falls == was + 39 && t->aim.spent == 0);
+    wait_for_round = 0;
+    it->watch.driver = 1; t->aim.loading = 0; t->aim.target = 51; t->aim.crewed = 1; t->aim.look = 1;
+    WatchTick(MOD, .05f); CHECK(!t->aim.target && falls == was + 39);
     enemy = 0; memset(g_tracks, 0, sizeof g_tracks); map_rows[50][0] = map_rows[51][0] = map_rows[52][0] = 0xFFFFFFFE;
     g_item_count = before; falls = was;
 }
@@ -504,7 +530,7 @@ static void Driving(void)
     static const char* const invalid[][2] = {
         {"stance [ \"DIG\" 1", "a key is"}, {"stance G \"DIG\"", "a stance is"}, {"digs wheel 0 0 -1", "need stance"}, {"view_dug 1 1 1", "needs stance"},
         {"slam @s 8", "needs jump"}, {"slam @b 8", "not a strike"}, {"burns 0xABC plume jets", "needs jump"}, {"burns 0xABC plume hot", "needs heat"}, {"burns 0xABC plume often", "burns with"},
-        {"volley G \"V\" @s 5 3 locks 20 10 50", "not a number"}, {"volley G \"V\" @s 5 3 often", "ends in"}, {"volley G \"V\" @b 5 3", "not a strike"}, {"heat 20 4 \"HOT\" @s", "heat is"}};
+        {"volley G \"V\" @s 5 3 locks 20 10 50", "not a number"}, {"volley G \"V\" @s 5 3 often", "ends in"}, {"volley G \"V\" @b 5 3", "not a strike"}, {"heat 20 4 \"HOT\" @s", "heat is"}, {"volley auto R @s 10 3", "range"}, {"stance G BRACE 1 worn 4", "not a number"}, {"burns 0xABC plume vent", "sound"}};
     char text[600], why[256] = "";
     for (size_t i = 0; i < sizeof invalid / sizeof invalid[0]; i++) { snprintf(text, sizeof text, STRIKE "  %s\n", invalid[i][0]); Refused(text, invalid[i][1]); }
 
@@ -554,6 +580,25 @@ static void Driving(void)
     memset(g_tracks, 0, sizeof g_tracks); StrikesClear(); booms_n = 0;
     for (int e = 50; e < 53; e++) map_rows[e][0] = 0xFFFFFFFE;
     g_item_count = before;
+}
+
+static void Bursts(void)
+{
+    Gear gear = {.mod = "t"}; char why[256] = "";
+    const int first = g_item_count, played = sounds_played, seen_before = flames_seen;
+    CHECK(GearParse(&gear, PART "burns 0xABC plume jump 0x1FA1F596769225C2\n", why, sizeof why));
+    if (g_item_count == first) return;
+    Track* t = &g_tracks[0];
+    *t = (Track){.entity = 50, .unit = 1050, .network = 5050, .item = g_items[first]};
+    role = HF_SESSION_HOST;
+    FlameCue(MOD, t, WHEN_JUMP); CHECK(sent_n == sizeof(PickMsg) && sent_to == HF_TO_ALL);
+    FlamesTick(MOD, .1f); FlamesTick(MOD, .4f);
+    CHECK(sounds_played == played + 1 && flames_seen == seen_before + 1 && !t->flames[0]);
+    role = HF_SESSION_JOINER; sound_near = 1; map_rows[50][0] = 50;
+    HfMessageEvent message = {.bytes = sent_n}; memcpy(message.data, sent, sent_n);
+    StrikesMessage(MOD, &message); FlamesTick(MOD, .1f); FlamesTick(MOD, .4f);
+    CHECK(sounds_played == played + 2 && flames_seen == seen_before + 2 && !t->flames[0]);
+    role = HF_SESSION_SOLO; sound_near = 0; map_rows[50][0] = 0xFFFFFFFE; memset(t, 0, sizeof *t); g_item_count = first;
 }
 
 static void Breech(void)
@@ -626,7 +671,9 @@ int main(int argc, char** argv)
     api.hook_function = Hook; api.code_matches = Matches; api.hook_ex = HookAt; api.spawn_explosion = Boom; api.spawn_projectile = Fall; api.apply_status = Status; api.find_entities = Find; api.send = Send; api.booster_active = BoosterActive; api.get_live = GetLive; api.set_live = SetLive;
     api.play_effect = PlayEffect; api.stop_effect = StopEffect; api.add_screen = AddScreen; api.screen_show = ScreenShow;
 
-    MovingParts(); Breech(); Turns(); Copies(); View(); Ends(); Watches(); Driving();
+    sound_game.wwise_world = sound_world; sound_api.post = (void*)Post; sound_api.unit_source = (void*)UnitSource; sound_api.source_object = (void*)SourceObject;
+    memcpy(sound_world + 0x4148, &(uint32_t){42}, 4);
+    MovingParts(); Breech(); Turns(); Copies(); View(); Ends(); Watches(); Driving(); Bursts();
     if (argc == 2 && !strcmp(argv[1], "--motions")) { puts(bad ? "motions failed" : "motions ok"); return bad != 0; }
     Refused("", "heading"); Refused(H "round a 13\n  hits @b\n", "line 3"); Refused(H "round a 13\nround a 13\n", "two called"); Refused(H "sett x\n", "nothing is open"); Refused(H "round a 13\n  set DamageInfo.stagger 5\n", "not in its table");
     Refused(H "round a 13\n  set ProjectileSettings.nothing 5\n", "no such field"); Refused(H "round a 13\n  cooldown 5\n", "does not belong"); Refused(H "round a 13\n  title \"x\n", "quote"); Refused(H "call a ORBITAL_LASER\n  title \"x\"\n  code UDL\n", "neither drops");
@@ -694,8 +741,9 @@ int main(int argc, char** argv)
     live[11][1] = 900; Run(0.4f); Shoot(11); Run(0.05f); CHECK(live[11][1] == 0); Run(0.5f); CHECK(live[11][1] == 892); /* reloaded in between */
     menu.presenter = 3; Press('1'); CHECK(TrackOf(11)->picked == 1); menu.presenter = 0;
     Press('2'); CHECK(TrackOf(12)->picked == 1); Press(0x31); CHECK(TrackOf(11)->picked == 2); Press(0x31); CHECK(TrackOf(11)->picked == 2); /* one change at a time */
-    g_test_key = 0x20; Run(1.0f); CHECK(Speed(10)[2] > 7 && Speed(10)[2] < 9.1f && motions[10][0x0D] == 1); Run(3.0f); CHECK(TrackOf(10)->fuel < 0.1f && !TrackOf(10)->flying);
-    g_test_key = 0; Run(2.0f); CHECK(TrackOf(10)->fuel < 0.1f); motions[10][0x0D] = 0; Run(15.0f); CHECK(TrackOf(10)->fuel == 3.0f); /* the jets fill on the ground only */
+    int jump_sound = sounds_played;
+    g_test_key = 0x20; Run(1.0f); CHECK(sounds_played == jump_sound + 1); CHECK(Speed(10)[2] > 7 && Speed(10)[2] < 9.1f && motions[10][0x0D] == 1); Run(3.0f); CHECK(TrackOf(10)->fuel < 0.1f && !TrackOf(10)->flying);
+    g_test_key = 0; Speed(10)[2] = -10; Run(2.0f); CHECK(TrackOf(10)->fuel < 0.1f); motions[10][0x0D] = 0; Run(15.0f); CHECK(sounds_played == jump_sound + 2); CHECK(TrackOf(10)->fuel == 3.0f); /* the jets fill on the ground only */
     Shoot(20); CHECK(left_type == own_type); /* a gun of the game's */
 
     /* the howitzer holds its mech still */
@@ -724,6 +772,45 @@ int main(int argc, char** argv)
         for (uint32_t e = 20; e < 25; e++) Remove(e);
         Run(0.5f); CHECK(TrackOf(20) == NULL && TrackOf(22) == NULL);
     }
+
+    *(uint32_t*)(motions[1] + 0x3C) = 13; Run(.2f);
+    int dig_sound = sounds_played;
+    Press('G'); Run(2); CHECK(TrackOf(13)->dug && sounds_played == dig_sound + 1);
+    Press('G'); Run(2); CHECK(!TrackOf(13)->dug && sounds_played == dig_sound + 1);
+    /* A seat chooses the shell even when another machine simulates the gun. */
+    Put(26, Get("siege_gun")->entity, 0, 0, 5); live[26][1] = 15; Run(.4f);
+    Press('V'); CHECK(TrackOf(26)->picked == 0);
+    *(uint32_t*)(motions[1] + 0x3C) = 26; Run(.2f); Press('V');
+    CHECK(Sees("[V] ARMOR PIERCING")); Shoot(26); Run(.1f);
+    CHECK(left_type == Get("ap155")->id && live[26][1] == 13);
+    others = 26; Run(1.2f); Press('V'); CHECK(TrackOf(26)->picked == 0); others = ROOM;
+    Remove(26); Run(.4f);
+
+    Put(26, Get("ac_nest")->entity, 0, 0, 5); live[26][1] = 240; Run(.4f);
+    for (int k = 0; k < 16; k++) Shoot(26);
+    Run(.1f); Shoot(26); CHECK(left_type == Get("hot_ac30")->id);
+    int sounded = sounds_played;
+    for (int k = 0; k < 15; k++) Shoot(26);
+    Run(.1f); CHECK(TrackOf(26)->heat_lock > 0 && live[26][1] == 0 && sounds_played == sounded + 1);
+    Run(5.2f); CHECK(live[26][1] == 208 && sounds_played == sounded + 1);
+    Remove(26); Run(.4f);
+
+    Put(26, Get("mortar380")->entity, 0, 0, 5); enemy = 27; Put(27, 0x1234, 0, 40, 5);
+    int shells = falls, mortar_sound = sounds_played;
+    Run(.6f); CHECK(falls == shells);
+    pair_found = 1; Run(2); CHECK(falls == shells + 6 && TrackOf(26)->volley_used == 1 && sounds_played == mortar_sound + 1);
+    Run(30); CHECK(falls == shells + 6);
+    role = HF_SESSION_JOINER; Run(12); CHECK(falls == shells + 6);
+    role = HF_SESSION_HOST; Run(12); CHECK(falls == shells + 12);
+    role = HF_SESSION_SOLO; enemy = 0; pair_found = 0; Remove(26); Remove(27); Run(.4f);
+
+    Put(26, Get("ammo_hauler")->entity, 0, 0, 5); Run(.4f);
+    Press('G'); CHECK(!TrackOf(26)->digs);
+    memcpy(bags[1] + 0x0C, &(uint32_t){26}, 4); Run(.4f);
+    CHECK(Hit(1, 100, 1) == 100 && fabs(sprint - .85) < .01);
+    Press('G'); Run(1.8f); CHECK(Hit(1, 100, 1) == 50 && sprint == .5);
+    memset(bags[1], 0xFF, 0x30); Run(.4f); CHECK(Hit(1, 100, 1) == 100 && sprint == 1);
+    Remove(26); Run(.4f);
 
     /* guns in hand: V, the price of a special round, and small magazines */
     *(uint32_t*)(motions[1] + 0x3C) = 0xFFFFFFFF;

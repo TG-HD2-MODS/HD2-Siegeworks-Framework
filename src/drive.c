@@ -117,8 +117,9 @@ static void VolleyTick(HfMod* mod, Track* t, float dt)
     char text[96];
     t->volley_wait = fmaxf(0.0f, t->volley_wait - dt);
     Fire(mod, t, dt); /* what was called comes, also when the driver gets out */
-    if (!t->mine || v == NULL || !Aboard(mod, v->entity) || !Barrel(mod, t, from, dir)) { t->volley_down = 1; return; }
-    const int left = y->charges - t->volley_used, up = y->dug && !v->dug, ready = left > 0 && !up && t->volley_wait <= 0.0f && t->volley_left == 0;
+    const int hand = t->carrier == 0 && t->entity == g_held;
+    if (!t->mine || !(hand || (v != NULL && Aboard(mod, v->entity))) || !Barrel(mod, t, from, dir)) { t->volley_down = 1; return; }
+    const int left = y->charges - t->volley_used, up = y->dug && (v == NULL || !v->dug), ready = left > 0 && !up && t->volley_wait <= 0.0f && t->volley_left == 0;
     if (y->locks > 0 && t->volley_left == 0 && (t->volley_look += dt) >= LOOK_EVERY)
     {
         t->volley_look = 0.0f;

@@ -821,6 +821,14 @@ int main(int argc, char** argv)
     Run(1.6f); Shoot(15); Run(0.05f); CHECK(left_type == Get("belt_ap")->id && live[15][1] == 147);
     live[15][1] = 2; Run(0.2f); Shoot(15); Run(0.05f); CHECK(live[15][1] == 0);
 
+    /* the laser burns its trench only from the hands, away from who holds it */
+    Put(26, Get("heavy_laser")->entity, 0, 0, 6); enemy = 27; Put(27, 0x1234, 0, 40, 6); booms_n = 0; Run(0.5f);
+    Press('V'); Run(2); CHECK(booms_n == 0);
+    Hold(26, Get("heavy_laser")->entity); Run(0.1f); CHECK(Sees("[V] BURN TRENCH  x5"));
+    Press('V'); Run(2); CHECK(booms_n == 11 && TrackOf(26)->volley_used == 1);
+    Press('V'); Run(2); CHECK(booms_n == 11); /* not again so soon */
+    Hold(15, belt->entity); enemy = 0; Remove(26); Remove(27); Run(0.4f);
+
     /* the shield wall: three boxes once it stands, ammo to who is near, all gone with it */
     boxes = gone = refills = 0; packages = HF_PACKAGE_LOADING;
     Put(17, Get("shield_wall")->entity, 0, 2, 5); Run(3); CHECK(boxes == 0); packages = HF_PACKAGE_RESIDENT; Run(0.1f); CHECK(boxes == 3);

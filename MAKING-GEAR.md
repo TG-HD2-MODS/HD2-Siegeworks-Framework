@@ -89,7 +89,7 @@ A field is a record and its field, such as `WeaponMagazine.capacity`. The third 
 | `stance KEY TEXT SECONDS` | the driver digs the vehicle in with KEY and gets it up again with it. It can't move while it is down |
 | `view_dug BACK UP WIDER` | the driver's view while it is dug in. Needs `view` |
 | `dug_swap TEXT ROUND` | on an arm or cannon: the round it fires while its vehicle is dug in |
-| `volley KEY TEXT STRIKE SECONDS CHARGES [locks N DEGREES METRES] [dug]` | on an arm or cannon: KEY calls the strike down where it points. SECONDS between uses. `locks`: on up to 8 enemies instead, within DEGREES of where it points, each marked on the screen. `dug`: only dug in. Such as `volley H "HAILSTORM" @hail 14 10 locks 8 20 160` |
+| `volley KEY TEXT STRIKE SECONDS CHARGES [locks N DEGREES METRES] [dug]` | on an arm, a cannon or a gun in the hands: KEY calls the strike down where it points. SECONDS between uses. `locks`: on up to 8 enemies instead, within DEGREES of where it points, each marked on the screen. `dug`: only dug in. Such as `volley H "HAILSTORM" @hail 14 10 locks 8 20 160` |
 | `heat SHOTS COOL TEXT STRIKE LOCK [ROUND FROM]` | each shot heats the gun, and it cools in COOL seconds. After SHOTS shots in a row the strike goes off around it, and its rounds are locked away for LOCK seconds. From a share of FROM on (0.05 to 0.95) it fires ROUND instead. Beams and flames of the game don't heat |
 | `feeds METRES SECONDS SHARE TIMES` | fills up the gun of a player who stands close. A full gun costs nothing |
 | `solid X Y Z WIDE DEEP HIGH TURN` | a solid box, in metres from its middle, put up once it stands still |
@@ -115,7 +115,7 @@ These forms use the existing `word:volley`, `word:stance` and `word:burns` switc
 
 A watch gun gives its round 30 loading attempts, half a second apart. If the package is still loading, that gun stops and logs the answer code.
 
-SDK 23 exposes the beam's damage, radius and length, plus the weapon's heat settings. A close-range cutting beam can trade reach for width and armor penetration using `size` and a beam damage row. The projectile fire hook cannot time a continuous beam or locate its endpoint.
+SDK 23 exposes the beam's damage, radius and length, plus the weapon's heat settings. The projectile fire hook cannot time a continuous beam or locate its endpoint, so a beam weapon can't use `heat` or `swap`. It can have a `volley`: the Heavy Laser of Super Heavy Gear burns a trench with it.
 
 ## Moving parts
 

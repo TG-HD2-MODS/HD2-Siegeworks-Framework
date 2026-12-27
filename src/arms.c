@@ -66,6 +66,16 @@ int32_t* Magazine(HfMod* mod, uint32_t weapon)
     return (int32_t*)((uint8_t*)m->live + (size_t)at * 12u);
 }
 
+/* What a supply pack still holds, where the game keeps it. -1: it is none, or it is not there. */
+int Supplies(HfMod* mod, uint32_t pack)
+{
+    HfDepositManager* m = hf_global_DepositManager(mod);
+    uint32_t at, left;
+    if (m == NULL || m->amounts == NULL || !MapFind(mod, (uintptr_t)m + 0x20, pack, &at)) return -1;
+    memcpy(&left, (uint8_t*)m->amounts + (size_t)at * 8u, 4);
+    return left <= 1000 ? (int)left : -1;
+}
+
 /* Charge the selected round for every shot the engine fired. */
 static void Count(HfMod* mod, Track* t)
 {

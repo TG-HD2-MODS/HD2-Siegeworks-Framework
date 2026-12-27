@@ -120,7 +120,7 @@ SDK 23 exposes the beam's damage, radius and length, plus the weapon's heat sett
 
 ## Moving parts
 
-On a gun or part, up to twelve lines can move named joints in its model. A joint can turn and slide at the same time. Use one word per joint for each of turning, sliding and showing.
+On a gun or part, up to twenty lines can move named joints in its model. A joint can turn and slide at the same time. Use one word per joint for each of turning, sliding and showing.
 
 | Word | What it does | Example |
 | --- | --- | --- |
@@ -128,10 +128,10 @@ On a gun or part, up to twelve lines can move named joints in its model. A joint
 | `steps JOINT AXIS DEGREES TIME` | Turn 0.1 to 360 degrees per shot over 0.01 to 2 seconds. Quick shots add up. | `steps drum x 60 0.2` |
 | `turns JOINT AXIS DEGREES` | Turn by this much for each step through the `swap` list, in the time `swap_key` gives. For a drum that brings the picked weapon to the front. | `turns drum y 120` |
 | `kicks JOINT X Y Z OUT BACK` | Slide up to 2 metres either way along each parent axis. OUT and BACK take 0 to 2 seconds each. A fresh shot starts wherever the joint has reached. | `kicks bolt 0 -0.12 0 0.04 0.1` |
-| `counts JOINT N` | Show the joint while at least N rounds remain (1 to 1000). It also shows when the count is unknown. | `counts shell 3` |
+| `counts JOINT N` | Show the joint while at least N rounds, or supplies of a worn pack, remain (1 to 1000). It also shows when the count is unknown. | `counts shell 3` |
 | `opens JOINT AXIS DEGREES FROM TO` | Guns only. Ease open over 0.15 seconds starting at FROM, then ease shut over the last 0.15 seconds before TO. Both times are seconds into the reload. A negative angle swings the other way. | `opens breech x -45 0.2 1.4` |
 | `digs JOINT X Y Z` | Slide up to 5 metres along each parent axis while the vehicle digs in, and back when it gets up. The part needs a `stance` line. | `digs stake 0 0 -0.8` |
-| `burns EFFECT JOINT WHEN` | A particle effect of the game on the joint, by the number of its resource. WHEN is `jets`, `fires`, `hot` (from 60% heat), `dug` (while it goes down or up) or `always`. With `ahead METRES` behind it the effect plays that far in front of the joint, as long as nothing solid is in between: a stream that starts at the nozzle is carried on that way. Up to four. Its package must be loaded, with `holds` or the call's `needs`. Not a slide or a turn, so it does not count toward the twelve | `burns 0x1D5B667C928CAC38 jet jets` (jump pack fire, with `needs LIFT850_JUMP_PACK`) |
+| `burns EFFECT JOINT WHEN` | A particle effect of the game on the joint, by the number of its resource. WHEN is `jets`, `fires`, `hot` (from 60% heat), `dug` (while it goes down or up) or `always`. With `ahead METRES` behind it the effect plays that far in front of the joint, as long as nothing solid is in between: a stream that starts at the nozzle is carried on that way. Up to four. Its package must be loaded, with `holds` or the call's `needs`. Not a slide or a turn, so it does not count toward the twenty | `burns 0x1D5B667C928CAC38 jet jets` (jump pack fire, with `needs LIFT850_JUMP_PACK`) |
 | `jets JOINT` | Show the joint while the part flies. The part needs a `jump` line. | `jets plume` |
 
 A breech closes as soon as the reload stops. Each machine follows the reload state it can see for each gun. SDK 23 reports whether a reload is busy, so the clock starts when that machine first sees it.

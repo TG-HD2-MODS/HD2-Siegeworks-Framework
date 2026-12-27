@@ -17,7 +17,7 @@
 #define MAX_MOUNTS 6
 #define MAX_STAGES 10
 #define MAX_SWAPS 5
-#define MAX_MOTIONS 12
+#define MAX_MOTIONS 20
 #define MAX_BURNS 4
 #define MAX_LOCKS 8
 #define MAX_COPIES 192
@@ -202,6 +202,7 @@ void TracksClear(HfMod* mod, int world_gone);
 /* arms.c, moves.c, wears.c, guard.c */
 void ArmsHook(const HfApi* hf, HfMod* mod);
 int32_t* Magazine(HfMod* mod, uint32_t weapon);
+int Supplies(HfMod* mod, uint32_t pack);
 void MotionsTick(HfMod* mod, float dt);
 uint32_t JointId(HfMod* mod, const char* name); /* a joint by its name, or by 0x and its number */
 void CopiesTick(HfMod* mod);

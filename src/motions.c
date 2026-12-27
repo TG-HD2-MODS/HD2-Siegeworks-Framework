@@ -213,7 +213,7 @@ void MotionsTick(HfMod* mod, float dt)
             if (j->node < 0) continue;
             if (m->kind == COUNTS)
             {
-                if (!read) { int32_t* row = Magazine(mod, t->entity); rounds = row ? row[1] : t->item->feeds_n ? t->item->feeds_n - t->fed : -1; read = 1; }
+                if (!read) { int32_t* row = Magazine(mod, t->entity); rounds = row ? row[1] : Supplies(mod, t->entity); if (rounds < 0) rounds = t->item->feeds_n ? t->item->feeds_n - t->fed : -1; read = 1; }
                 j->value = rounds < 0 || rounds >= m->amount ? 1 : 0.001f;
             }
             else if (m->kind == TURNS) Pick(m, j, t->picked, t->item->swap_time, dt);

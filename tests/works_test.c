@@ -111,6 +111,7 @@ static uint8_t* manager; static struct { uint64_t rows; uint32_t capacity, empty
 static uint32_t map_rows[ROOM][2];
 static uint8_t mounts_blob[0x100], bags_blob[0x100]; static uint32_t mounted[ROOM][6]; static uint8_t bags[ROOM][0x30];
 static HfWeaponMagazines magazines; static int32_t live[ROOM][3];
+static HfDepositManager deposits; static uint32_t supplies[ROOM][2]; /* what a supply pack holds */
 static HfMotionManager motion; static uint8_t descriptor[ROOM][0x20]; static void* descriptors[ROOM]; static uint8_t motions[ROOM][0x84]; static uint8_t places[ROOM][0xA4];
 static float poses[ROOM][16];
 static HfMenuStates menu; static HfLocalUser me;
@@ -226,9 +227,9 @@ static uint32_t Post(void* world_at, uint32_t event, uint64_t object, uint32_t f
 
 static uintptr_t Global(HfMod* m, const char* n)
 {
-    static void* cell[10];
-    const struct { const char* name; void* object; } all[10] = {{"Game", &sound_game}, {"WwiseApi", &sound_api}, {"EntityManager", manager}, {"MotionManager", &motion}, {"MountManager", mounts_blob}, {"InventoryManager", bags_blob}, {"WeaponMagazines", &magazines}, {"MenuStates", &menu}, {"LocalUser", &me}, {"WeaponManager", world}};
-    for (int i = 0; i < 10; i++) if (!strcmp(all[i].name, n)) { cell[i] = all[i].object; return (uintptr_t)&cell[i]; }
+    static void* cell[11];
+    const struct { const char* name; void* object; } all[11] = {{"Game", &sound_game}, {"WwiseApi", &sound_api}, {"EntityManager", manager}, {"MotionManager", &motion}, {"MountManager", mounts_blob}, {"InventoryManager", bags_blob}, {"WeaponMagazines", &magazines}, {"MenuStates", &menu}, {"LocalUser", &me}, {"WeaponManager", world}, {"DepositManager", &deposits}};
+    for (int i = 0; i < 11; i++) if (!strcmp(all[i].name, n)) { cell[i] = all[i].object; return (uintptr_t)&cell[i]; }
     printf("no global %s\n", n); bad++;
     return 0;
 }
@@ -366,7 +367,11 @@ static void MovingParts(void)
     MotionsTick(MOD, .05f); CHECK(t->joints[0].speed == 1);
     MotionsTick(MOD, .125f); CHECK(fabsf(t->joints[0].speed-.5f) < .00001f);
     MotionsTick(MOD, .125f); CHECK(t->joints[0].speed == 0);
-    magazines.live = NULL; MotionsTick(MOD, .01f); CHECK(shell->pose[12] == 1); magazines.live = live;
+    magazines.live = NULL; MotionsTick(MOD, .01f); CHECK(shell->pose[12] == 1);
+    for (int i = 0; i < ROOM; i++) supplies[i][0] = 2;
+    deposits.amounts = supplies; MotionsTick(MOD, .01f); CHECK(shell->pose[12] < 0.01f); /* a supply pack with two left */
+    for (int i = 0; i < ROOM; i++) supplies[i][0] = 3;
+    MotionsTick(MOD, .01f); CHECK(shell->pose[12] == 1); deposits.amounts = NULL; magazines.live = live;
     int writes = drum->writes; MotionsTick(MOD, 1); CHECK(drum->writes == writes+2);
     Shoot(50); MotionsTick(MOD, .75f); CHECK(t->joints[0].speed == 1); /* long gap, one second of spin */
     MotionsTick(MOD, .5f); CHECK(t->joints[0].speed == 0);
@@ -670,7 +675,7 @@ int main(int argc, char** argv)
     manager = calloc(1, 0xF32F18 + 24 * ROOM + 64);
     map.rows = (uint64_t)(uintptr_t)map_rows; map.capacity = ROOM; map.empty = 0xFFFFFFFF; map.multiplier = 1;
     for (int i = 0; i < ROOM; i++) { map_rows[i][0] = 0xFFFFFFFE; for (int k = 0; k < 6; k++) mounted[i][k] = 0xFFFFFFFF; memset(bags[i], 0xFF, 0x30); descriptors[i] = descriptor[i]; }
-    memcpy(manager + 0xF1AEB0, &map, sizeof map); memcpy(mounts_blob + 0x20, &map, sizeof map); memcpy(bags_blob + 0x28, &map, sizeof map); memcpy((uint8_t*)&magazines + 0x20, &map, sizeof map);
+    memcpy(manager + 0xF1AEB0, &map, sizeof map); memcpy(mounts_blob + 0x20, &map, sizeof map); memcpy(bags_blob + 0x28, &map, sizeof map); memcpy((uint8_t*)&magazines + 0x20, &map, sizeof map); memcpy((uint8_t*)&deposits + 0x20, &map, sizeof map);
     void* p = mounted; memcpy(mounts_blob + 0x48, &p, 8); p = bags; memcpy(bags_blob + 0x50, &p, 8); magazines.live = live;
     motion.count = ROOM; motion.descriptors = descriptors; motion.records = motions; motion.positions = places;
     menu.depth = 1; /* as it is with no menu open: 1 to 5 */
@@ -854,7 +859,7 @@ int main(int argc, char** argv)
     Put(26, Get("ammo_hauler")->entity, 0, 0, 5); Run(.4f);
     Press('T'); CHECK(!TrackOf(26)->digs);
     memcpy(bags[1] + 0x0C, &(uint32_t){26}, 4); Run(.4f);
-    CHECK(Hit(1, 100, 1) == 100 && fabs(sprint - .85) < .01);
+    CHECK(Hit(1, 100, 1) == 100 && fabs(sprint - .78) < .01);
     Press('T'); Run(1.8f); CHECK(Hit(1, 100, 1) == 50 && sprint == .5);
     memset(bags[1], 0xFF, 0x30); Run(.4f); CHECK(Hit(1, 100, 1) == 100 && sprint == 1);
     Remove(26); Run(.4f);

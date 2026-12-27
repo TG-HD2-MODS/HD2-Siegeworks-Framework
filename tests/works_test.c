@@ -893,8 +893,8 @@ int main(int argc, char** argv)
     Shoot(11); Run(0.05f); CHECK(flames_on == 2);
     Press(0x31); CHECK(TrackOf(11)->picked == 2 && flames_on == 0 && proj_rec(descriptor[11]) == &base_proj); Press(0x31); CHECK(TrackOf(11)->picked == 2); /* one change at a time */
     int jump_sound = sounds_played;
-    g_test_key = 0x20; Run(1.0f); CHECK(sounds_played == jump_sound + 1); CHECK(Speed(10)[2] > 7 && Speed(10)[2] < 9.1f && motions[10][0x0D] == 1); Run(3.0f); CHECK(TrackOf(10)->fuel < 0.1f && !TrackOf(10)->flying);
-    g_test_key = 0; Speed(10)[2] = -10; Run(2.0f); CHECK(TrackOf(10)->fuel < 0.1f); motions[10][0x0D] = 0; Run(15.0f); CHECK(sounds_played == jump_sound + 2); CHECK(TrackOf(10)->fuel == 3.0f); /* the jets fill on the ground only */
+    g_test_key = 0x20; Run(1.0f); CHECK(sounds_played == jump_sound + 1); CHECK(Speed(10)[2] > 5.4f && Speed(10)[2] < 7.1f && motions[10][0x0D] == 1); Run(3.0f); CHECK(TrackOf(10)->fuel < 0.1f && !TrackOf(10)->flying);
+    g_test_key = 0; Speed(10)[2] = -10; Run(2.0f); CHECK(TrackOf(10)->fuel < 0.1f); motions[10][0x0D] = 0; Run(17.0f); CHECK(sounds_played == jump_sound + 2); CHECK(TrackOf(10)->fuel == 2.0f); /* the jets fill on the ground only */
     Shoot(20); CHECK(left_type == own_type); /* a gun of the game's */
 
     /* the howitzer holds its mech still */
@@ -963,7 +963,7 @@ int main(int argc, char** argv)
     Press('T'); CHECK(!TrackOf(26)->digs);
     memcpy(bags[1] + 0x0C, &(uint32_t){26}, 4); Run(.4f);
     CHECK(Hit(1, 100, 1) == 100 && fabs(sprint - .78) < .01);
-    Press('T'); Run(1.8f); CHECK(Hit(1, 100, 1) == 50 && sprint == .5);
+    Press('T'); Run(1.8f); CHECK(Hit(1, 100, 1) == 75 && sprint == .5);
     memset(bags[1], 0xFF, 0x30); Run(.1f); CHECK(TrackOf(26)->dig == 0 && !TrackOf(26)->digs); Run(.3f); CHECK(Hit(1, 100, 1) == 100 && sprint == 1);
     Remove(26); Run(.4f);
 

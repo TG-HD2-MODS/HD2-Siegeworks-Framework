@@ -131,9 +131,10 @@ def check(game, gear):
     for item in gear.items:
         kind, base = item["kind"], item["base"] and value(item["base"], KINDS[item["kind"]])
         used |= {w[1:] for words in item["lines"] for w in words[1:] if w.startswith("@")}
-        uses = [("PROJECTILE", w[1]) for w in item["lines"] if w[0] in ("fires", "looks")] + [("PROJECTILE", w[2]) for w in item["lines"] if w[0] == "swap" and w[2] != "spray"]
+        uses = [("PROJECTILE", w[1]) for w in item["lines"] if w[0] in ("fires", "looks")] + [("PROJECTILE", w[2]) for w in item["lines"] if w[0] == "swap"]
         uses += [("EXPLOSION", w[1]) for w in item["lines"] if w[0] in ("hits", "ends")] + [("EXPLOSION", w[8]) for w in item["lines"] if w[0] == "stage" and w[7] == "blast"]
         uses += [("ENTITY", w) for words in item["lines"] if words[0] == "drops" for w in words[1:] if w != "-"] + [("ENTITY", w[2]) for w in item["lines"] if w[0] in ("mount", "seat", "take")]
+        uses += [("ENTITY", w[i + 1]) for w in item["lines"] if w[0] == "swap" for i, tok in enumerate(w[5:], 5) if tok == "as" and i + 1 < len(w)]
         uses += [("ITEM", w[1]) for w in item["lines"] if w[0] in ("needs", "sounds")] + [(KINDS[kind], item["base"])] * (base is not None)
         for what, word in uses:
             v = value(word, what)

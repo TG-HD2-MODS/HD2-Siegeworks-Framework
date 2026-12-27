@@ -341,15 +341,25 @@ static int Property(Line* l, Item* it)
         static const char* const when[WHEN_COUNT] = {"jets", "fires", "hot", "dug", "always", "jump", "slam", "dig", "volley", "vent"};
         Ref r;
         if (WRONG) return 0;
-        if (l->n < 4 || l->n > 6) return Refuse(l, "burns takes EFFECT JOINT WHEN and, for a burst, a sound source:", w);
+        if (l->n < 4 || l->n > 8) return Refuse(l, "burns takes EFFECT JOINT WHEN and options:", w);
         if (it->flames_n == MAX_BURNS) return Refuse(l, "too many effects on", it->key);
         Flame* f = &it->flames[it->flames_n++];
         if (!Reference(l, 1, "EFFECT", &r) || !Text(l, 2, f->joint, sizeof f->joint)) return 0;
         if ((f->effect = r.value) == 0) return Refuse(l, "not the number of an effect:", l->word[1]);
         for (f->when = 0; f->when < WHEN_COUNT; f->when++) if (!strcmp(l->word[3], when[f->when]))
         {
-            if (f->when < WHEN_JUMP && l->n == 6 && !strcmp(l->word[4], "ahead")) return Floats(l, 5, 1, 0.5, 60, &f->ahead);
-            if (f->when < WHEN_JUMP) return l->n == 4 || Refuse(l, "only a burst takes a sound source:", w);
+            if (f->when < WHEN_JUMP)
+            {
+                int at = 4;
+                if (at + 2 <= l->n && !strcmp(l->word[at], "ahead")) { if (!Floats(l, at + 1, 1, 0.5, 60, &f->ahead)) return 0; at += 2; }
+                if (f->when == WHEN_FIRES && at + 2 <= l->n && !strcmp(l->word[at], "picked"))
+                {
+                    if (!Number(l, at + 1, 1, MAX_SWAPS, &v) || floor(v) != v) return Refuse(l, "picked needs a swap number on", it->key);
+                    f->picked = (int)v;
+                    at += 2;
+                }
+                return at == l->n || Refuse(l, "unexpected tail on burns:", w);
+            }
             if (l->n != 5 || !Reference(l, 4, "ENTITY", &r) || r.value == 0) return Refuse(l, "a burst needs a stock projectile weapon for its sound:", w);
             f->sound_from = r.value;
             return 1;
@@ -458,22 +468,36 @@ static int Property(Line* l, Item* it)
         if (WRONG) return 0;
         if (it->swaps_n == MAX_SWAPS) return Refuse(l, "too many rounds to swap on", it->key);
         Swap* s = &it->swaps[it->swaps_n++];
-        if (l->n < 5 || !Text(l,1,s->name,sizeof s->name)) return Refuse(l,"incomplete swap on",it->key);
-        int spray = !strcmp(l->word[2],"spray"), end = spray ? 7 : 5;
-        if (spray)
-        {
-            if (!Floats(l,3,1,1,100,&s->range) || !Reference(l,4,"DAMAGE",&s->spray_damage) || (s->spray_damage.item && s->spray_damage.item->kind != K_HURT)) return Refuse(l,"expected spray RANGE DAMAGE SECONDS ROUNDS on",it->key);
-            it->has_spray = 1;
-        }
-        else if (!Reference(l,2,"PROJECTILE",&s->round)) return 0;
-        if (!Floats(l,end-2,1,spray ? .05 : 0,60,&s->every) || !Number(l,end-1,1,100,&v) || floor(v) != v) return Refuse(l,"invalid interval or round cost on",it->key);
-        if (l->n != end)
-        {
-            if (l->n != end+2 || strcmp(l->word[end], "reach")) return Refuse(l, "a swap may end with reach METRES:", w);
-            if (!Floats(l, end+1, 1, -10, 10, &s->reach)) return 0;
-            it->has_reach = 1;
-        }
+        if (l->n < 5 || !Text(l, 1, s->name, sizeof s->name)) return Refuse(l, "incomplete swap on", it->key);
+        if (!Reference(l, 2, "PROJECTILE", &s->round)) return 0;
+        if (!Floats(l, 3, 1, 0, 60, &s->every) || !Number(l, 4, 1, 100, &v) || floor(v) != v) return Refuse(l, "invalid interval or round cost on", it->key);
         s->cost = (int)v;
+        int at = 5, reached = 0, voiced = 0;
+        while (at < l->n)
+        {
+            if (!strcmp(l->word[at], "reach") && !reached && at + 1 < l->n)
+            {
+                if (!Floats(l, at + 1, 1, -10, 10, &s->reach)) return 0;
+                it->has_reach = reached = 1;
+                at += 2;
+            }
+            else if (!strcmp(l->word[at], "as") && !voiced && at + 1 < l->n)
+            {
+                if (!Reference(l, at + 1, "ENTITY", &s->sound_from)) return 0;
+                voiced = 1;
+                at += 2;
+            }
+            else if (!strcmp(l->word[at], "sounds") && !voiced && at + 2 < l->n)
+            {
+                double a, b;
+                if (!Number(l, at + 1, 0, 4294967295.0, &a) || floor(a) != a || !Number(l, at + 2, 0, 4294967295.0, &b) || floor(b) != b || (a == 0 && b == 0))
+                    return Refuse(l, "sounds takes two Wwise ids on", it->key);
+                s->sound[0] = (uint32_t)a; s->sound[1] = (uint32_t)b;
+                s->has_sounds = voiced = 1;
+                at += 3;
+            }
+            else return Refuse(l, "a swap may end with reach METRES, as ENTITY or sounds START STOP:", w);
+        }
         return 1;
     }
     if (IS("watch", OF(K_PART)))
@@ -608,6 +632,7 @@ static int Complete(Line* l, const Item* it)
         if (it->flames[i].when == WHEN_JETS && it->jump[0] == 0) return Refuse(l, "an effect with jets needs jump on", it->key);
         if (it->flames[i].when == WHEN_HOT && it->heat.shots == 0) return Refuse(l, "an effect with hot needs heat on", it->key);
         if (it->flames[i].when == WHEN_DUG && it->stance_key == 0) return Refuse(l, "an effect with dug needs stance on", it->key);
+        if (it->flames[i].picked > it->swaps_n) return Refuse(l, "picked swap is above the number of swaps on", it->key);
     }
     if (it->slam.item != NULL && it->jump[0] == 0) return Refuse(l, "slam needs jump on", it->key);
     if (it->view_dug[2] > 0.0f && (it->stance_key == 0 || it->view[2] == 0.0f)) return Refuse(l, "view_dug needs stance and view on", it->key);

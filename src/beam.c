@@ -23,18 +23,45 @@ static Gauge* HeatRow(HfMod* mod, const Track* t, Gauge* value)
     return NULL;
 }
 
+void BeamHeard(HfMod* mod, uint32_t network, int firing, float heat)
+{
+    (void)mod;
+    if (!(heat >= 0.0f && heat <= 1.0f)) return;
+    for (int i = 0; i < MAX_TRACKS; i++)
+    {
+        Track* t = &g_tracks[i];
+        if (t->entity != 0 && t->network == network && t->item->build_time > 0.0f)
+        {
+            t->beam_synced = 1;
+            t->beam_firing = firing ? 1 : 0;
+            t->heat = heat;
+            t->beam_age = 0.0f;
+            return;
+        }
+    }
+}
+
 void BeamTick(HfMod* mod, Track* t, float dt)
 {
     const HfApi* hf = HF_API(mod);
     const Item* it = t->item;
     const int held = g_body && g_held == t->entity && g_held_type == it->entity;
+    if (!held && t->beam_synced)
+    {
+        t->beam_age += dt;
+        if (t->beam_firing && t->beam_age > 1.0f) { t->beam_firing = 0; t->beam_synced = 0; t->heat = 0.0f; }
+        else t->heat = fminf(1.0f, fmaxf(0.0f, t->heat + (t->beam_firing ? dt : -dt) / it->build_time));
+        return;
+    }
+    if (held) t->beam_synced = 0;
     Gauge value = {0};
     Gauge* row = held || t->heat_lock > 0 ? HeatRow(mod,t,&value) : NULL;
     int firing = held && row && !value.locked && t->heat_lock <= 0 && !MenuOpen(mod) &&
         (value.heat > t->beam_last || (KeyDown(1) && value.heat > 0));
     if (held && KeyDown(1) && !row && !t->custom_state) { hf->log(mod,"%s: beam refused, no live heat row",it->key); t->custom_state = 1; }
     if (!held || !KeyDown(1)) t->custom_state = 0;
-    if (firing != t->beam_firing) hf->log(mod,"%s: beam %s, live heat %.2f",it->key,firing ? "building" : "ended",(double)value.heat);
+    const int was_firing = t->beam_firing;
+    if (firing != was_firing) hf->log(mod,"%s: beam %s, live heat %.2f",it->key,firing ? "building" : "ended",(double)value.heat);
     t->beam_firing = firing; t->beam_last = value.heat;
     if (t->heat_lock > 0)
     {
@@ -49,9 +76,24 @@ void BeamTick(HfMod* mod, Track* t, float dt)
         {
             float at[3], dir[3];
             t->heat = 0; t->heat_lock = it->build.lock; row->locked = 1;
-            if (GunMuzzle(mod,t,at,dir)) { StrikeStart(mod,it->build.strike.item,at,dir[0],dir[1]); hf->log(mod,"%s: beam burst at %.1f %.1f %.1f, locked %.1fs",it->key,(double)at[0],(double)at[1],(double)at[2],(double)t->heat_lock); }
+            if (GunMuzzle(mod,t,at,dir))
+            {
+                float hx = dir[0], hy = dir[1], h = hypotf(hx, hy);
+                if (h > 0.01f) { hx /= h; hy /= h; } else { hx = 0.0f; hy = 1.0f; }
+                StrikeStart(mod,it->build.strike.item,at,hx,hy);
+                hf->log(mod,"%s: beam burst at %.1f %.1f %.1f, locked %.1fs",it->key,(double)at[0],(double)at[1],(double)at[2],(double)t->heat_lock);
+            }
             else hf->log(mod,"%s: burst refused, muzzle missing",it->key);
         }
+    }
+    t->beam_tell += dt;
+    if ((firing != was_firing) || (firing && t->beam_tell >= 0.15f))
+    {
+        t->beam_tell = 0.0f;
+        HfSession s = {0};
+        hf->session(mod, &s);
+        BeamMsg m = {MSG_BEAM, t->network, firing, t->heat};
+        if (s.role != HF_SESSION_SOLO) hf->send(mod, HF_TO_ALL, &m, sizeof m);
     }
     if (held) HudHeat(1,it->build.name,t->heat_lock > 0 ? t->heat_lock/it->build.lock : t->heat,t->heat_lock > 0);
 }

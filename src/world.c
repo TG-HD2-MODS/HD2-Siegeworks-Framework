@@ -73,7 +73,7 @@ int Seated(HfMod* mod, uint32_t human, uint32_t vehicle)
     if (BodyOf(mod, human, &self) && BodyOf(mod, vehicle, &it) && (on = *(const uint32_t*)(self.record + 0x3C)) == it.index) return 1;
     Track* t = TrackOf(vehicle);
     /* a manned gun does have the record, and who only stands beside it is not its gunner */
-    if (t == NULL || t->item->swaps_n > 0 || t->item->heat.shots > 0.0f || t->item->volley.key != 0) return 0;
+    if (t == NULL || t->item->swaps_n > 0 || t->item->heat.shots > 0.0f || t->item->volley.key != 0 || t->item->crewed) return 0;
     if (t->unit == 0 || TypeOf(mod, human, &unit) == 0 || !Facing(mod, unit, me, NULL)) return 0;
     for (int i = 0; i < 4; i++)
     {
@@ -104,7 +104,7 @@ void AboardTick(HfMod* mod, float dt)
     for (int i = 0; i < MAX_TRACKS; i++)
     {
         Track* t = &g_tracks[i];
-        if (t->entity == 0 || t->carrier != 0) { t->aboard = 0; continue; }
+        if (t->entity == 0 || (t->carrier != 0 && !t->item->crewed)) { t->aboard = 0; continue; }
         t->seat_wait = fmaxf(0.0f, t->seat_wait - dt);
         const int now = t->item->kind == K_PART ? Seated(mod, g_body, t->entity) : 0;
         if ((now != 0) != (t->aboard != 0)) HF_API(mod)->log(mod, now ? "%s: you are aboard (%s)" : "%s: you got out%s", t->item->key, !now ? "" : now == 1 ? "the game's record" : "at a seat");

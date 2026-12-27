@@ -43,7 +43,7 @@ typedef enum Shape { SHAPE_POINT, SHAPE_SCATTER, SHAPE_LINE, SHAPE_ACROSS, SHAPE
 typedef enum What { WHAT_BLAST, WHAT_SHELL, WHAT_BURN, WHAT_COUNT } What;
 typedef struct Stage { float at, a, b, every; int count; Shape shape; What what; Ref ref; } Stage; /* seconds, metres */
 
-typedef struct Swap { char name[32]; Ref round; float every, reach, range; Ref spray_damage; int cost; } Swap; /* every: seconds between shots, cost: rounds a shot */
+typedef struct Swap { char name[32]; Ref round, sound_from; uint32_t sound[2]; int has_sounds, cost; float every, reach; } Swap; /* every: seconds between shots, cost: rounds a shot */
 typedef struct Look { char unit[96], node[64]; float at[3], yaw, scale; } Look;
 typedef enum MotionKind { SPINS, STEPS, TURNS, OPENS, KICKS, DIGS, COUNTS, JETS } MotionKind;
 typedef struct Motion { MotionKind kind; char joint[64]; int axis, warned, unavailable; float amount, offset[3], out, back; } Motion;
@@ -58,7 +58,7 @@ typedef struct Watch { char yaw[64], pitch[64], muzzle[64]; Ref round; float rat
 typedef struct Aim { uint32_t unit, target; int ok, node[3], crewed, spent, loading; float rest[2][16], angle[2], at[3], speed[3], age, look, wait; } Aim;
 /* a particle effect on a joint */
 typedef enum When { WHEN_JETS, WHEN_FIRES, WHEN_HOT, WHEN_DUG, WHEN_ALWAYS, WHEN_JUMP, WHEN_SLAM, WHEN_DIG, WHEN_VOLLEY, WHEN_VENT, WHEN_COUNT } When;
-typedef struct Flame { uint64_t effect, sound_from; char joint[64]; When when; float ahead; int warned; } Flame; /* ahead: metres in front of the joint, where nothing solid is in between */
+typedef struct Flame { uint64_t effect, sound_from; char joint[64]; When when; float ahead; int picked, warned; } Flame; /* ahead: metres in front of the joint, where nothing solid is in between */
 /* a strike a key calls down where a gun points, or on what it has locked. cone: radians */
 typedef struct Volley { int key; char name[32]; Ref strike; float wait; int charges, locks, group; float cone, range; int dug; } Volley;
 typedef struct Heat { float shots, cool, lock; char name[32]; Ref strike, hot; float from, harder; } Heat; /* above `from` it fires `hot`, or a spray hurts `harder` times as much */
@@ -90,7 +90,7 @@ typedef struct Item
     Mounted mounts[MAX_MOUNTS]; int mounts_n;
     int crewed;                         /* a part of a vehicle with seats of ours */
     /* what runs here */
-    float build_time, build_most; Heat build; float arc_every, arc_speed; int has_spray, has_reach; Swap swaps[MAX_SWAPS]; float twin; int twin_turns; /* half the distance between a pair of barrels; 1: they take turns instead of both */
+    float build_time, build_most; Heat build; float arc_every, arc_speed; int has_reach; Swap swaps[MAX_SWAPS]; float twin; int twin_turns; /* half the distance between a pair of barrels; 1: they take turns instead of both */
     int swaps_n, paced; int swap_key; float swap_time;
     float jump[4];                      /* up and forward speed (m/s), seconds of fuel, seconds to fill it */
     int clip, spare;                    /* the most rounds in its magazine and the most spare ones. -1: as many as the game gives it */
@@ -168,7 +168,7 @@ typedef struct Track
     Item* item;
     int mine;                       /* this machine simulates it */
     int picked; float changing;     /* arms.c */
-    int hand_low; uint32_t pitch_unit; int pitch_node, pitch_warn; float pitch_rest[16]; int beam_firing; float beam_last; float spray_paid, spray_tick; uint32_t spray_effect; int spray_sound, spray_bad; float custom_wait; int custom_state, loading, suppressed; float brace; volatile _Atomic int shots; int rounds;
+    int hand_low; uint32_t pitch_unit; int pitch_node, pitch_warn; float pitch_rest[16]; int beam_firing, beam_synced; float beam_last, beam_age, beam_tell; float custom_wait; int custom_state, loading; volatile _Atomic int suppressed; int arc_key, arc_pending, arc_no_host, arc_high; float arc_wait; uint32_t arc_seq; float brace; volatile _Atomic int shots; int rounds;
     volatile _Atomic int motion_shots;
     Joint joints[MAX_MOTIONS]; uint32_t motion_unit;
     float motion_age, firing_window, refresh, reload_time, unit_retry; int retry;
@@ -213,7 +213,9 @@ void UnitsApply(HfMod* mod);         /* tracks.c: what motions.c, copies.c and s
 const char* FireJoint(const Item* it); /* muzzles.c: the joint of its own that it fires from, or NULL */
 int GunMuzzle(HfMod* mod, const Track* t, float from[3], float dir[3]);
 void BeamTick(HfMod* mod, Track* t, float dt);
-void SprayOff(HfMod* mod, Track* t);
+void BeamHeard(HfMod* mod, uint32_t network, int firing, float heat);
+void ArmsEntities(HfMod* mod);
+void ArmsClear(void);
 uint32_t UnitSound(HfMod* mod, uint32_t unit, uint32_t event);
 typedef float (*ShotCast)(HfMod*,const float*,const float*,float,float*,uint32_t*,uint32_t*);
 extern ShotCast GunCast;
@@ -269,9 +271,16 @@ void StrikePlace(const Stage* s, int n, uint32_t seed, float hx, float hy, float
 #define MSG_CUE 0x53574B35u /* PickMsg with the event in picked */
 #define MSG_WARN 0x53574B33u
 #define MSG_SPARE 0x53574B34u /* a StrikeMsg too */
+#define MSG_ARC 0x53574B36u
+#define MSG_ARC_ACK 0x53574B37u
+#define MSG_BEAM 0x53574B38u
 typedef struct StrikeMsg { uint32_t magic, which, seed; float at[3], hx, hy; } StrikeMsg;
 typedef struct PickMsg { uint32_t magic, network; int32_t picked; } PickMsg;
 typedef struct WarnMsg { uint32_t magic, which; } WarnMsg;
+typedef struct ArcMsg { uint32_t magic, weapon, type, seq; float start[3], dir[3]; int32_t status; } ArcMsg;
+typedef struct BeamMsg { uint32_t magic, network; int32_t firing; float heat; } BeamMsg;
+void ArcReply(HfMod* mod, const ArcMsg* m);
+void ArcReceive(HfMod* mod, const HfMessageEvent* e);
 uint32_t KeyHash(const char* text);
 Item* ItemByHash(uint32_t hash);
 void StrikesMessage(HfMod* mod, const HfMessageEvent* e);

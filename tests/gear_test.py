@@ -14,7 +14,8 @@ MISTAKES = [("part minigun_mech EXO45_PATRIOT_EXOSUIT", "part minigun_mech EXO51
             ("  seat 2 @fortress_left", "  seat 1 @fortress_left", "leaves empty"),
             ("part fortress_rear 0xA970CBA66FBEAA11", "part fortress_rear 0x439F9E65C18567DA", "no seat of its own"),
             ("holds PACKAGE_PELICAN_GUNSHIP", "round spare 312", "not held"),
-            ("round belt_ball 241", "round belt_ball 241\nround lonely 241", "nothing uses it")]
+            ("round belt_ball 241", "round belt_ball 241\nround lonely 241", "nothing uses it"),
+            ("as 0x1FA1F596769225C2", "as EXO51_LUMBERER_EXOSUIT", "premium")]
 bad = 0
 unlisted = gear.Gear(mods / "siege-burner")
 unlisted.data = {"patches": []}

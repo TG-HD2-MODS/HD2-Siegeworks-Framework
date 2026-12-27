@@ -6,6 +6,139 @@
 
 static HfFn_WeaponProjectileType g_type;
 static HfFn_ProjectileFire g_fire;
+static HfFn_ProjectileWeaponRecord g_proj_rec;
+
+#define MAX_PROJ_SLOTS 64
+#define MAX_DONORS 32
+typedef struct ProjSlot { _Atomic(void*) desc; _Atomic unsigned idx; HfProjectileWeapon rows[2]; } ProjSlot;
+typedef struct DonorRec { uint64_t entity; HfProjectileWeapon row; int ready, warned; } DonorRec;
+static ProjSlot g_proj[MAX_PROJ_SLOTS];
+static DonorRec g_donors[MAX_DONORS];
+static int g_donors_n;
+
+static void* ProjRecHook(void* desc)
+{
+    if (desc != NULL)
+    {
+        for (int i = 0; i < MAX_PROJ_SLOTS; i++)
+        {
+            if (atomic_load_explicit(&g_proj[i].desc, memory_order_acquire) != desc) continue;
+            unsigned idx = atomic_load_explicit(&g_proj[i].idx, memory_order_acquire);
+            if (idx == 1 || idx == 2) return &g_proj[i].rows[idx - 1];
+            break;
+        }
+    }
+    return g_proj_rec(desc);
+}
+
+void ArmsClear(void)
+{
+    for (int i = 0; i < MAX_PROJ_SLOTS; i++)
+    {
+        atomic_store_explicit(&g_proj[i].idx, 0, memory_order_release);
+        atomic_store_explicit(&g_proj[i].desc, NULL, memory_order_release);
+    }
+}
+
+void ArmsEntities(HfMod* mod)
+{
+    (void)mod;
+    for (int i = 0; i < g_donors_n; i++) g_donors[i].ready = 0;
+}
+
+static const HfProjectileWeapon* DonorOf(HfMod* mod, const Item* it, uint64_t entity)
+{
+    const HfApi* hf = HF_API(mod);
+    DonorRec* d = NULL;
+    for (int i = 0; i < g_donors_n; i++) if (g_donors[i].entity == entity) { d = &g_donors[i]; break; }
+    if (d == NULL && g_donors_n < MAX_DONORS) { d = &g_donors[g_donors_n++]; memset(d, 0, sizeof *d); d->entity = entity; }
+    if (d == NULL) return NULL;
+    if (!d->ready)
+    {
+        void* r = hf_record(mod, entity, HfProjectileWeapon);
+        if (r != NULL && hf->read((uintptr_t)r, &d->row, sizeof d->row) == 0) d->ready = 1;
+        else if (!d->warned) { d->warned = 1; hf->log(mod, "%s: no ProjectileWeapon record for %016llx", it->key, (unsigned long long)entity); }
+    }
+    return d->ready ? &d->row : NULL;
+}
+
+static void ProjSet(void* desc, const HfProjectileWeapon* row)
+{
+    ProjSlot* slot = NULL;
+    for (int i = 0; i < MAX_PROJ_SLOTS; i++) if (atomic_load_explicit(&g_proj[i].desc, memory_order_relaxed) == desc) { slot = &g_proj[i]; break; }
+    if (row == NULL)
+    {
+        if (slot != NULL) atomic_store_explicit(&slot->idx, 0, memory_order_release);
+        return;
+    }
+    if (slot == NULL) for (int i = 0; i < MAX_PROJ_SLOTS; i++) if (atomic_load_explicit(&g_proj[i].desc, memory_order_relaxed) == NULL) { slot = &g_proj[i]; break; }
+    if (slot == NULL) for (int i = 0; i < MAX_PROJ_SLOTS; i++) if (atomic_load_explicit(&g_proj[i].idx, memory_order_relaxed) == 0) { slot = &g_proj[i]; break; }
+    if (slot == NULL) return;
+    unsigned cur = atomic_load_explicit(&slot->idx, memory_order_relaxed);
+    if ((cur == 1 || cur == 2) && memcmp(&slot->rows[cur - 1], row, sizeof *row) == 0) return;
+    unsigned next = cur == 1 ? 2u : 1u;
+    slot->rows[next - 1] = *row;
+    atomic_store_explicit(&slot->desc, desc, memory_order_release);
+    atomic_store_explicit(&slot->idx, next, memory_order_release);
+}
+
+static void ProjSync(HfMod* mod)
+{
+    if (g_proj_rec == NULL) return;
+    const HfApi* hf = HF_API(mod);
+    HfFn_EntityDescriptor lookup = hf_fn_EntityDescriptor(mod);
+    for (int s = 0; s < MAX_PROJ_SLOTS; s++)
+    {
+        void* d = atomic_load_explicit(&g_proj[s].desc, memory_order_relaxed);
+        if (d == NULL) continue;
+        int alive = 0;
+        if (lookup != NULL)
+            for (int i = 0; i < MAX_TRACKS && !alive; i++)
+                if (g_tracks[i].entity != 0 && g_tracks[i].item->swaps_n > 0 && lookup(g_tracks[i].entity) == d) alive = 1;
+        if (!alive) { atomic_store_explicit(&g_proj[s].idx, 0, memory_order_release); atomic_store_explicit(&g_proj[s].desc, NULL, memory_order_release); }
+    }
+    if (lookup == NULL) return;
+    for (int i = 0; i < MAX_TRACKS; i++)
+    {
+        const Track* t = &g_tracks[i];
+        if (t->entity == 0 || t->item->swaps_n == 0) continue;
+        void* desc = lookup(t->entity);
+        if (desc == NULL) continue;
+        const Swap* s = &t->item->swaps[t->picked];
+        const uint64_t donor_id = RefId(s->sound_from);
+        if (donor_id == 0 && !s->has_sounds) { ProjSet(desc, NULL); continue; }
+        void* base = g_proj_rec(desc);
+        HfProjectileWeapon tmp;
+        if (s->has_sounds)
+        {
+            if (base == NULL || hf->read((uintptr_t)base, &tmp, sizeof tmp) != 0) { ProjSet(desc, NULL); continue; }
+            tmp.fire_loop_start_audio_event = s->sound[0];
+            tmp.fire_loop_stop_audio_event = s->sound[1];
+            tmp.fire_single_audio_event = 0;
+            tmp.muzzle_flash = 0;
+            tmp.casing_effect = 0;
+            tmp.casing_audio_event = 0;
+            tmp.casing_impact_type = 0;
+            tmp.shockwave_type = 0;
+            tmp.use_faint_shockwave = 0;
+        }
+        else
+        {
+            const HfProjectileWeapon* donor = DonorOf(mod, t->item, donor_id);
+            if (donor == NULL || base == NULL || hf->read((uintptr_t)base, &tmp, sizeof tmp) != 0) { ProjSet(desc, NULL); continue; }
+            tmp.fire_loop_start_audio_event = donor->fire_loop_start_audio_event;
+            tmp.fire_loop_stop_audio_event = donor->fire_loop_stop_audio_event;
+            tmp.fire_single_audio_event = donor->fire_single_audio_event;
+            tmp.muzzle_flash = donor->muzzle_flash;
+            tmp.casing_effect = donor->casing_effect;
+            tmp.casing_audio_event = donor->casing_audio_event;
+            tmp.casing_impact_type = donor->casing_impact_type;
+            tmp.shockwave_type = donor->shockwave_type;
+            tmp.use_faint_shockwave = donor->use_faint_shockwave;
+        }
+        ProjSet(desc, &tmp);
+    }
+}
 
 static uint32_t TypeHook(uint64_t unused, uint32_t weapon)
 {
@@ -33,7 +166,7 @@ static void FireHook(void* projectiles, uint32_t weapon, uint8_t r8, uint64_t r9
 {
     Track* t = TrackOf(weapon);
     Track* vehicle = t && t->item->arc_every ? TrackOf(t->carrier) : NULL;
-    if ((vehicle && vehicle->dug) || (t && t->item->swaps[t->picked].range)) { t->suppressed++; return; }
+    if (t && t->mine && vehicle && vehicle->dug && !t->arc_no_host) { t->suppressed++; return; }
     if (t != NULL && (t->item->swaps_n > 0 || t->item->brace > 0.0f))
     {
         t->shots++;
@@ -52,12 +185,19 @@ static void FireHook(void* projectiles, uint32_t weapon, uint8_t r8, uint64_t r9
 void ArmsHook(const HfApi* hf, HfMod* mod)
 {
     HandHook(mod);
-    int swaps = 0, count = 0;
-    for (int i = 0; i < g_item_count; i++) if (g_items[i]->id != 0) { const Item* it = g_items[i]; swaps |= it->swaps_n > 0 || it->dug_name[0] != 0 || it->heat.from > 0.0f; count |= it->brace > 0.0f || it->motions_n > 0 || it->flames_n > 0 || it->heat.shots > 0.0f; }
+    int swaps = 0, count = 0, sounds = 0;
+    for (int i = 0; i < g_item_count; i++) if (g_items[i]->id != 0)
+    {
+        const Item* it = g_items[i];
+        swaps |= it->swaps_n > 0 || it->dug_name[0] != 0 || it->heat.from > 0.0f;
+        count |= it->brace > 0.0f || it->motions_n > 0 || it->flames_n > 0 || it->heat.shots > 0.0f;
+        for (int k = 0; k < it->swaps_n; k++) sounds |= it->swaps[k].sound_from.value != 0 || it->swaps[k].sound_from.item != NULL || it->swaps[k].has_sounds;
+    }
     for (int i = 0; i < g_item_count; i++) if (g_items[i]->id && g_items[i]->swaps_n)
         hf->log(mod, "%s: SDK has no writable live fire interval, using the game pace during swaps and firing", g_items[i]->key);
     if (swaps && hf_hook_WeaponProjectileType(mod, TypeHook, &g_type, 0) != 0) hf->log(mod, "arms: rounds can NOT be swapped: %s", hf->last_log(mod));
     if ((swaps || count) && hf_hook_ProjectileFire(mod, FireHook, &g_fire, 0) != 0) hf->log(mod, "arms: shots are NOT counted, so nothing is timed or braced: %s", hf->last_log(mod));
+    if (sounds && hf_hook_ProjectileWeaponRecord(mod, ProjRecHook, &g_proj_rec, 0) != 0) hf->log(mod, "arms: swap sounds and flashes are NOT active: %s", hf->last_log(mod));
 }
 
 /* Spare magazines, then the rounds in the magazine, where the game keeps them. NULL: it has none, or they are not there. */
@@ -125,7 +265,11 @@ void ArmsPicked(HfMod* mod, uint32_t network, int picked)
         Track* t = &g_tracks[i];
         if (t->entity == 0 || t->network != network || picked < 0) continue;
         if (Emplacement(t) ? Aboard(mod, t->entity) : t->mine) continue;
-        if (picked < t->item->swaps_n) t->picked = picked;
+        if (picked < t->item->swaps_n && picked != t->picked)
+        {
+            t->picked = picked;
+            t->firing_window = 0.0f; t->motion_age = 0.0f; atomic_store(&t->motion_shots, 0);
+        }
         if (t->item->stance_key != 0 && picked < 2) t->digs = picked;
     }
 }
@@ -218,7 +362,7 @@ void ArmsTick(HfMod* mod, float dt)
         }
         Cap(mod, t);
         if (t->item->build_time) BeamTick(mod,t,dt);
-        if (t->item->arc_every || t->item->has_spray) CustomTick(mod, t, dt);
+        if (t->item->arc_every) CustomTick(mod, t, dt);
         if (late && t->mine && t->digs && !t->item->worn_sprint && !t->item->hand_stance) ArmsTell(mod, t, 1);
         if (t->item->heat.shots > 0.0f) Warm(mod, t, dt);
         if (t->item->swaps_n > 0) Count(mod, t);
@@ -237,8 +381,10 @@ void ArmsTick(HfMod* mod, float dt)
         int down = KeyDown(t->item->swap_key);
         if (down && !t->held_key && !menu && t->changing <= 0.0f)
         {
+            int was = t->picked;
             t->picked = (t->picked + 1) % t->item->swaps_n;
             t->changing = t->item->swap_time;
+            if (t->picked != was) { t->firing_window = 0.0f; t->motion_age = 0.0f; atomic_store(&t->motion_shots, 0); }
             HF_API(mod)->log(mod, "%s: %s", t->item->key, t->item->swaps[t->picked].name);
             ArmsTell(mod, t, t->picked);
         }
@@ -249,4 +395,5 @@ void ArmsTick(HfMod* mod, float dt)
         else snprintf(label, sizeof label, "[%c] %s", t->item->swap_key, t->item->swaps[t->picked].name);
         HudArm(Side(t), label, t->item->swap_time > 0.0f && t->changing > 0.0f ? t->changing / t->item->swap_time : t->pace > 0.0f ? t->pace / t->item->swaps[t->picked].every : 0.0f);
     }
+    ProjSync(mod);
 }

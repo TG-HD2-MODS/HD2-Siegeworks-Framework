@@ -4,6 +4,7 @@
 static void Clear(HfMod* mod, int world_gone)
 {
     TracksClear(mod, world_gone);
+    ArmsClear();
     StrikesClear();
     GuardClear(mod);
     ViewClear();
@@ -51,6 +52,11 @@ static void OnSpawn(HfMod* mod, const HfSpawnEvent* e, void* user)
     if (e->resource == HELLDIVER && e->authority) { g_body = e->entity; g_held = 0; g_held_type = 0; }
     TracksSpawned(mod, e);
 }
+static void OnDown(HfMod* mod, const HfPlayerEvent* e, void* user)
+{
+    (void)mod; (void)user;
+    if (e->local) { g_body = g_held = 0; g_held_type = 0; }
+}
 static void OnWeapon(HfMod* mod, const HfWeaponEvent* e, void* user)
 {
     (void)user;
@@ -63,7 +69,7 @@ static void OnExplosion(HfMod* mod, const HfExplosionEvent* e, void* user) { (vo
 static void OnDamage(HfMod* mod, HfDamagePreEvent* e, void* user) { (void)user; GuardDamage(mod, e); }
 static void OnMessage(HfMod* mod, const HfMessageEvent* e, void* user) { (void)user; StrikesMessage(mod, e); }
 static void OnRows(HfMod* mod, HfEvent event, void* user) { (void)event; (void)user; ContentRows(mod); }
-static void OnEntities(HfMod* mod, HfEvent event, void* user) { (void)event; (void)user; ContentEntities(mod); }
+static void OnEntities(HfMod* mod, HfEvent event, void* user) { (void)event; (void)user; ContentEntities(mod); ArmsEntities(mod); }
 
 typedef struct Found { char mod[96]; char* text; } Found;
 static int ByMod(const void* a, const void* b) { return strcmp(((const Found*)a)->mod, ((const Found*)b)->mod); }
@@ -109,6 +115,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* hf, HfMod* mod)
     hf_on_entities_ready(mod, OnEntities, NULL);
     hf_on_state(mod, OnState, NULL, 0);
     hf_on_spawn(mod, OnSpawn, NULL, 0);
+    hf_on_player_down(mod, OnDown, NULL, 0);
     hf_on_weapon(mod, OnWeapon, NULL, 0);
     hf_on_stratagem(mod, OnStratagem, NULL, 0);
     hf_on_explosion(mod, OnExplosion, NULL, 0);

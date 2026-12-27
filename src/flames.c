@@ -4,7 +4,6 @@
 
 void FlamesOff(HfMod* mod, Track* t)
 {
-    SprayOff(mod,t);
     for (int n = 0; n < MAX_BURNS; n++)
     {
         if (t->flames[n] != 0) HF_API(mod)->stop_effect(mod, t->flames[n], HF_EFFECT_STOP);
@@ -127,7 +126,7 @@ void FlamesTick(HfMod* mod, float dt)
                 }
                 continue;
             }
-            if (!Burning(t, f->when) || (f->ahead > 0.0f && !Clear(mod, t, f)))
+            if (!Burning(t, f->when) || (f->picked > 0 && t->picked != f->picked - 1) || (f->ahead > 0.0f && !Clear(mod, t, f)))
             {
                 if (t->flames[n] != 0) hf->stop_effect(mod, t->flames[n], HF_EFFECT_STOP);
                 t->flames[n] = 0;

@@ -20,7 +20,7 @@ static const char* Missing(const Item* it)
     if (!RefGood(it->watch.round)) return it->watch.round.item->key;
     for (int i = 0; i < it->mounts_n; i++) if (!RefGood(it->mounts[i].ref)) return it->mounts[i].ref.item->key;
     for (int i = 0; i < it->drops_n; i++) if (!RefGood(it->drops[i])) return it->drops[i].item->key;
-    for (int i = 0; i < it->swaps_n; i++) if (!RefGood(it->swaps[i].spray_damage)) return it->swaps[i].spray_damage.item->key;
+    for (int i = 0; i < it->swaps_n; i++) if (!RefGood(it->swaps[i].sound_from)) return it->swaps[i].sound_from.item->key;
     for (int i = 0; i < it->swaps_n; i++) if (!RefGood(it->swaps[i].round)) return it->swaps[i].round.item->key;
     for (int i = 0; i < it->stages_n; i++) if (!RefGood(it->stages[i].ref)) return it->stages[i].ref.item->key;
     for (int i = 0; i < it->edits_n; i++) if (!RefGood(it->edits[i].ref)) return it->edits[i].ref.item->key;

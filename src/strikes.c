@@ -149,6 +149,9 @@ void StrikesMessage(HfMod* mod, const HfMessageEvent* e)
     }
     if (magic == MSG_CUE && e->bytes == sizeof(PickMsg)) { PickMsg m; memcpy(&m, e->data, sizeof m); FlameHeard(mod, m.network, m.picked); }
     if (magic == MSG_PICK && e->bytes == sizeof(PickMsg)) { PickMsg m; memcpy(&m, e->data, sizeof m); ArmsPicked(mod, m.network, m.picked); }
+    if (magic == MSG_ARC && e->bytes == sizeof(ArcMsg)) ArcReceive(mod, e);
+    if (magic == MSG_ARC_ACK && e->bytes == sizeof(ArcMsg)) { ArcMsg m; memcpy(&m, e->data, sizeof m); ArcReply(mod, &m); }
+    if (magic == MSG_BEAM && e->bytes == sizeof(BeamMsg)) { BeamMsg m; memcpy(&m, e->data, sizeof m); BeamHeard(mod, m.network, m.firing, m.heat); }
     if (magic == MSG_WARN && e->bytes == sizeof(WarnMsg))
     {
         WarnMsg m;

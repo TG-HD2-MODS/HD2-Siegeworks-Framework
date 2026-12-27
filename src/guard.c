@@ -110,10 +110,18 @@ void GuardDamage(HfMod* mod, HfDamagePreEvent* e)
 {
     if (e->damage.kind == 4 && e->damage.amount > 0 && Spared(mod, e->damage.target)) { e->cancel = 1; return; }
     if (e->damage.amount > 0 && (SeatsSameVehicle(e->damage.target, e->damage.dealer) || SeatsSameVehicle(e->damage.target, e->damage.owner))) { e->cancel = 1; return; }
-    const Track* gun = TrackOf(g_held);
-    if (gun && gun->item->build_time && gun->beam_firing && e->damage.amount > 0 && e->damage.dealer != 0x7FFF &&
-        (e->damage.dealer == gun->network || (e->damage.kind == 3 && HF_API(mod)->entity_of_network && HF_API(mod)->entity_of_network(mod,e->damage.dealer) == g_body)))
-        e->damage.amount = (int32_t)fmin(INT32_MAX,ceil(e->damage.amount*(1.0+gun->heat*(gun->item->build_most-1))));
+    if (e->damage.kind == 3 && e->damage.amount > 0 && e->damage.dealer != 0x7FFF)
+    {
+        for (int i = 0; i < MAX_TRACKS; i++)
+        {
+            const Track* gun = &g_tracks[i];
+            if (gun->entity == 0 || gun->item->build_time <= 0.0f || !gun->beam_firing) continue;
+            if (gun->network != e->damage.dealer) continue;
+            if (!gun->beam_synced && !(g_body && gun->entity == g_held && g_held_type == gun->item->entity)) continue;
+            e->damage.amount = (int32_t)fmin(INT32_MAX, ceil(e->damage.amount * (1.0 + gun->heat * (gun->item->build_most - 1.0f))));
+            break;
+        }
+    }
     if (g_body == 0 || e->damage.target != g_body || e->damage.amount <= 0) return; /* -1 kills, and still does */
     float share = g_share * (e->damage.kind == 4 ? g_blast : 1.0f);
     if (share < 1.0f) e->damage.amount = (int32_t)ceilf((float)e->damage.amount * share);

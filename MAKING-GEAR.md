@@ -80,7 +80,7 @@ A field is a record and its field, such as `WeaponMagazine.capacity`. The third 
 | `watch YAW PITCH MUZZLE ROUND A_MINUTE METRES DEGREES AMMO [driver] [dug]` | a gun that finds, follows and fires at enemies by itself, in bursts, and holds its fire for teammates. YAW, PITCH and MUZZLE are joints of yours, each on the one before. DEGREES is how far it turns to each side, 180 for all around. `driver`: only while someone sits in it. `dug`: only while it is dug in. Such as `watch gyaw gpitch gmuz @slug 420 60 180 600 driver` |
 | `model ENTITY` | the model of another entity, for aircraft. Ground vehicles ignore it |
 | `clip N`, `spare N` | the most rounds in the magazine, and spare magazines. For guns whose magazine is a part the player picks, where no field sets it |
-| `swap TEXT ROUND SECONDS COST` | a weapon this arm or gun changes to: the seconds between its shots and the rounds each one takes. SDK 23 uses the base firing pace for all rounds. Up to 5 |
+| `swap TEXT ROUND SECONDS COST [reach METRES] [as ENTITY \| sounds START STOP]` | a weapon this arm or gun changes to: the seconds between its shots and the rounds each one takes. SDK 23 uses the base firing pace for all rounds unless `paced` is set. `reach`: moves the firing joint forward (or back, -10 to 10 m) while selected. `as ENTITY` or `sounds START STOP`: swaps sound, flash, casings and shockwave via a private copy of `ProjectileWeaponRecord` (never touching the game's record); `sounds` sets two Wwise loop event IDs and clears single-shot sound, flash, casings and shockwave for spray bases that have none. Up to 5 |
 | `twin METRES` | a gun with two barrels, each this far to the side of the joint it fires from: both fire at once, the game's shell from one and the same shell from the other. `twin METRES turns`: they take turns |
 | `paced` | on an arm with `swap`: hold back its rounds for the SECONDS of the picked one after each shot, so a slow weapon fires slowly on a fast base |
 | `swap_key KEY SECONDS` | the key, A to Z or 0 to 9, and how long changing takes |
@@ -90,8 +90,11 @@ A field is a record and its field, such as `WeaponMagazine.capacity`. The third 
 | `stance KEY TEXT SECONDS` | the driver digs the vehicle in with KEY and gets it up again with it. It can't move while it is down |
 | `view_dug BACK UP WIDER` | the driver's view while it is dug in. Needs `view` |
 | `dug_swap TEXT ROUND` | on an arm or cannon: the round it fires while its vehicle is dug in |
+| `dug_arc SECONDS SPEED` | on an arm with `dug_swap`: while dug in, holding fire (left or right mouse button) holds back the game's shot and spawns the `dug_swap` projectile at `SPEED` m/s toward the aim point in a high arc (or low if too near, overhead blocked within 92% of flight across 10 sight checks, or flight exceeds lifetime) every `SECONDS`. Works for a joined player through the host; releases the gun if no host answers |
+| `builds SECONDS MOST NAME STRIKE LOCK` | on a `beams` weapon: holding beam fire builds gauge `NAME` in `SECONDS` (and cools at the same rate), scaling single-shot beam damage up to `MOST` times normal; at full it runs `STRIKE` at the muzzle and locks firing for `LOCK` seconds. Works in co-op through host sync |
+| `steady SPREAD RECOIL` | on a held `gun` or `part`: multiplies spread and recoil while crouched or prone (`head` height below 1.4 m) |
 | `volley KEY TEXT STRIKE SECONDS CHARGES [locks N DEGREES METRES] [dug]` | on an arm, a cannon or a gun in the hands: KEY calls the strike down where it points. SECONDS between uses. `locks`: on up to 8 enemies instead, within DEGREES of where it points, each marked on the screen. `dug`: only dug in. Such as `volley H "HAILSTORM" @hail 14 10 locks 8 20 160` |
-| `heat SHOTS COOL TEXT STRIKE LOCK [ROUND\|xTIMES FROM]` | each shot heats the gun, and it cools in COOL seconds. After SHOTS shots in a row the strike goes off around it, and its rounds are locked away for LOCK seconds. From a share of FROM on (0.05 to 0.95) it fires ROUND instead. A flamethrower (a base that sprays) has no rounds: its SHOTS are the fuel that leaves the tank, ten a second, and with `x1.7` its stream hurts that many times as much. It needs a damage of its own for that (`set SprayWeapon.damage @hurt`). Beams of the game don't heat |
+| `heat SHOTS COOL TEXT STRIKE LOCK [ROUND\|xTIMES FROM]` | each shot heats the gun, and it cools in COOL seconds. After SHOTS shots in a row the strike goes off around it, and its rounds are locked away for LOCK seconds. From a share of FROM on (0.05 to 0.95) it fires ROUND instead. A flamethrower (a base that sprays) has no rounds: its SHOTS are the fuel that leaves the tank, ten a second, and with `x1.7` its stream hurts that many times as much. It needs a damage of its own for that (`set SprayWeapon.damage @hurt`). Beams of the game use `builds` instead of `heat` |
 | `feeds METRES SECONDS SHARE TIMES` | fills up the gun of a player who stands close. A full gun costs nothing |
 | `solid X Y Z WIDE DEEP HIGH TURN` | a solid box, in metres from its middle, put up once it stands still |
 | `armor SHARE`, `slow SHARE` | for a backpack: what is left of the damage and of the sprint |
@@ -100,13 +103,15 @@ A field is a record and its field, such as `WeaponMagazine.capacity`. The third 
 | `bare [magazine muzzle optic underbarrel]` | guns only. Remove the named attachments from the base gun. `bare` alone removes all four. |
 | `hide_base` | hide the base model when a `wears` model is on. Older gear used `bare` for this. |
 
-The game controls the firing interval, including during a swap. SDK 23 exposes the rate used at spawn but has no writable live interval. Keep the game's own weapon as the base of the arm, because the sound and muzzle flash stay.
+The game controls the firing interval, including during a swap. SDK 23 exposes the rate used at spawn but has no writable live interval. Add `as` or `sounds` to a swap to override its sound, flash, casings and shockwave.
 
 ### Emplacements, sentries and backpacks
 
 The gunner of a stand-alone HMG emplacement can use `swap` and `swap_key` and see the selected shell. Its `heat` line uses the same hot round, vent strike and magazine lock as a mech arm.
 
 `volley auto TEXT STRIKE SECONDS CHARGES METRES` lets a sentry call a strike between the nearest pair of living enemies within 12 metres of each other. The host checks the nearest 32 enemies within METRES. Single enemies cost no charge. A `ring` stage spaces shells around the pair.
+
+`stance KEY TEXT SECONDS hands` on a held `gun` or `part` lets the carrier brace on their feet while standing or crouching: walk speed drops to zero, spread and recoil drop to a fifth (`0.2`), and going prone, jumping or putting the gun away ends it.
 
 `stance KEY TEXT SECONDS worn SPRINT` lets the wearer brace a backpack. Its `armor` applies once fully braced, and SPRINT is the share of sprint speed left then. At other times the wearer has normal protection and the pack's usual `slow`. Removing the pack ends its protection.
 
@@ -116,7 +121,7 @@ These forms use the existing `word:volley`, `word:stance` and `word:burns` switc
 
 A watch gun gives its round 30 loading attempts, half a second apart. If the package is still loading, that gun stops and logs the answer code.
 
-SDK 23 exposes the beam's damage, radius and length, plus the weapon's heat settings. The projectile fire hook cannot time a continuous beam or locate its endpoint, so a beam weapon can't use `heat` or `swap`. It can have a `volley`: the Heavy Laser of Super Heavy Gear burns a trench with it.
+SDK 23 exposes the beam's damage, radius and length, plus the weapon's heat settings. The projectile fire hook cannot time a continuous beam or locate its endpoint, so a beam weapon uses `builds` for a rising power bar instead of `heat`. It can also have a `volley`: the Heavy Laser of Super Heavy Gear burns a trench with it.
 
 ## Moving parts
 
@@ -131,7 +136,7 @@ On a gun or part, up to twenty lines can move named joints in its model. A joint
 | `counts JOINT N` | Show the joint while at least N rounds, or supplies of a worn pack, remain (1 to 1000). It also shows when the count is unknown. | `counts shell 3` |
 | `opens JOINT AXIS DEGREES FROM TO` | Guns only. Ease open over 0.15 seconds starting at FROM, then ease shut over the last 0.15 seconds before TO. Both times are seconds into the reload. A negative angle swings the other way. | `opens breech x -45 0.2 1.4` |
 | `digs JOINT X Y Z` | Slide up to 5 metres along each parent axis while the vehicle digs in, and back when it gets up. The part needs a `stance` line. | `digs stake 0 0 -0.8` |
-| `burns EFFECT JOINT WHEN` | A particle effect of the game on the joint, by the number of its resource. WHEN is `jets`, `fires`, `hot` (from 60% heat), `dug` (while it goes down or up) or `always`. With `ahead METRES` behind it the effect plays that far in front of the joint, as long as nothing solid is in between: a stream that starts at the nozzle is carried on that way. Up to four. Its package must be loaded, with `holds` or the call's `needs`. Not a slide or a turn, so it does not count toward the twenty | `burns 0x1D5B667C928CAC38 jet jets` (jump pack fire, with `needs LIFT850_JUMP_PACK`) |
+| `burns EFFECT JOINT WHEN` | A particle effect of the game on the joint, by the number of its resource. WHEN is `jets`, `fires`, `hot` (from 60% heat), `dug` (while it goes down or up) or `always`. With `ahead METRES` behind it the effect plays that far in front of the joint, as long as nothing solid is in between: a stream that starts at the nozzle is carried on that way. `fires` also takes an optional trailing `picked N` (`N` from 1 to the item's swaps) so it burns only while that swap is selected. Up to four. Its package must be loaded, with `holds` or the call's `needs`. Not a slide or a turn, so it does not count toward the twenty | `burns 0x1D5B667C928CAC38 jet jets` (jump pack fire, with `needs LIFT850_JUMP_PACK`) |
 | `jets JOINT` | Show the joint while the part flies. The part needs a `jump` line. | `jets plume` |
 
 A breech closes as soon as the reload stops. Each machine follows the reload state it can see for each gun. SDK 23 reports whether a reload is busy, so the clock starts when that machine first sees it.

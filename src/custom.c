@@ -1,5 +1,6 @@
 /* Shots made by the framework use the visible muzzle and the loaded round's settings. */
 #include "works.h"
+#include <stdatomic.h>
 
 static const char* MuzzleName(HfMod* mod, const Track* t)
 {
@@ -80,6 +81,29 @@ static int Pitch(HfMod* mod, Track* t, const float* launch)
     return 1;
 }
 
+static int ClearArc(HfMod* mod, const float from[3], const float dir[3], float v, double g, double flight)
+{
+    float prev[3] = {from[0], from[1], from[2]};
+    for (int i = 1; i <= 10; i++)
+    {
+        double s = 0.92 * flight * (double)i / 10.0;
+        float next[3] = {
+            (float)(from[0] + dir[0] * (double)v * s),
+            (float)(from[1] + dir[1] * (double)v * s),
+            (float)(from[2] + dir[2] * (double)v * s - 0.5 * g * s * s)
+        };
+        float seg[3] = {next[0] - prev[0], next[1] - prev[1], next[2] - prev[2]};
+        float len = sqrtf(seg[0] * seg[0] + seg[1] * seg[1] + seg[2] * seg[2]);
+        if (len > 0.01f)
+        {
+            float unit[3] = {seg[0] / len, seg[1] / len, seg[2] / len};
+            if (SightRay(mod, prev, unit, len, NULL) >= 0.0f) return 0;
+        }
+        memcpy(prev, next, sizeof prev);
+    }
+    return 1;
+}
+
 static int Arc(HfMod* mod, Track* t, float from[3], float dir[3])
 {
     const HfApi* hf = HF_API(mod);
@@ -88,7 +112,7 @@ static int Arc(HfMod* mod, Track* t, float from[3], float dir[3])
     if (!row || row->velocity != t->item->arc_speed || !(row->gravity > 0) || row->drag != 0) { State(mod,t,2,"arc refused: check speed, gravity and drag"); return 0; }
     float eye[3], look[3], at[3];
     if (!ViewLook(mod, eye, look)) { memcpy(eye,from,12); memcpy(look,dir,12); }
-    if (SightRay(mod,eye,look,1000,at) < 0) { State(mod,t,3,"arc refused: no aim point"); return 0; }
+    if (SightRay(mod,eye,look,1000,at) < 0) for (int k = 0; k < 3; k++) at[k] = eye[k]+look[k]*200; /* the sky */
     double dx = at[0]-from[0], dy = at[1]-from[1], dz = at[2]-from[2], r = hypot(dx,dy);
     double g = 9.81 * row->gravity, v2 = row->velocity * row->velocity, disc = v2*v2 - g*(g*r*r + 2*dz*v2);
     if (!(disc >= 0 && r > .01)) { State(mod,t,4,"arc refused: no flight to aim point"); return 0; }
@@ -97,7 +121,7 @@ static int Arc(HfMod* mod, Track* t, float from[3], float dir[3])
         double slope = high ? (v2 + sqrt(disc))/(g*r) : (g*r*r+2*dz*v2)/(r*(v2+sqrt(disc)));
         double flat = 1/hypot(1,slope), flight = r/(row->velocity*flat);
         dir[0] = (float)(dx/r*flat); dir[1] = (float)(dy/r*flat); dir[2] = (float)(slope*flat);
-        if (flight > row->lifetime*(1-row->lifetime_variance) || SightRay(mod,from,dir,(float)fmin(12,r),NULL) >= 0) continue;
+        if (flight > row->lifetime*(1-row->lifetime_variance) || !ClearArc(mod,from,dir,row->velocity,g,flight)) continue;
         if (Pitch(mod,t,dir))
         {
             if (!GunMuzzle(mod,t,from,dir)) { State(mod,t,13,"arc refused: muzzle missing after pitch"); return 0; }
@@ -105,11 +129,24 @@ static int Arc(HfMod* mod, Track* t, float from[3], float dir[3])
             disc=v2*v2-g*(g*r*r+2*dz*v2);
             if (!(disc>=0 && r>.01)) { State(mod,t,4,"arc refused: no flight from raised muzzle"); return 0; }
             slope=high ? (v2+sqrt(disc))/(g*r) : (g*r*r+2*dz*v2)/(r*(v2+sqrt(disc)));
-            flat=1/hypot(1,slope);
+            flat=1/hypot(1,slope); flight = r/(row->velocity*flat);
             dir[0]=(float)(dx/r*flat); dir[1]=(float)(dy/r*flat); dir[2]=(float)(slope*flat);
-            if (SightRay(mod,from,dir,(float)fmin(12,r),NULL)>=0) continue;
+            if (flight > row->lifetime*(1-row->lifetime_variance) || !ClearArc(mod,from,dir,row->velocity,g,flight)) continue;
         }
         else if (!t->pitch_warn) { hf->log(mod,"%s: no usable barrel pitch joint",t->item->key); t->pitch_warn=1; }
+        t->arc_high = high;
+        if (IsJoiner(mod))
+        {
+            ArcMsg m = {MSG_ARC, t->network, type, ++t->arc_seq, {from[0], from[1], from[2]}, {dir[0], dir[1], dir[2]}, high};
+            if (hf->send(mod, HF_TO_HOST, &m, sizeof m) != 0)
+            {
+                t->arc_no_host = 1; t->arc_key = 0; Pitch(mod, t, NULL);
+                State(mod, t, 10, "arc refused: could not reach host, letting own gun fire");
+                return 0;
+            }
+            t->arc_pending = 1; t->arc_wait = 0.75f;
+            return 2;
+        }
         int sent = hf->spawn_projectile(mod,type,from,dir);
         if (sent == HF_ACT_WAITING) { t->loading++; State(mod,t,5,"arc waiting for shell, answer 3"); return 0; }
         if (sent != HF_ACT_DONE && sent != HF_ACT_REQUESTED) { State(mod,t,6,"arc refused by game"); return 0; }
@@ -120,107 +157,116 @@ static int Arc(HfMod* mod, Track* t, float from[3], float dir[3])
     State(mod,t,8,"arc refused: path blocked or shell expires early"); return 0;
 }
 
-/* Wwise event ids use its lowercase FNV-1 short id. */
-static uint32_t LoopEvent(int start)
+void ArcReply(HfMod* mod, const ArcMsg* m)
 {
-    const char* p = start ? "wep_combat_walker_flamethrower_fire_loop_play" : "wep_combat_walker_flamethrower_fire_loop_stop";
-    uint32_t id = 2166136261u;
-    while (*p) id = id*16777619u ^ (unsigned char)*p++;
-    return id;
-}
-
-void SprayOff(HfMod* mod, Track* t)
-{
-    const HfApi* hf = HF_API(mod);
-    if (t->spray_effect && !hf->stop_effect(mod,t->spray_effect,HF_EFFECT_STOP)) hf->log(mod,"%s: flame stop refused",t->item->key);
-    if (t->spray_sound && !UnitSound(mod,t->unit,LoopEvent(0))) hf->log(mod,"%s: sound stop refused",t->item->key);
-    t->spray_effect = t->spray_sound = 0;
-    t->spray_tick = 0;
-}
-
-static int BurnCone(HfMod* mod, Track* t, const Swap* s, const float from[3], const float dir[3])
-{
-    const HfApi* hf = HF_API(mod);
-    HfFn_QueueDamage hit = hf_fn_QueueDamage(mod);
-    HfFn_DamageInfoOf vanilla = hf_fn_DamageInfoOf(mod);
-    uint32_t id = (uint32_t)RefId(s->spray_damage);
-    const HfDamageInfo* damage = s->spray_damage.item ? (const HfDamageInfo*)hf->damage_row(id) : vanilla ? vanilla(id) : NULL;
-    const HfCombatQueues* queues = hf_global_CombatQueues(mod);
-    if (!hit || !damage || damage->id != id || damage->standard_damage <= 0 || !queues) return -1;
-    HfFoundEntity found[32];
-    int count = 0;
-    for (unsigned side = HF_FIND_HOSTILE; side <= HF_FIND_FRIENDLY; side <<= 1)
+    for (int i = 0; i < MAX_TRACKS; i++)
     {
-        HfEntityQuery q = {.size=sizeof q,.sides=side,.radius=s->range,.centre={from[0],from[1],from[2]}};
-        uint32_t n = hf->find_entities(mod,&q,found,32);
-        for (uint32_t i = 0; i < n && i < 32; i++)
+        Track* t = &g_tracks[i];
+        if (t->entity == 0 || !t->mine || t->network != m->weapon || !t->arc_pending || m->seq != t->arc_seq) continue;
+        t->arc_pending = 0; t->arc_wait = 0.0f; t->arc_no_host = 0;
+        if (m->status == HF_ACT_DONE || m->status == HF_ACT_REQUESTED)
         {
-            const HfFoundEntity* f = found+i;
-            if (!f->unit || f->health <= 0 || f->entity == g_body || f->entity == t->entity || f->entity == t->carrier) continue;
-            float ray[3], along = 0, pos[3];
-            for (int k = 0; k < 3; k++) ray[k] = f->position[k]-from[k];
-            ray[2] += .7f;
-            float length = hypotf(hypotf(ray[0],ray[1]),ray[2]);
-            if (!(length > .05f && length <= s->range)) continue;
-            for (int k = 0; k < 3; k++) { ray[k] /= length; along += dir[k]*ray[k]; }
-            if (along < .94f) continue;
-            uint32_t unit = 0, actor = UINT32_MAX;
-            if (GunCast(mod,from,ray,length+1,pos,&unit,&actor) < 0 || unit != f->unit || actor == UINT32_MAX) continue;
-            if (queues->damage_count >= 4096 || !hf->apply_status(mod,f->entity,HF_STATUS_BURNING_HEAVY,100)) return -1;
-            hit(NULL,2,0,f->entity,(uint32_t)damage->standard_damage,1,t->network,t->network,0,0,0,0,0,ray,pos,actor,9,0,1);
-            count++;
+            int32_t* mag = Magazine(mod, t->entity);
+            if (mag && mag[1] > 0) mag[1]--;
+            if (mag) t->rounds = mag[1];
+            t->loading = 0; t->custom_wait = t->item->arc_every;
+            t->motion_shots++; t->brace = t->item->brace;
+            State(mod, t, t->arc_high ? 1 : 7, t->arc_high ? "high arc firing" : "low arc firing: too near, overhead blocked or high flight too long");
         }
+        else if (m->status == HF_ACT_WAITING)
+        {
+            t->loading++; t->custom_wait = 0.15f;
+            State(mod, t, 5, "arc waiting for shell, answer 3");
+        }
+        else
+        {
+            t->custom_wait = 0.15f;
+            State(mod, t, 6, "arc refused by game");
+        }
+        return;
     }
-    return count;
 }
 
-static void Spray(HfMod* mod, Track* t, int32_t* mag, float dt)
+void ArcReceive(HfMod* mod, const HfMessageEvent* e)
 {
-    const Swap* s = &t->item->swaps[t->picked];
-    float from[3], dir[3];
-    if (!GunMuzzle(mod,t,from,dir)) { SprayOff(mod,t); State(mod,t,13,"stream refused: muzzle missing"); return; }
-    if (t->spray_paid <= 0 && mag[1] < s->cost) { SprayOff(mod,t); State(mod,t,11,"stream ended: not enough rounds"); return; }
-    if (!t->spray_effect)
-    {
-        HfEffect fx = {.size=sizeof fx,.particles=HF_API(mod)->resource_hash("content/effects/fac_helldivers/weapon/support_weapons/flamethrower_fire_35_thick"),.entity=t->entity,.node=MuzzleName(mod,t)};
-        if (!(t->spray_effect = HF_API(mod)->play_effect(mod,&fx))) { State(mod,t,14,"stream refused: flame effect unavailable"); return; }
-        t->spray_sound = UnitSound(mod,t->unit,LoopEvent(1)) != 0;
-        HF_API(mod)->log(mod,"%s: stream started, effect %u, sound %s",t->item->key,t->spray_effect,t->spray_sound ? "playing" : "refused");
-        t->custom_state = 15;
-    }
-    if (t->spray_paid <= 0) { mag[1] -= s->cost; t->spray_paid += s->every; }
-    t->spray_paid -= dt;
-    if ((t->spray_tick -= dt) <= 0)
-    {
-        int n = BurnCone(mod,t,s,from,dir);
-        if (n < 0 && !t->spray_bad) HF_API(mod)->log(mod,"%s: stream hit refused, check damage row, queue and status",t->item->key);
-        t->spray_bad = n < 0;
-        t->spray_tick += .1f;
-    }
+    const HfApi* hf = HF_API(mod);
+    if (IsJoiner(mod) || e->bytes != sizeof(ArcMsg)) return;
+    ArcMsg m;
+    memcpy(&m, e->data, sizeof m);
+    for (int k = 0; k < 3; k++) if (!isfinite(m.start[k]) || !isfinite(m.dir[k]) || fabsf(m.start[k]) >= 100000.0f) return;
+    float d2 = m.dir[0] * m.dir[0] + m.dir[1] * m.dir[1] + m.dir[2] * m.dir[2];
+    if (!(d2 > 0.98f && d2 < 1.02f) || m.type == 0) return;
+    Track* t = NULL;
+    for (int i = 0; i < MAX_TRACKS; i++)
+        if (g_tracks[i].entity != 0 && g_tracks[i].network == m.weapon && g_tracks[i].item->id != 0 &&
+            g_tracks[i].item->arc_every > 0.0f && RefId(g_tracks[i].item->dug_round) == m.type) { t = &g_tracks[i]; break; }
+    if (t == NULL) { hf->log(mod, "arc: unknown weapon or round %u ignored", m.type); return; }
+    Track* v = TrackOf(t->carrier);
+    if (v == NULL)
+        for (int i = 0; i < MAX_TRACKS; i++)
+            if (g_tracks[i].entity != 0 && g_tracks[i].item->mounts_n > 0 && Carries(mod, g_tracks[i].entity, t->entity)) { v = &g_tracks[i]; break; }
+    float vpos[3];
+    Body vb;
+    int have = v != NULL && BodyOf(mod, v->entity, &vb);
+    if (have) memcpy(vpos, vb.at, 12);
+    else have = v != NULL && v->unit != 0 && Facing(mod, v->unit, vpos, NULL);
+    if (!have) { hf->log(mod, "arc: sender vehicle missing for %s", t->item->key); return; }
+    float dx = m.start[0] - vpos[0], dy = m.start[1] - vpos[1], dz = m.start[2] - vpos[2];
+    if (dx * dx + dy * dy + dz * dz > 3600.0f) { hf->log(mod, "arc: %s start too far from vehicle", t->item->key); return; }
+    float inv = 1.0f / sqrtf(d2), dir[3] = {m.dir[0] * inv, m.dir[1] * inv, m.dir[2] * inv};
+    int sent = hf->spawn_projectile(mod, m.type, m.start, dir);
+    ArcMsg ack = {MSG_ARC_ACK, m.weapon, m.type, m.seq, {0}, {0}, sent};
+    hf->send(mod, e->from, &ack, sizeof ack);
 }
 
 void CustomTick(HfMod* mod, Track* t, float dt)
 {
     Track* v = TrackOf(t->carrier);
     int32_t* mag = t->mine ? Magazine(mod,t->entity) : NULL;
-    if (t->suppressed && mag && t->rounds >= 0 && mag[1] < t->rounds)
-        mag[1] += (int)fmin(t->suppressed,t->rounds-mag[1]);
-    t->suppressed = 0;
+    int sup = atomic_exchange(&t->suppressed, 0);
+    if (sup && mag && t->rounds >= 0 && mag[1] < t->rounds)
+        mag[1] += (int)fmin(sup,t->rounds-mag[1]);
+    if (mag && t->rounds < 0) t->rounds = mag[1];
     t->custom_wait = fmaxf(0,t->custom_wait-dt);
-    if (t->pitch_unit && (!v || !v->dug || !KeyDown(1))) Pitch(mod,t,NULL);
-    const int spray = t->item->swaps[t->picked].range > 0;
-    const int on = spray ? (v ? Aboard(mod,v->entity) : g_held == t->entity) : v && v->dug && Aboard(mod,v->entity);
-    if ((!spray || !on || !KeyDown(1) || MenuOpen(mod) || !mag || !t->mine || IsJoiner(mod)) && t->spray_effect) SprayOff(mod,t);
-    if ((!spray && !t->item->arc_every) || !on || !KeyDown(1))
-    { State(mod,t,0,"fire ended"); t->loading = 0; return; }
+    if (!v || !v->dug) { t->arc_no_host = 0; t->arc_pending = 0; t->arc_wait = 0.0f; }
+    if (t->arc_pending)
+    {
+        t->arc_wait -= dt;
+        if (t->arc_wait <= 0.0f)
+        {
+            t->arc_pending = 0; t->arc_no_host = 1; t->arc_key = 0;
+            if (t->pitch_unit) Pitch(mod, t, NULL);
+            State(mod, t, 10, "arc refused: host did not answer, letting own gun fire");
+            return;
+        }
+    }
+    const int on = v && v->dug && Aboard(mod,v->entity) && !t->arc_no_host && t->mine;
+    if (sup > 0 && on && t->arc_key == 0)
+    {
+        int k1 = KeyDown(1), k2 = KeyDown(2);
+        if (k1 && k2)
+        {
+            int left = 0;
+            for (int i = 0; i < v->item->mounts_n; i++) if (RefId(v->item->mounts[i].ref) == t->item->entity) left = v->item->mounts[i].slot == 0;
+            t->arc_key = left ? 2 : 1;
+        }
+        else if (k1 || k2) t->arc_key = k1 ? 1 : 2;
+    }
+    if (!on || !t->arc_key || !KeyDown(t->arc_key))
+    {
+        if (t->pitch_unit) Pitch(mod,t,NULL);
+        t->arc_key = 0; t->loading = 0;
+        if (!t->arc_no_host) State(mod,t,0,"fire ended");
+        return;
+    }
     if (MenuOpen(mod)) { State(mod,t,9,"fire refused: menu open"); return; }
-    if (IsJoiner(mod) || !t->mine) { State(mod,t,10,"fire refused: host driver required"); return; }
-    if (spray && mag) { Spray(mod,t,mag,dt); return; }
+    if (t->arc_pending) return;
     if (!mag || mag[1] <= 0) { State(mod,t,11,"fire refused: no rounds"); return; }
     if (t->loading >= 30) { State(mod,t,12,"fire refused: shell still loading after 30 tries"); return; }
     if (t->custom_wait > 0) return;
     float from[3], dir[3];
     if (!GunMuzzle(mod,t,from,dir)) { State(mod,t,13,"fire refused: muzzle missing"); return; }
-    if (Arc(mod,t,from,dir)) { mag[1]--; t->loading = 0; t->custom_wait = t->item->arc_every; }
-    else t->custom_wait = .15f;
+    int sent = Arc(mod,t,from,dir);
+    if (sent == 1) { mag[1]--; t->rounds = mag[1]; t->loading = 0; t->custom_wait = t->item->arc_every; }
+    else if (sent == 0) t->custom_wait = .15f;
 }

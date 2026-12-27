@@ -27,7 +27,7 @@ static void Stance(HfMod* mod, Track* t, float dt)
         Body body;
         const int hand = it->hand_stance;
         const int driver = hand ? g_held == t->entity && g_held_type == it->entity && BodyOf(mod,g_body,&body) && !body.record[0x0D] && t->hand_low != 2 : worn ? Worn(mod) == t->entity : Aboard(mod, t->entity), was = t->digs;
-        if (!driver) { if (hand) t->dig = 0; t->digs = 0; t->stance_down = 1; }
+        if (!driver) { if (hand || worn) t->dig = 0; t->digs = 0; t->stance_down = 1; }
         else if (Pressed(mod, it->stance_key, &t->stance_down) && !t->flying) t->digs = !t->digs;
         if (hand && !t->digs) t->dig = 0;
         if (t->digs && !was) FlameCue(mod, t, WHEN_DIG);

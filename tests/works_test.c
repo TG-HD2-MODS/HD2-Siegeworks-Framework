@@ -187,6 +187,10 @@ static uint32_t OwnSpare(void* weapons, uint32_t w) { CHECK(weapons == world && 
 
 /* the gun as the game fires it: asks for the type, then fires; what leaves is counted and the round is spent */
 static HfFn_WeaponProjectileType type_hook; static HfFn_ProjectileFire fire_hook;
+static HfFn_ProjectileWeaponRecord proj_rec;
+static HfProjectileWeapon base_proj = {.projectile = 9, .fire_loop_start_audio_event = 12, .fire_loop_stop_audio_event = 13, .fire_single_audio_event = 11, .muzzle_flash = 0x1111, .casing_effect = 0x2222, .casing_audio_event = 14, .casing_impact_type = 15, .shockwave_type = 16, .use_faint_shockwave = 1};
+static void* null_proj_desc;
+static void* ProjData(void* d) { return d && d != null_proj_desc ? &base_proj : NULL; }
 static uint32_t own_type = 9, left_type; static int left_n;
 static uint32_t OwnType(uint64_t x, uint32_t w) { return own_type; }
 static void OwnFire(void* p, uint32_t w, uint8_t a, uint64_t b, uint32_t c, uint32_t type, uint64_t d, uint32_t e, float f, float g, float h) { left_type = type; left_n++; }
@@ -199,6 +203,7 @@ static int Hook(HfMod* m, const char* n, void* d, void** o, int32_t p)
     if (!strcmp(n, "WeaponProjectileType")) { type_hook = (HfFn_WeaponProjectileType)d; *o = (void*)OwnType; }
     else if (!strcmp(n, "ProjectileFire")) { fire_hook = (HfFn_ProjectileFire)d; *o = (void*)OwnFire; }
     else if (!strcmp(n,"WeaponDataRecord")) { held_row = (HfFn_WeaponDataRecord)d; *o = (void*)HandData; }
+    else if (!strcmp(n, "ProjectileWeaponRecord")) { proj_rec = (HfFn_ProjectileWeaponRecord)d; *o = (void*)ProjData; }
     else CHECK(!strcmp(n, "CameraWorldToScreen"));
     return 0;
 }
@@ -206,17 +211,9 @@ static int updates; static void Update(void* w, void* u) { CHECK(w == world && u
 static uint8_t* DescriptorOf(uint32_t e) { return e < ROOM && map_rows[e][0] == e ? descriptor[e] : NULL; }
 static int reloading;
 static uint8_t Busy(uint64_t unused, uint32_t weapon) { return weapon == 50 && reloading; }
-static int cone_hits;
-static HfDamageInfo stream_row = {.id=17,.standard_damage=12};
-static void* DamageOf(uint32_t id) { return id == stream_row.id ? &stream_row : NULL; }
-static void ConeHit(void* a, uint32_t kind, uint32_t b, uint32_t target, uint32_t amount, uint8_t c, uint32_t dealer, uint32_t owner, uint64_t peer, uint32_t d, float e, float f, float g, const float* dir, const float* at, uint32_t actor, uint32_t j, uint32_t k, float scale)
-{
-    CHECK(kind == 2 && (target == 27 || target == 28) && amount == 12 && actor == 1 && dealer == 5011);
-    cone_hits++;
-}
 static uintptr_t Function(HfMod* m, const char* n)
 {
-    static const struct { const char* name; void* fn; } all[] = {{"DamageInfoOf",(void*)DamageOf},{"QueueDamage",(void*)ConeHit},{"EntityDescriptor", (void*)DescriptorOf}, {"UpdateUnit", (void*)Update}, {"WeaponReloadBusy", (void*)Busy}, {"MainWorld", (void*)World}, {"CanGetResource", (void*)Can}, {"WorldSpawnUnit", (void*)SpawnUnit}, {"UnitFromHandle", (void*)Unit}, {"UnitWorldPose", (void*)Pose},
+    static const struct { const char* name; void* fn; } all[] = {{"EntityDescriptor", (void*)DescriptorOf}, {"UpdateUnit", (void*)Update}, {"WeaponReloadBusy", (void*)Busy}, {"MainWorld", (void*)World}, {"CanGetResource", (void*)Can}, {"WorldSpawnUnit", (void*)SpawnUnit}, {"UnitFromHandle", (void*)Unit}, {"UnitWorldPose", (void*)Pose},
         {"WorldQueueUnitsDestroy", (void*)Destroy}, {"WorldLinkUnitHandles", (void*)Link}, {"UnitSetLocalPose", (void*)SetPose}, {"UnitHasNode", (void*)HasNode}, {"UnitNode", (void*)Node}, {"UnitSetUnitVisibility", (void*)Show},
         {"UnitLocalPose", (void*)LocalPose}, {"UnitSetLocalPosition", (void*)LocalPosition}, {"UnitSetLocalRotation", (void*)LocalRotation}, {"UnitSetLocalScale", (void*)LocalScale},
         {"WeaponRefill", (void*)Refill}, {"OwnSpareAmmo", (void*)OwnSpare}, {"BeamInfoOf", (void*)BeamInfoOf}};
@@ -263,17 +260,15 @@ static int Boom(HfMod* m, uint32_t t, const float p[3])
 }
 static int wait_for_round;
 static float launch[3], velocity_dir[3], reticle[3] = {20,105,2};
-static int ceiling_hit, wall_hit;
+static int ceiling_hit, mid_arc_hit, tail_arc_hit, ahead_block;
 static float TraceShot(HfMod* m, const float* p, const float* dir, float len, float* at, uint32_t* unit, uint32_t* actor)
 {
-    if (unit && actor)
-    {
-        *unit = wall_hit ? 9000 : dir[0] > .01f ? 1028 : 1027; *actor = 1;
-        for (int k=0;k<3;k++) at[k]=p[k]+dir[k]*len;
-        return len-.5f;
-    }
     if (len == 1000 && at) { memcpy(at,reticle,12); return 100; }
-    return ceiling_hit && dir[2] > .8f ? 3 : -1;
+    if (ahead_block && fabsf(len - 15.0f) < 0.01f) return 5.0f;
+    if (ceiling_hit && dir[2] > .8f) return 3;
+    if (mid_arc_hit && p[1] >= 35.0f && p[1] <= 65.0f && p[2] >= 30.0f) return len * 0.5f;
+    if (tail_arc_hit && p[1] + dir[1] * len > 97.0f) return 1.0f;
+    return -1;
 }
 static int Fall(HfMod* m, uint32_t t, const float p[3], const float d[3]) { memcpy(launch,p,12); memcpy(velocity_dir,d,12); falls++; return wait_for_round ? HF_ACT_WAITING : HF_ACT_REQUESTED; }
 static int Status(HfMod* m, uint32_t e, uint32_t s, float b) { burns++; return HF_ACT_REQUESTED; }
@@ -562,7 +557,9 @@ static void Driving(void)
     static const char* const invalid[][2] = {
         {"stance [ \"DIG\" 1", "a key is"}, {"stance G \"DIG\"", "a stance is"}, {"digs wheel 0 0 -1", "need stance"}, {"view_dug 1 1 1", "needs stance"},
         {"slam @s 8", "needs jump"}, {"slam @b 8", "not a strike"}, {"burns 0xABC plume jets", "needs jump"}, {"burns 0xABC plume hot", "needs heat"}, {"burns 0xABC plume often", "burns with"},
-        {"volley G \"V\" @s 5 3 locks 20 10 50", "not a number"}, {"volley G \"V\" @s 5 3 often", "ends in"}, {"volley G \"V\" @b 5 3", "not a strike"}, {"heat 20 4 \"HOT\" @s", "heat is"}, {"volley auto R @s 10 3", "range"}, {"stance G BRACE 1 worn 4", "not a number"}, {"burns 0xABC plume vent", "sound"}};
+        {"volley G \"V\" @s 5 3 locks 20 10 50", "not a number"}, {"volley G \"V\" @s 5 3 often", "ends in"}, {"volley G \"V\" @b 5 3", "not a strike"}, {"heat 20 4 \"HOT\" @s", "heat is"}, {"volley auto R @s 10 3", "range"}, {"stance G BRACE 1 worn 4", "not a number"}, {"burns 0xABC plume vent", "sound"},
+        {"burns 0xABC plume jets picked 1", "burns"}, {"burns 0xABC plume fires picked 2\nswap A 9 1 1\nswap_key 1 1", "above the number"},
+        {"swap A 9 1 1 sounds 1 2 as 5", "swap"}};
     char text[600], why[256] = "";
     for (size_t i = 0; i < sizeof invalid / sizeof invalid[0]; i++) { snprintf(text, sizeof text, STRIKE "  %s\n", invalid[i][0]); Refused(text, invalid[i][1]); }
 
@@ -754,7 +751,15 @@ int main(int argc, char** argv)
     mods[1] = (HfModInfo){.id = "tg.siegeworks", .folder = "."};
     mods[2] = (HfModInfo){.id = "tg.siege-burner", .folder = argv[2]};
     mods_n = 3;
+    {
+        HfProjectileWeapon* donor = hf_record(MOD, 0x1FA1F596769225C2ull, HfProjectileWeapon);
+        *donor = base_proj;
+        donor->fire_loop_start_audio_event = 101; donor->fire_loop_stop_audio_event = 102; donor->fire_single_audio_event = 103;
+        donor->muzzle_flash = 0xA1B2C3D4ull; donor->casing_effect = 0x55667788ull; donor->casing_audio_event = 104;
+        donor->casing_impact_type = 105; donor->shockwave_type = 106; donor->use_faint_shockwave = 0;
+    }
     CHECK(hellforge_mod_init(&api, MOD) == 0);
+    CHECK(listeners[HF_ON_PLAYER_DOWN] != NULL && proj_rec != NULL);
     CHECK(g_gear_count == 2 && !strcmp(g_gear[0].mod, "tg.siege-burner") && n_head == 1);
     int not_added = 0;
     for (int i = 0; i < g_item_count; i++) if (g_items[i]->id == 0) not_added++;
@@ -790,7 +795,9 @@ int main(int argc, char** argv)
         Press('T'); Run(2); CHECK(TrackOf(13)->dug);
         ShotCast real_cast = GunCast; GunCast = TraceShot;
         int native = left_n, fired = falls;
-        g_test_key = 1; Shoot(14); Run(.08f); CHECK(left_n == native && falls == fired+1 && live[14][1] == 17 && velocity_dir[2] > .9f);
+        g_test_key = 2; Shoot(14); Run(.08f); CHECK(left_n == native && falls == fired+1 && live[14][1] == 17 && velocity_dir[2] > .9f); /* remembers right click too, and fires immediately */
+        Run(1.6f); CHECK(falls == fired+2 && live[14][1] == 16); /* keeps firing at arc_every while button 2 stays down */
+        g_test_key = 0; Run(.1f);
         HfProjectileSettings* shell = (HfProjectileSettings*)ShotRow((uint32_t)Get("siege155")->id);
         double point[3], vel[3], error = 1e6;
         for (int k=0;k<3;k++) { point[k]=launch[k]; vel[k]=velocity_dir[k]*shell->velocity; }
@@ -800,9 +807,32 @@ int main(int argc, char** argv)
             point[2]-=.5*9.81*shell->gravity*.001*.001; vel[2]-=9.81*shell->gravity*.001;
             error=fmin(error,hypot(hypot(point[0]-reticle[0],point[1]-reticle[1]),point[2]-reticle[2]));
         }
-        CHECK(error < .04); int before_menu=complaints; menu.presenter=1; Run(1.6f); CHECK(complaints==before_menu+1); complaints--; CHECK(falls==fired+1); menu.presenter=0;
-        ceiling_hit=1; Run(.05f); CHECK(falls==fired+2 && velocity_dir[2]<.5f && live[14][1]==16);
-        g_test_key=0; Run(.05f); ceiling_hit=0; GunCast=real_cast;
+        CHECK(error < .04);
+        int before_menu=complaints; menu.presenter=1; g_test_key=1; Shoot(14); Run(1.6f); CHECK(complaints==before_menu+1); complaints--; CHECK(falls==fired+2 && TrackOf(14)->rounds==16); menu.presenter=0;
+        /* overhead check: blocks mid-flight beyond 12m, but lets the last 8% (target itself) pass */
+        mid_arc_hit=1; Run(.05f); CHECK(falls==fired+3 && velocity_dir[2]<.5f && live[14][1]==15);
+        mid_arc_hit=0; tail_arc_hit=1; g_test_key=0; Run(.05f); g_test_key=1; Shoot(14); Run(1.6f); CHECK(falls==fired+4 && velocity_dir[2]>.9f && live[14][1]==14);
+        tail_arc_hit=0; ceiling_hit=1; Run(1.6f); CHECK(falls==fired+5 && velocity_dir[2]<.5f && live[14][1]==13);
+        g_test_key=0; ceiling_hit=0; Run(1.3f); /* let arc_every cool before testing joiner */
+        /* joiner sends MSG_ARC to host, host validates and replies ACK; without host answer, own shots pass */
+        role = HF_SESSION_JOINER; sends = 0; fired = falls;
+        g_test_key = 2; Shoot(14); Run(.08f);
+        CHECK(falls == fired && sent_to == HF_TO_HOST && sent_n == sizeof(ArcMsg) && live[14][1] == 13);
+        role = HF_SESSION_HOST;
+        { uint8_t keep[128]; memcpy(keep, sent, sent_n); uint32_t kn = sent_n;
+          ArcMsg bad_m; memcpy(&bad_m, keep, sizeof bad_m);
+          bad_m.start[0] = NAN; memcpy(sent, &bad_m, sizeof bad_m); Deliver(); CHECK(falls == fired);
+          memcpy(&bad_m, keep, sizeof bad_m); bad_m.dir[0] = 2; bad_m.dir[1] = 0; bad_m.dir[2] = 0; memcpy(sent, &bad_m, sizeof bad_m); Deliver(); CHECK(falls == fired);
+          memcpy(&bad_m, keep, sizeof bad_m); bad_m.type = 9; memcpy(sent, &bad_m, sizeof bad_m); Deliver(); CHECK(falls == fired);
+          memcpy(&bad_m, keep, sizeof bad_m); poses[13][12] = 200; memcpy(places[13], poses[13] + 12, 12); memcpy(sent, &bad_m, sizeof bad_m); Deliver(); CHECK(falls == fired);
+          poses[13][12] = 20; memcpy(places[13], poses[13] + 12, 12); memcpy(sent, keep, kn); sent_n = kn; Deliver(); CHECK(falls == fired+1 && sent_n == sizeof(ArcMsg));
+        }
+        role = HF_SESSION_JOINER; Deliver(); CHECK(live[14][1] == 12);
+        Run(1.6f); CHECK(!TrackOf(14)->arc_no_host && sent_to == HF_TO_HOST && sent_n == sizeof(ArcMsg)); /* repeat request sent */
+        { int before_nh = complaints; Run(0.8f); CHECK(TrackOf(14)->arc_no_host == 1 && complaints == before_nh + 1); complaints--; } /* host never answered: fall back */
+        native = left_n; Shoot(14); CHECK(left_n == native + 1); /* own shot not held back */
+        g_test_key = 0; role = HF_SESSION_SOLO; Run(0.1f);
+        GunCast=real_cast;
         const int left = TrackOf(14)->volley_used; Press('H'); Run(4); CHECK(TrackOf(14)->volley_used == left + 1); /* H, with the barrel at the sky or not */
         poses[1][12] = 23.5f; Run(0.1f); CHECK(!Aboard(MOD, 13)); Press('T'); Run(2); CHECK(!TrackOf(13)->dug); /* got out: it stands up, and T does nothing */
         Remove(13); Remove(14); Run(0.5f);
@@ -831,19 +861,37 @@ int main(int argc, char** argv)
     Press('1'); Press(0x20); CHECK(TrackOf(11)->picked == 0 && Speed(10)[2] == 0 && !Sees("AUTOCANNON"));
     poses[1][12] = 3; poses[1][14] = 6; /* seated: the body is at the seat, and the record stays empty */
     Run(0.1f); CHECK(Sees("[1] AUTOCANNON") && Sees("[2] ROTARY CANNON") && Sees("JUMP JETS"));
-    Press('1'); CHECK(TrackOf(11)->picked == 1 && TrackOf(12)->picked == 0 && Sees("FLAMETHROWER"));
+    CHECK(proj_rec(descriptor[11]) == &base_proj && proj_rec(descriptor[12]) == &base_proj && proj_rec(NULL) == NULL);
+    int effects = flames_seen;
+    Shoot(11); Run(0.1f); CHECK(flames_seen == effects && flames_on == 0 && live[11][1] == 0 && TrackOf(11)->parked == 890); /* picked 2 effects stay off on swap 1; paced parks rounds for 0.4 s */
+    Press('1'); CHECK(TrackOf(11)->picked == 1 && TrackOf(12)->picked == 0 && Sees("FLAMETHROWER") && flames_seen == effects && flames_on == 0);
+    {
+        HfProjectileWeapon* r = proj_rec(descriptor[11]);
+        CHECK(r != NULL && r != &base_proj && r->fire_loop_start_audio_event == 1881104745u && r->fire_loop_stop_audio_event == 548193405u);
+        CHECK(r->fire_single_audio_event == 0 && r->muzzle_flash == 0 && r->casing_effect == 0 && r->casing_audio_event == 0 && r->casing_impact_type == 0 && r->shockwave_type == 0 && r->use_faint_shockwave == 0);
+        CHECK(base_proj.fire_single_audio_event == 11 && base_proj.muzzle_flash == 0x1111 && base_proj.use_faint_shockwave == 1);
+        null_proj_desc = descriptor[11]; Run(0.05f);
+        r = proj_rec(descriptor[11]);
+        CHECK(r == NULL); /* where the game has no record, none is made up */
+        null_proj_desc = NULL;
+    }
     ShotCast real_cast = GunCast; GunCast = TraceShot;
-    Run(1.3f); Put(27,0x1234,3,12,7); others=28; Put(28,HELLDIVER,4,12,7); others=ROOM; enemy=27; pal=28;
-    int effects=flames_seen, audible=sounds_played, before_burn=burns;
-    left_n=0; g_test_key=1; Shoot(11); Run(.31f);
-    CHECK(left_n==0 && cone_hits==8 && burns==before_burn+8 && live[11][1]==892 && flames_seen==effects+1 && sounds_played==audible+1);
-    wall_hit=1; Run(.2f); CHECK(cone_hits==8 && live[11][1]==884);
-    g_test_key=0; Run(.05f); CHECK(sounds_played==audible+2 && !TrackOf(11)->spray_effect);
-    int before_menu=complaints; menu.presenter=1; g_test_key=1; Run(.4f); CHECK(complaints==before_menu+1); complaints--; CHECK(flames_seen==effects+1 && live[11][1]==884);
-    g_test_key=0; menu.presenter=0; wall_hit=0; GunCast=real_cast; enemy=pal=0; Remove(27); Remove(28);
+    Run(1.3f); CHECK(live[11][1] == 890); /* paced autocannon interval ends and restores 890 */
+    left_n = 0; Shoot(11); Run(0.05f);
+    CHECK(left_n == 1 && left_type == Get("flame")->id && live[11][1] == 0 && TrackOf(11)->parked == 887 && flames_seen == effects + 2 && flames_on == 2); /* paced 0.17 s parks 887 until interval ends */
+    ahead_block = 1; Run(0.05f); CHECK(flames_on == 1); /* ahead 15 blocked stops the far flame only */
+    Run(0.15f); CHECK(live[11][1] == 887); /* paced flamethrower interval ends and restores 887 */
+    ahead_block = 0; GunCast = real_cast;
     menu.presenter = 3; Press('1'); CHECK(TrackOf(11)->picked == 1); menu.presenter = 0;
     TestJoint(1012, 1)->pose[4] = 1;
-    Press('2'); Run(.05f); CHECK(TrackOf(12)->picked == 1 && fabsf(LocalPose(1012, 1)[10] - TrackOf(12)->fire_rest[1] - 0.5f) < .001f); Press(0x31); CHECK(TrackOf(11)->picked == 2); Press(0x31); CHECK(TrackOf(11)->picked == 2); /* one change at a time */
+    Press('2'); Run(.05f); CHECK(TrackOf(12)->picked == 1 && fabsf(LocalPose(1012, 1)[10] - TrackOf(12)->fire_rest[1] - 0.5f) < .001f);
+    {
+        HfProjectileWeapon* rr = proj_rec(descriptor[12]);
+        CHECK(rr != NULL && rr != &base_proj && rr->projectile == 9 && rr->fire_loop_start_audio_event == 101 && rr->fire_loop_stop_audio_event == 102 && rr->fire_single_audio_event == 103 && rr->muzzle_flash == 0xA1B2C3D4ull && rr->casing_effect == 0x55667788ull && rr->casing_audio_event == 104 && rr->casing_impact_type == 105 && rr->shockwave_type == 106 && rr->use_faint_shockwave == 0);
+        CHECK(base_proj.fire_single_audio_event == 11 && base_proj.use_faint_shockwave == 1);
+    }
+    Shoot(11); Run(0.05f); CHECK(flames_on == 2);
+    Press(0x31); CHECK(TrackOf(11)->picked == 2 && flames_on == 0 && proj_rec(descriptor[11]) == &base_proj); Press(0x31); CHECK(TrackOf(11)->picked == 2); /* one change at a time */
     int jump_sound = sounds_played;
     g_test_key = 0x20; Run(1.0f); CHECK(sounds_played == jump_sound + 1); CHECK(Speed(10)[2] > 7 && Speed(10)[2] < 9.1f && motions[10][0x0D] == 1); Run(3.0f); CHECK(TrackOf(10)->fuel < 0.1f && !TrackOf(10)->flying);
     g_test_key = 0; Speed(10)[2] = -10; Run(2.0f); CHECK(TrackOf(10)->fuel < 0.1f); motions[10][0x0D] = 0; Run(15.0f); CHECK(sounds_played == jump_sound + 2); CHECK(TrackOf(10)->fuel == 3.0f); /* the jets fill on the ground only */
@@ -867,6 +915,10 @@ int main(int argc, char** argv)
         CHECK(fabsf(poses[22][12] - 41.46f) < 0.01f && fabsf(poses[22][13] + 1.76f) < 0.01f && fabsf(poses[22][14] - 2.36f) < 0.01f && poses[22][5] < -0.99f); /* left of the tank, facing left */
         CHECK(poses[24][4] > 0.99f && fabsf(poses[24][12] - 45.25f) < 0.01f); /* behind, facing back */
         CHECK(!Harms(22, 5020, 0x7FFF) && !Harms(22, 5021, 0x7FFF) && !Harms(20, 0x7FFF, 5023) && Harms(22, 5030, 0x7FFF) && Harms(22, 0x7FFF, 0x7FFF) && Harms(1, 5020, 0x7FFF) && Hit(22, -1, 0) == -1);
+        /* crewed seat uses +0x3C only (never proximity), and Aboard works even though carrier != 0 */
+        poses[1][12] = poses[22][12]; poses[1][13] = poses[22][13]; poses[1][14] = poses[22][14]; Run(0.1f); CHECK(!Aboard(MOD, 22));
+        *(uint32_t*)(motions[1] + 0x3C) = 22; Run(0.1f); CHECK(Aboard(MOD, 22) && !Aboard(MOD, 20));
+        *(uint32_t*)(motions[1] + 0x3C) = 0xFFFFFFFF; Run(0.1f); CHECK(!Aboard(MOD, 22));
         /* a seat is corrected each frame even if the game keeps moving it; a missing joint is reported once */
         int was = complaints, shush = quiet; quiet = 1;
         Remove(24); Run(0.5f); stuck = 1; placed = 0; Put(24, gun[2]->entity, 40, 0, 1); Run(6); CHECK(placed > 4 && TrackOf(24)->seated == 1 && complaints == was);
@@ -912,7 +964,7 @@ int main(int argc, char** argv)
     memcpy(bags[1] + 0x0C, &(uint32_t){26}, 4); Run(.4f);
     CHECK(Hit(1, 100, 1) == 100 && fabs(sprint - .78) < .01);
     Press('T'); Run(1.8f); CHECK(Hit(1, 100, 1) == 50 && sprint == .5);
-    memset(bags[1], 0xFF, 0x30); Run(.4f); CHECK(Hit(1, 100, 1) == 100 && sprint == 1);
+    memset(bags[1], 0xFF, 0x30); Run(.1f); CHECK(TrackOf(26)->dig == 0 && !TrackOf(26)->digs); Run(.3f); CHECK(Hit(1, 100, 1) == 100 && sprint == 1);
     Remove(26); Run(.4f);
 
     /* guns in hand: V, the price of a special round, and small magazines */
@@ -933,7 +985,40 @@ int main(int argc, char** argv)
     g_test_key = 1; heat_live[26].value = 0.25f; Run(1.5f);
     HfDamagePreEvent beam_hit = {.damage = {.dealer=5026,.target=27,.amount=100,.kind=3}};
     GuardDamage(MOD,&beam_hit); CHECK(beam_hit.damage.amount >= 149 && beam_hit.damage.amount <= 153);
-    Run(1.6f); CHECK(heat_live[26].locked && booms_n == 12); g_test_key = 0; Run(3.1f); CHECK(!heat_live[26].locked);
+    /* only beam kind==3 and dealer==gun->network count: not blast, not DoT, not another gun or body */
+    beam_hit = (HfDamagePreEvent){.damage = {.dealer=5026,.target=27,.amount=100,.kind=4}}; GuardDamage(MOD,&beam_hit); CHECK(beam_hit.damage.amount == 100);
+    beam_hit = (HfDamagePreEvent){.damage = {.dealer=5026,.target=27,.amount=100,.kind=2}}; GuardDamage(MOD,&beam_hit); CHECK(beam_hit.damage.amount == 100);
+    beam_hit = (HfDamagePreEvent){.damage = {.dealer=5001,.target=27,.amount=100,.kind=3}}; GuardDamage(MOD,&beam_hit); CHECK(beam_hit.damage.amount == 100);
+    /* joiner beam state syncs to host (even while host holds another weapon) and uphill burst normalizes horizontal dir */
+    role = HF_SESSION_JOINER; sends = 0;
+    poses[26][4] = 0.0f; poses[26][5] = 0.05f; poses[26][6] = 0.9987f;
+    Run(0.2f); CHECK(sends >= 1 && sent_to == HF_TO_ALL && sent_n == sizeof(BeamMsg));
+    { uint8_t keep[128]; uint32_t kn = sent_n; memcpy(keep, sent, kn);
+      role = HF_SESSION_HOST; others = 26; Hold(15, belt->entity); g_test_key = 0; Run(0.3f); CHECK(TrackOf(26)->mine == 0);
+      memcpy(sent, keep, kn); sent_n = kn; Deliver();
+    }
+    beam_hit = (HfDamagePreEvent){.damage = {.dealer=5026,.target=27,.amount=100,.kind=3}};
+    GuardDamage(MOD,&beam_hit); CHECK(beam_hit.damage.amount >= 153 && beam_hit.damage.amount <= 165);
+    role = HF_SESSION_JOINER; others = ROOM; Hold(26, Get("heavy_laser")->entity); g_test_key = 0; Run(0.05f);
+    role = HF_SESSION_HOST; others = 26; Run(0.05f); Hold(15, belt->entity); Deliver();
+    beam_hit = (HfDamagePreEvent){.damage = {.dealer=5026,.target=27,.amount=100,.kind=3}};
+    GuardDamage(MOD,&beam_hit); CHECK(beam_hit.damage.amount == 100);
+    /* uphill burst from joiner normalizes horizontal dir so host spawns the strike */
+    others = ROOM; Hold(26, Get("heavy_laser")->entity); role = HF_SESSION_JOINER; g_test_key = 1;
+    { uint8_t pkt[128] = {0}; uint32_t pn = 0;
+      for (int s = 0; s < 120 && !heat_live[26].locked; s++)
+      { Run(1.0f/60.0f); if (sent_to == HF_TO_HOST && sent_n == sizeof(StrikeMsg)) { memcpy(pkt, sent, sent_n); pn = sent_n; } }
+      CHECK(heat_live[26].locked && pn == sizeof(StrikeMsg));
+      role = HF_SESSION_HOST; memcpy(sent, pkt, pn); sent_n = pn; Deliver(); Run(0.2f); CHECK(booms_n == 12);
+    }
+    role = HF_SESSION_SOLO;
+    {
+        HfPlayerEvent down = {{sizeof down, HF_ON_PLAYER_DOWN}, .local = 1, .entity = 1};
+        listeners[HF_ON_PLAYER_DOWN](MOD, &down.info, NULL);
+        CHECK(g_body == 0 && g_held == 0 && g_held_type == 0);
+        Put(1, HELLDIVER, 0, 0, 5); Hold(26, Get("heavy_laser")->entity);
+    }
+    g_test_key = 0; Run(3.1f); CHECK(!heat_live[26].locked);
     Hold(15, belt->entity); enemy = 0; Remove(26); Remove(27); Run(0.4f);
 
     Item* gat = Get("gatling_ac");

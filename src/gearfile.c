@@ -346,12 +346,15 @@ static int Property(Line* l, Item* it)
         if (l->n < 4 || l->n > 8) return Refuse(l, "burns takes EFFECT JOINT WHEN and options:", w);
         if (it->flames_n == MAX_BURNS) return Refuse(l, "too many effects on", it->key);
         Flame* f = &it->flames[it->flames_n++];
-        if (!Reference(l, 1, "EFFECT", &r) || !Text(l, 2, f->joint, sizeof f->joint)) return 0;
-        if ((f->effect = r.value) == 0) return Refuse(l, "not the number of an effect:", l->word[1]);
+        f->flash = !strcmp(l->word[1], "flash");
+        if ((!f->flash && !Reference(l, 1, "EFFECT", &r)) || !Text(l, 2, f->joint, sizeof f->joint)) return 0;
+        if (f->flash && !strcmp(f->joint, "-")) return Refuse(l, "a flash needs the joint of a muzzle on", it->key);
+        if (!f->flash && (f->effect = r.value) == 0) return Refuse(l, "not the number of an effect:", l->word[1]);
         for (f->when = 0; f->when < WHEN_COUNT; f->when++) if (!strcmp(l->word[3], when[f->when]))
         {
             if (f->when < WHEN_JUMP)
             {
+                if (f->flash) return Refuse(l, "a flash is for a burst, such as volley, not", l->word[3]);
                 int at = 4;
                 if (at + 2 <= l->n && !strcmp(l->word[at], "ahead")) { if (!Floats(l, at + 1, 1, 0.5, 60, &f->ahead)) return 0; at += 2; }
                 if (f->when == WHEN_FIRES && at + 2 <= l->n && !strcmp(l->word[at], "picked"))
@@ -515,11 +518,37 @@ static int Property(Line* l, Item* it)
         if (l->n < 9 || a->rate > 0.0f) return Refuse(l, "a watch is, once: watch YAW PITCH MUZZLE ROUND A_MINUTE METRES DEGREES AMMO, not", w);
         if (!Text(l, 1, a->yaw, sizeof a->yaw) || !Text(l, 2, a->pitch, sizeof a->pitch) || !Text(l, 3, a->muzzle, sizeof a->muzzle) || !Reference(l, 4, "PROJECTILE", &a->round)) return 0;
         if (!Floats(l, 5, 1, 1, 1200, &a->rate) || !Floats(l, 6, 1, 5, 200, &a->range) || !Floats(l, 7, 1, 1, 180, &a->arc) || !Number(l, 8, 1, 100000, &ammo)) return 0;
-        a->ammo = (int)ammo; a->arc *= 0.0174533f;
+        a->ammo = (int)ammo; a->arc *= 0.0174533f; a->burst = 7; a->pause = 0.7f;
         for (int i = 9; i < l->n; i++)
             if (!strcmp(l->word[i], "driver")) a->driver = 1;
             else if (!strcmp(l->word[i], "dug")) a->dug = 1;
-            else return Refuse(l, "a watch ends in driver or dug, not", l->word[i]);
+            else if (!strcmp(l->word[i], "worn")) a->worn = 1;
+            else if (!strcmp(l->word[i], "burst") && i + 2 < l->n)
+            {
+                if (!Number(l, i + 1, 1, 100, &ammo) || !Floats(l, i + 2, 1, 0.1, 30, &a->pause)) return 0;
+                a->burst = (int)ammo; i += 2;
+            }
+            else return Refuse(l, "a watch ends in driver, dug, worn or burst SHOTS SECONDS, not", l->word[i]);
+        return 1;
+    }
+    if (IS("suit", OF(K_PART)))
+    {
+        Ref r = {0};
+        if (WRONG) return 0;
+        if ((l->n != 3 && l->n != 4) || it->suit_on > 0.0f) return Refuse(l, "a suit is, once: suit SECONDS_ON SECONDS_OFF [SOUND_WEAPON], not", w);
+        if (!Floats(l, 1, 1, 0.2, 20, &it->suit_on) || !Floats(l, 2, 1, 0.2, 20, &it->suit_off) || (l->n == 4 && !Reference(l, 3, "ENTITY", &r))) return 0;
+        it->suit_sound = r.value;
+        return 1;
+    }
+    if (IS("suit_piece", OF(K_PART)))
+    {
+        Piece* a = &it->pieces[it->pieces_n];
+        if (WRONG) return 0;
+        if (l->n != 4 || it->suit_on <= 0.0f || it->pieces_n == MAX_PIECES) return Refuse(l, "after a suit line, up to 40 of: suit_piece NAME ORDER BONE, not", w);
+        if (!Text(l, 1, a->name, sizeof a->name) || !Number(l, 2, 0, 40, &v)) return 0;
+        a->order = (int)v;
+        if ((a->bone = SuitBone(l->word[3])) < 0) return Refuse(l, "not a bone a piece can move with:", l->word[3]);
+        it->pieces_n++;
         return 1;
     }
     if (IS("swap_key", ENTITIES))

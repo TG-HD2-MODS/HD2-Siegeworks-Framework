@@ -175,8 +175,8 @@ static int LeftOut(const char* list, const char* key)
 /* off.txt can also name a word, as word:watch, which then does nothing on any of the gear. */
 static void WordsOff(const HfApi* hf, HfMod* mod, const char* list)
 {
-    static const char* const words[] = {"word:view", "word:watch", "word:stance", "word:barrage", "word:heat", "word:slam", "word:burns"};
-    for (int w = 0; w < 7; w++)
+    static const char* const words[] = {"word:view", "word:watch", "word:stance", "word:barrage", "word:heat", "word:slam", "word:burns", "word:suit"};
+    for (int w = 0; w < 8; w++)
     {
         if (!LeftOut(list, words[w])) continue;
         hf->log(mod, "%s: off, it is in off.txt", words[w]);
@@ -191,7 +191,8 @@ static void WordsOff(const HfApi* hf, HfMod* mod, const char* list)
             case 3: it->barrage.key = 0; break;
             case 4: it->heat = (Heat){0}; break;
             case 5: it->slam = (Ref){0}; break;
-            default: it->flames_n = 0; break;
+            case 6: it->flames_n = 0; break;
+            default: it->pieces_n = 0; it->watch.rate *= !it->watch.worn; break;
             }
         }
     }

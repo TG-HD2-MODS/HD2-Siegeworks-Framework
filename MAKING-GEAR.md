@@ -77,7 +77,7 @@ A field is a record and its field, such as `WeaponMagazine.capacity`. The third 
 | `own_look` | use the part's own model, with the same mod id and key as the part. Choose either this or `model` |
 | `own_look @PART` | wear the model of another part of the file, which must stand above it |
 | `view BACK UP WIDER` | move the camera for whoever drives this: metres back and up (0 to 30 each) and a factor on the field of view (0.5 to 2), such as `view 3 1 1.15`. It keeps looking at the same point ahead |
-| `watch YAW PITCH MUZZLE ROUND A_MINUTE METRES DEGREES AMMO [driver] [dug]` | a gun that finds, follows and fires at enemies by itself, in bursts, and holds its fire for teammates. YAW, PITCH and MUZZLE are joints of yours, each on the one before. DEGREES is how far it turns to each side, 180 for all around. `driver`: only while someone sits in it. `dug`: only while it is dug in. Such as `watch gyaw gpitch gmuz @slug 420 60 180 600 driver` |
+| `watch YAW PITCH MUZZLE ROUND A_MINUTE METRES DEGREES AMMO [driver] [dug] [worn] [burst SHOTS SECONDS]` | a gun that finds, follows and fires at enemies by itself, in bursts, and holds its fire for teammates. YAW, PITCH and MUZZLE are joints of yours, each on the one before. DEGREES is how far it turns to each side, 180 for all around. `driver`: only while someone sits in it. `dug`: only while it is dug in. `worn`: the shoulder gun of a `suit`, see there. `burst`: SHOTS in a row, then a pause of SECONDS (7 and 0.7 if you leave it out). For its flash and sound add `burns flash MUZZLE volley WEAPON`. Such as `watch gyaw gpitch gmuz @slug 420 60 180 600 driver` |
 | `model ENTITY` | the model of another entity, for aircraft. Ground vehicles ignore it |
 | `clip N`, `spare N` | the most rounds in the magazine, and spare magazines. For guns whose magazine is a part the player picks, where no field sets it |
 | `swap TEXT ROUND SECONDS COST [reach METRES] [as ENTITY \| sounds START STOP]` | a weapon this arm or gun changes to: the seconds between its shots and the rounds each one takes. SDK 23 uses the base firing pace for all rounds unless `paced` is set. `reach`: moves the firing joint forward (or back, -10 to 10 m) while selected. `as ENTITY` or `sounds START STOP`: swaps sound, flash, casings and shockwave via a private copy of `ProjectileWeaponRecord` (never touching the game's record); `sounds` sets two Wwise loop event IDs and clears single-shot sound, flash, casings and shockwave for spray bases that have none. Up to 5 |
@@ -98,6 +98,8 @@ A field is a record and its field, such as `WeaponMagazine.capacity`. The third 
 | `feeds METRES SECONDS SHARE TIMES` | fills up the gun of a player who stands close. A full gun costs nothing |
 | `solid X Y Z WIDE DEEP HIGH TURN` | a solid box, in metres from its middle, put up once it stands still |
 | `armor SHARE`, `slow SHARE` | for a backpack: what is left of the damage and of the sprint |
+| `suit SECONDS_ON SECONDS_OFF [SOUND_WEAPON]` | a backpack that unfolds into armor over the whole body when it is put on, and folds back when it comes off. See "A suit" below. SOUND_WEAPON: the weapon whose draw and holster sounds it makes |
+| `suit_piece NAME ORDER BONE` | after `suit`, up to 40 of them: a piece of it. Pieces unfold by ORDER, 0 first. BONE is what it moves with |
 | `wears MODEL NODE X Y Z TURN SIZE` | a model of yours that moves with a node of it (`-` for the whole) |
 | `untag TAG` | takes a tag of its base off, such as `NO_KILL_CREDIT` |
 | `bare [magazine muzzle optic underbarrel]` | guns only. Remove the named attachments from the base gun. `bare` alone removes all four. |
@@ -117,7 +119,18 @@ The gunner of a stand-alone HMG emplacement can use `swap` and `swap_key` and se
 
 `burns EFFECT JOINT EVENT SOUND_WEAPON` plays a short particle burst and the stock weapon's single-shot sound when a jump starts (`jump`), a hard landing triggers a strike (`slam`), digging in begins (`dig`), each shot of a barrage leaves (`volley`), or the gun vents (`vent`). Use `-` for the root. Hold the packages for the particles and sound. Each machine plays the sound once, from the gear. The log gives both playback handles, with zero for a refusal.
 
-These forms use the existing `word:barrage`, `word:stance` and `word:burns` switches. Turning off the backpack stance leaves the pack's normal sprint speed and protection.
+These forms use the existing `word:barrage`, `word:stance`, `word:burns` and `word:suit` switches. Turning off the backpack stance leaves the pack's normal sprint speed and protection.
+
+`burns flash JOINT WHEN WEAPON`, with one of the bursts above (`volley` is also each shot of a `watch` gun), shows the WEAPON's own muzzle flash at the joint in place of an effect. `muzzle` stands for the joint the gun fires from. Several lines for the same burst make one sound, that of the first.
+
+#### A suit
+
+A `suit` is a backpack part with a model of its own (`own_look`). For each `suit_piece NAME` the model has two joints on `boss`:
+
+- `suit_NAME`: where the piece rests, folded in the pack, at size 1. The piece's mesh rides on it, small enough to fit in the pack.
+- `worn_NAME`: where the piece belongs on the body, as the body stands in its bind pose (feet on 0, facing +y, metres), with the size it has there. For a piece that is packed at 0.42 of its size that is 1/0.42.
+
+The bones: `head`, `chest`, `spine1`, `spine2`, `boss` (the hips), and with `l_` or `r_` in front `shoulder`, `elbow`, `hand`, `thigh`, `knee`, `foot`, `ball`. Pieces for the front of the chest and the head swing over the head, the others around their side. The wearer does not see a piece that is within 0.42 m of their own camera, so the sights stay free. `armor` counts for as much of the suit as is closed. A `watch ... worn` gun is up while the suit is closed and its wearer stands or crouches on the ground. It then holds its fire for the wearer's head and for teammates. With the Jump Pack as the base, the jump is the game's own and `scale Jumppack...` changes it.
 
 A watch gun gives its round 30 loading attempts, half a second apart. If the package is still loading, that gun stops and logs the answer code.
 

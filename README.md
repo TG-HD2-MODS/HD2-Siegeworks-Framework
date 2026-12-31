@@ -1,6 +1,6 @@
 # Siegeworks
 
-Pre-Release Build 12
+Pre-Release Build 13
 
 Runs heavy gear for Helldivers 2 that is written in plain text files. HellForge can add weapons, vehicles and stratagems. Siegeworks adds what it has no call for: arms that swap weapons, jump jets, legs that brace for a shot, bombs that stick, strikes on a timer, solid walls, worn plates, extra seats on vehicles, and weapons with a model and moving parts of their own.
 
@@ -24,7 +24,7 @@ They only do something while you use gear that has the feature, and never while 
 
 ## Leaving something out
 
-If one piece of gear gives trouble, it can be left out without touching the mod. Make the file `%LOCALAPPDATA%\HellForgeSiegeworks\off.txt` and write its name from `gear.txt` in it, one a line, such as `jump_mech`. What needs it is left out too. In co-op everyone needs the same list. Also there: a word for the whole of the gear, `word:view` (cameras), `word:watch` (guns that aim by themselves), `word:stance` (digging in), `word:volley`, `word:heat`, `word:slam` or `word:burns` (fire and smoke). And another key for one of these: `key:T=Y` makes Y do what T does.
+If one piece of gear gives trouble, it can be left out without touching the mod. Make the file `%LOCALAPPDATA%\HellForgeSiegeworks\off.txt` and write its name from `gear.txt` in it, one a line, such as `jump_mech`. What needs it is left out too. In co-op everyone needs the same list. Also there: a word for the whole of the gear, `word:view` (cameras), `word:watch` (guns that aim by themselves), `word:stance` (digging in), `word:barrage`, `word:heat`, `word:slam`, `word:suit` (armor that unfolds) or `word:burns` (fire, smoke and flashes). And another key for one of these: `key:T=Y` makes Y do what T does.
 
 ## When something is wrong
 
@@ -55,4 +55,5 @@ The gear and the models are in [Helldiver Super Heavy Weaponry Overhaul](https:/
 - Made by TG.
 - The solid walls come from the [Developer Section](https://github.com/riggs11/deck-crew-developer-section) by **Riggs**, its original author, and the **Deck Crew Modding Team**: one hidden box stretched to size. This is a modified version of that part, not the original. See LICENSE and NOTICE.
 - How a mech is made to leave the ground was learned from [EXOLab](https://www.nexusmods.com/helldivers2/mods/18972).
+- The suit follows **EXO-K Destrier**, and the guns that aim by themselves and their muzzle flashes follow **Backtalk**, both by **Cookie-oven** from [CookiesJar](https://cookie-oven.github.io/cookies-jar/index.html) (GPL-3.0).
 - Runs on HellForge.

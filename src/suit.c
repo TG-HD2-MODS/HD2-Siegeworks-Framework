@@ -1,0 +1,361 @@
+/* A pack that turns into armor over the whole body: put on, its pieces unfold one after the other and then move with the bones of who
+ * wears it; taken off, they fold back into the pack. After EXO-K Destrier by Cookie-oven (CookiesJar): the bones and where they are in
+ * the body's bind pose, placing pieces in the step before the picture is drawn, and keeping the last pose of a pack that comes off. */
+#include "works.h"
+#include <stdatomic.h>
+
+#define SUITS 8
+#define LOOK_EVERY 0.1f
+#define NEAR_EYE 0.42f   /* metres: a piece this close to the camera is not shown, so it can't cover the sights */
+#define GONE 0.001f
+#define CHEST 18
+
+typedef struct Xf { float r[3][3], t[3]; } Xf; /* row vectors: p' = p * r + t */
+/* The Helldiver's bones: the inverse of where each is in the bind pose, facing +y, feet on 0. */
+static const struct Bone { const char* name; uint32_t id; Xf unbind; } kBones[] = {
+    {"head", 0x8c5570c9u, {{{0.0f, -1.0f, 0.0f}, {0.00813f, 0.0f, -0.99997f}, {0.99997f, 0.0f, 0.00813f}}, {-1.69049f, 0.0f, -0.03881f}}},
+    {"l_shoulder", 0x03752c98u, {{{-0.8657f, -0.057f, -0.49731f}, {0.04942f, -0.99837f, 0.02839f}, {-0.49812f, -0.0f, 0.86711f}}, {0.55598f, -0.08074f, -1.38108f}}},
+    {"r_shoulder", 0x1620b2ceu, {{{0.86568f, -0.057f, 0.49735f}, {0.04942f, 0.99837f, 0.02839f}, {-0.49816f, 0.0f, 0.86709f}}, {0.55604f, 0.08074f, -1.38106f}}},
+    {"l_elbow", 0x1ca2cd66u, {{{-0.6413f, -0.5694f, -0.51431f}, {0.67526f, -0.73713f, -0.0259f}, {-0.36437f, -0.3639f, 0.85721f}}, {0.21581f, 0.17301f, -1.37894f}}},
+    {"r_elbow", 0x31e34dacu, {{{0.64132f, -0.48792f, 0.59215f}, {0.67525f, 0.72539f, -0.13361f}, {-0.36435f, 0.48554f, 0.79467f}}, {0.21578f, -0.37295f, -1.33771f}}},
+    {"l_thigh", 0x8e1c9de6u, {{{-0.13386f, -0.13675f, 0.98152f}, {-0.03614f, 0.99045f, 0.13307f}, {-0.99034f, -0.01766f, -0.13752f}}, {0.92024f, 0.02351f, 0.2174f}}},
+    {"r_thigh", 0x748f4281u, {{{0.13386f, 0.13675f, 0.98152f}, {-0.03614f, 0.99045f, -0.13307f}, {-0.99034f, -0.01766f, 0.13752f}}, {0.92024f, 0.02351f, -0.2174f}}},
+    {"l_knee", 0x8fd2dfecu, {{{-0.10873f, -0.15747f, 0.98152f}, {-0.20359f, 0.96997f, 0.13307f}, {-0.973f, -0.18536f, -0.13752f}}, {0.47963f, 0.10639f, 0.2174f}}},
+    {"r_knee", 0x3ac8154au, {{{0.10873f, 0.15747f, 0.98152f}, {-0.20359f, 0.96997f, -0.13307f}, {-0.973f, -0.18536f, 0.13752f}}, {0.47963f, 0.10639f, -0.2174f}}},
+    {"l_hand", 0x5c0c68d3u, {{{-0.6413f, -0.5694f, -0.51431f}, {0.67526f, -0.73713f, -0.0259f}, {-0.36437f, -0.3639f, 0.85721f}}, {-0.07155f, 0.17301f, -1.37894f}}},
+    {"r_hand", 0x248004f5u, {{{0.64132f, -0.48792f, 0.59215f}, {0.67525f, 0.72539f, -0.13361f}, {-0.36435f, 0.48554f, 0.79467f}}, {-0.07158f, -0.37313f, -1.33872f}}},
+    {"l_foot", 0x8eb19d6au, {{{-0.01942f, -0.9997f, -0.0148f}, {0.7182f, -0.02424f, 0.69542f}, {-0.69557f, 0.00288f, 0.71846f}}, {0.15316f, -0.19392f, 0.00404f}}},
+    {"r_foot", 0x46ddad11u, {{{0.01942f, 0.9997f, -0.0148f}, {0.7182f, -0.02424f, -0.69542f}, {-0.69557f, 0.00288f, -0.71846f}}, {0.15316f, -0.19392f, -0.00404f}}},
+    {"l_ball", 0xecd5bb39u, {{{-0.0243f, -0.9997f, 0.00241f}, {0.99952f, -0.02424f, 0.01931f}, {-0.01925f, 0.00288f, 0.99981f}}, {-0.01555f, -0.19392f, -0.0078f}}},
+    {"r_ball", 0x68bbeb52u, {{{0.0243f, 0.9997f, 0.00241f}, {0.99952f, -0.02424f, -0.01931f}, {-0.01925f, 0.00288f, -0.99981f}}, {-0.01555f, -0.19392f, 0.0078f}}},
+    {"boss", 0x9b115563u, {{{1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 1.0f}}, {0.0f, 0.02145f, -0.97347f}}},
+    {"spine1", 0x58d886fbu, {{{0.0f, -1.0f, 0.0f}, {0.17129f, 0.0f, -0.98522f}, {0.98522f, 0.0f, 0.17129f}}, {-0.95541f, 0.0f, -0.18788f}}},
+    {"spine2", 0x5a4bbaa2u, {{{0.0f, 1.0f, 0.0f}, {-0.22127f, 0.0f, 0.97521f}, {0.97521f, 0.0f, 0.22127f}}, {-1.13194f, 0.0f, -0.26868f}}},
+    {"chest", 0x37ef0820u, {{{0.0f, 1.0f, 0.0f}, {-0.05716f, 0.0f, 0.99836f}, {0.99836f, 0.0f, 0.05716f}}, {-1.34322f, 0.0f, -0.04749f}}},
+};
+#define BONES ((int)(sizeof kBones / sizeof kBones[0]))
+
+/* What the update thread says. entity is written last, and cleared first. */
+typedef struct Slot { _Atomic uint32_t entity, unit, body; _Atomic int worn, local; _Atomic float closed; const Item* item; uint32_t wearer; int said; float since; } Slot;
+static Slot g_slots[SUITS];
+static _Atomic uint32_t g_clock; /* microseconds of game time */
+/* What only the render thread touches. */
+typedef struct Drawn
+{
+    uint32_t entity, unit, body, clock;
+    int bound, node[MAX_PIECES], from[MAX_PIECES], bone[BONES], have[MAX_PIECES], worn, still, tries;
+    Xf fold[MAX_PIECES], bind[MAX_PIECES], last[MAX_PIECES];
+    float blend[MAX_PIECES], turn[MAX_PIECES][4], since;
+} Drawn;
+static Drawn g_drawn[SUITS];
+static int LastOrder(const Item* it) { int most = 0; for (int i = 0; i < it->pieces_n; i++) if (it->pieces[i].order > most) most = it->pieces[i].order; return most; }
+
+int SuitBone(const char* name)
+{
+    for (int i = 0; i < BONES; i++) if (!strcmp(kBones[i].name, name)) return i;
+    return -1;
+}
+
+/* ---- poses */
+static void World(const float w[16], Xf* o) { for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) o->r[i][j] = w[4 * i + j]; memcpy(o->t, w + 12, 12); }
+static void Local(const float l[16], Xf* o) { for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) o->r[i][j] = l[3 * i + j] * l[12 + i]; memcpy(o->t, l + 9, 12); }
+static void Mul(const Xf* a, const Xf* b, Xf* o)
+{
+    Xf c;
+    for (int j = 0; j < 3; j++)
+    {
+        for (int i = 0; i < 3; i++) c.r[i][j] = a->r[i][0] * b->r[0][j] + a->r[i][1] * b->r[1][j] + a->r[i][2] * b->r[2][j];
+        c.t[j] = a->t[0] * b->r[0][j] + a->t[1] * b->r[1][j] + a->t[2] * b->r[2][j] + b->t[j];
+    }
+    *o = c;
+}
+static int Inverse(const Xf* a, Xf* o)
+{
+    const float (*m)[3] = a->r;
+    Xf v;
+    float det = 0.0f;
+    for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) v.r[j][i] = m[(i + 1) % 3][(j + 1) % 3] * m[(i + 2) % 3][(j + 2) % 3] - m[(i + 1) % 3][(j + 2) % 3] * m[(i + 2) % 3][(j + 1) % 3];
+    for (int j = 0; j < 3; j++) det += m[0][j] * v.r[j][0];
+    if (!isfinite(det) || fabsf(det) < 1e-10f) return 0;
+    for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) v.r[i][j] /= det;
+    for (int j = 0; j < 3; j++) v.t[j] = -(a->t[0] * v.r[0][j] + a->t[1] * v.r[1][j] + a->t[2] * v.r[2][j]);
+    *o = v;
+    return 1;
+}
+static int Sound(const Xf* a) { float all = 0.0f; for (int j = 0; j < 3; j++) { all += a->t[j]; for (int i = 0; i < 3; i++) all += a->r[i][j]; } return isfinite(all); }
+/* Its size, and its turn as a quaternion. 0: it has none. */
+static int Split(const Xf* a, float* size, float q[4])
+{
+    float r[3][3], n[3];
+    for (int i = 0; i < 3; i++)
+    {
+        n[i] = sqrtf(a->r[i][0] * a->r[i][0] + a->r[i][1] * a->r[i][1] + a->r[i][2] * a->r[i][2]);
+        if (!(n[i] > 1e-6f)) return 0;
+        for (int j = 0; j < 3; j++) r[i][j] = a->r[i][j] / n[i];
+    }
+    *size = (n[0] + n[1] + n[2]) / 3.0f;
+    const float w = 1.0f + r[0][0] + r[1][1] + r[2][2], x = 1.0f + r[0][0] - r[1][1] - r[2][2], y = 1.0f - r[0][0] + r[1][1] - r[2][2], z = 1.0f - r[0][0] - r[1][1] + r[2][2];
+    if (w >= x && w >= y && w >= z) { q[0] = w; q[1] = r[1][2] - r[2][1]; q[2] = r[2][0] - r[0][2]; q[3] = r[0][1] - r[1][0]; }
+    else if (x >= y && x >= z) { q[0] = r[1][2] - r[2][1]; q[1] = x; q[2] = r[0][1] + r[1][0]; q[3] = r[2][0] + r[0][2]; }
+    else if (y >= z) { q[0] = r[2][0] - r[0][2]; q[1] = r[0][1] + r[1][0]; q[2] = y; q[3] = r[1][2] + r[2][1]; }
+    else { q[0] = r[0][1] - r[1][0]; q[1] = r[2][0] + r[0][2]; q[2] = r[1][2] + r[2][1]; q[3] = z; }
+    const float l = sqrtf(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+    if (!(l > 1e-6f)) return 0;
+    for (int k = 0; k < 4; k++) q[k] /= l;
+    return 1;
+}
+static void Join(const float q[4], float size, Xf* o)
+{
+    const float w = q[0], x = q[1], y = q[2], z = q[3];
+    const float r[3][3] = {{1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w)}, {2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w)}, {2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y)}};
+    for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) o->r[i][j] = r[i][j] * size;
+}
+
+/* From a to b: along a bow through `past` (NULL: straight), turning the way it began to. was: the end turn of the frame before, so a
+ * half turn never changes its mind when the body moves. */
+int SuitBlend(const float a[12], const float b[12], const float* past, float s, float was[4], float out[12])
+{
+    Xf from, to, o;
+    float q0[4], q1[4], q[4], size0, size1, dot = 0.0f, keep = 0.0f, length = 0.0f;
+    memcpy(&from, a, sizeof from); memcpy(&to, b, sizeof to);
+    if (!Split(&from, &size0, q0) || !Split(&to, &size1, q1)) return 0;
+    for (int k = 0; k < 4; k++) { dot += q0[k] * q1[k]; keep += was[k] * q1[k]; }
+    if (keep != 0.0f ? keep < 0.0f : dot < 0.0f) { dot = -dot; for (int k = 0; k < 4; k++) q1[k] = -q1[k]; }
+    memcpy(was, q1, 4 * sizeof(float));
+    const float angle = acosf(fmaxf(-1.0f, fminf(1.0f, dot))), sine = sinf(angle);
+    float k0 = 1.0f - s, k1 = s;
+    if (sine > 0.01f) { k0 = sinf(k0 * angle) / sine; k1 = sinf(k1 * angle) / sine; }
+    for (int k = 0; k < 4; k++) { q[k] = k0 * q0[k] + k1 * q1[k]; length += q[k] * q[k]; }
+    if (!(length > 1e-6f)) memcpy(q, s < 0.5f ? q0 : q1, sizeof q), length = 1.0f;
+    length = sqrtf(length);
+    for (int k = 0; k < 4; k++) q[k] /= length;
+    Join(q, size0 + (size1 - size0) * s, &o);
+    for (int k = 0; k < 3; k++) o.t[k] = past == NULL ? from.t[k] + (to.t[k] - from.t[k]) * s : (1 - s) * (1 - s) * from.t[k] + 2 * s * (1 - s) * past[k] + s * s * to.t[k];
+    if (!Sound(&o)) return 0;
+    memcpy(out, &o, sizeof o);
+    return 1;
+}
+
+/* ---- the picture's side */
+static int Bind(HfMod* mod, Drawn* d, const Item* it)
+{
+    HfFn_UnitHasNode has = hf_fn_UnitHasNode(mod);
+    HfFn_UnitNode node = hf_fn_UnitNode(mod);
+    HfFn_UnitLocalPose local = hf_fn_UnitLocalPose(mod);
+    HfFn_UnitWorldPose world = hf_fn_UnitWorldPose(mod);
+    Xf root, unroot, at;
+    const float* p = world(d->unit, 0);
+    if (p == NULL) return 0;
+    World(p, &root);
+    if (!Inverse(&root, &unroot)) return 0;
+    for (int i = 0; i < it->pieces_n; i++)
+    {
+        char name[72];
+        snprintf(name, sizeof name, "suit_%s", it->pieces[i].name);
+        const uint32_t moves = JointId(mod, name);
+        snprintf(name, sizeof name, "worn_%s", it->pieces[i].name);
+        const uint32_t stands = JointId(mod, name);
+        d->node[i] = -1;
+        if (!has(d->unit, moves) || !has(d->unit, stands)) { if (d->tries == 120) HF_API(mod)->log(mod, "%s: piece %s does NOT move, the model has no suit_ or worn_ joint for it", it->key, it->pieces[i].name); if (d->tries++ < 120) return 0; continue; }
+        const int a = (int)node(d->unit, moves), b = (int)node(d->unit, stands);
+        const float *folded = local(d->unit, a), *worn;
+        if (folded == NULL) return 0;
+        Local(folded, &d->fold[i]);
+        if ((worn = world(d->unit, b)) == NULL) return 0;
+        World(worn, &at);
+        Mul(&at, &unroot, &d->bind[i]);
+        if (!Sound(&d->bind[i])) return 0;
+        d->node[i] = a; d->from[i] = b;
+    }
+    return d->bound = 1;
+}
+
+/* The way round the body: over the head for what closes at the front of the chest and head, else around the side it belongs to. */
+static int Past(const float at[3], float past[3])
+{
+    if (at[1] < -0.1f && fabsf(at[0]) < 0.05f) return 0; /* on the back already */
+    past[0] = 0.0f; past[1] = at[1] + 0.25f; past[2] = 2.6f;
+    if (fabsf(at[0]) < 0.05f && at[2] > 1.3f) return 1;
+    past[0] = at[0] < -0.05f ? -0.8f : 0.8f;
+    past[1] = -0.2f;
+    past[2] = (1.28f + at[2]) * 0.5f;
+    return 1;
+}
+
+static void Draw(HfMod* mod, Slot* s, Drawn* d)
+{
+    const uint32_t entity = s->entity;
+    if (entity == 0) { d->entity = 0; return; }
+    if (d->entity != entity) { memset(d, 0, sizeof *d); d->entity = entity; d->clock = g_clock; }
+    const Item* it = s->item;
+    HfFn_UnitFromHandle find = hf_fn_UnitFromHandle(mod);
+    HfFn_UnitWorldPose world = hf_fn_UnitWorldPose(mod);
+    HfFn_UnitLocalPose local = hf_fn_UnitLocalPose(mod);
+    HfFn_UnitSetLocalPose place = hf_fn_UnitSetLocalPose(mod);
+    HfFn_UnitHasNode has = hf_fn_UnitHasNode(mod);
+    HfFn_UnitNode node = hf_fn_UnitNode(mod);
+    HfFn_UpdateUnit update = hf_fn_UpdateUnit(mod);
+    HfFn_MainWorld main_world = hf_fn_MainWorld(mod);
+    const uint32_t unit = s->unit, now = g_clock;
+    if (!find || !world || !local || !place || !has || !node || !update || !main_world || unit == 0 || find(unit) == NULL) return;
+    void* const all = main_world();
+    if (all == NULL) return;
+    if (d->unit != unit) { d->unit = unit; d->bound = d->tries = 0; }
+    if (!d->bound && !Bind(mod, d, it)) return;
+    const float dt = fminf(0.1f, (float)(now - d->clock) * 1e-6f);
+    d->clock = now;
+
+    /* the bones, if someone wears it */
+    Xf root, unroot, moved[BONES];
+    int ok[BONES] = {0}, live = 0;
+    const float* p = world(unit, 0);
+    if (p == NULL) return;
+    World(p, &root);
+    if (!Inverse(&root, &unroot)) return;
+    const uint32_t body = s->body;
+    if (body != 0 && find(body) != NULL)
+        for (int b = 0; b < BONES; b++)
+        {
+            Xf bone;
+            if (d->body != body) d->bone[b] = -1;
+            if (d->bone[b] < 0 && has(body, kBones[b].id)) d->bone[b] = (int)node(body, kBones[b].id);
+            if (d->bone[b] < 0 || (p = world(body, d->bone[b])) == NULL) continue;
+            World(p, &bone);
+            Mul(&kBones[b].unbind, &bone, &moved[b]);
+            ok[b] = Sound(&moved[b]);
+            live += ok[b];
+        }
+    d->body = body;
+    const int worn = s->worn && live > 0;
+    if (worn != d->worn) { d->worn = worn; d->since = 0.0f; d->still = 0; }
+    else d->since += dt;
+    if (d->still > 2) return; /* folded away */
+
+    float eye[3], dir[3], sum = 0.0f;
+    const int looks = s->local && worn && ViewLook(mod, eye, dir);
+    const float all_time = worn ? it->suit_on : it->suit_off, each = all_time * (worn ? 0.3f : 0.45f);
+    const int most = LastOrder(it);
+    for (int i = 0; i < it->pieces_n; i++)
+    {
+        const Piece* piece = &it->pieces[i];
+        const float part = most > 0 ? (float)piece->order / (float)most : 0.0f, begin = (all_time - each) * (worn ? part : 1.0f - part);
+        if (d->blend[i] <= 0.0f) memset(d->turn[i], 0, sizeof d->turn[i]);
+        if (d->since > begin) d->blend[i] = fmaxf(0.0f, fminf(1.0f, d->blend[i] + (worn ? dt : -dt) / each));
+        sum += d->blend[i];
+        if (d->node[i] < 0) continue;
+        Xf parent, unparent, stands, folded, target, out;
+        const float *here = local(unit, d->from[i]), *there;
+        if (here == NULL) continue;
+        Local(here, &stands);
+        if ((there = world(unit, d->from[i])) == NULL) continue;
+        World(there, &parent);
+        if (!Inverse(&stands, &stands)) continue;
+        Mul(&stands, &parent, &parent);
+        if (!Inverse(&parent, &unparent)) continue;
+        Mul(&d->fold[i], &parent, &folded);
+        float blend = d->blend[i];
+        if (ok[piece->bone]) { Mul(&d->bind[i], &moved[piece->bone], &target); Mul(&target, &unroot, &d->last[i]); d->have[i] = 1; }
+        else if (d->have[i]) Mul(&d->last[i], &root, &target);
+        else { target = folded; blend = 0.0f; }
+        float past[3];
+        const int bow = ok[CHEST] && Past(d->bind[i].t, past);
+        if (bow) { Xf way = moved[CHEST]; const float w[3] = {past[0], past[1], past[2]}; for (int k = 0; k < 3; k++) past[k] = w[0] * way.r[0][k] + w[1] * way.r[1][k] + w[2] * way.r[2][k] + way.t[k]; }
+        blend = blend * blend * (3.0f - 2.0f * blend);
+        if (blend >= 1.0f) out = target;
+        else if (!SuitBlend((const float*)&folded, (const float*)&target, bow ? past : NULL, blend, d->turn[i], (float*)&out)) out = folded;
+        float size = 1.0f, set[16] = {0};
+        if (looks && hypotf(hypotf(out.t[0] - eye[0], out.t[1] - eye[1]), out.t[2] - eye[2]) < NEAR_EYE) size = GONE;
+        Mul(&out, &unparent, &out);
+        int good = Sound(&out);
+        for (int r = 0; r < 3 && good; r++)
+        {
+            const float n = sqrtf(out.r[r][0] * out.r[r][0] + out.r[r][1] * out.r[r][1] + out.r[r][2] * out.r[r][2]);
+            good = n > 1e-6f;
+            for (int k = 0; k < 3 && good; k++) set[3 * r + k] = out.r[r][k] / n;
+            set[9 + r] = out.t[r]; set[12 + r] = n * size;
+        }
+        if (good) place(unit, d->node[i], set);
+    }
+    s->closed = it->pieces_n > 0 ? sum / (float)it->pieces_n : 0.0f;
+    d->still = !worn && sum == 0.0f ? d->still + 1 : 0;
+    update(all, find(unit));
+}
+void SuitsDraw(HfMod* mod) { for (int i = 0; i < SUITS; i++) Draw(mod, &g_slots[i], &g_drawn[i]); }
+
+/* ---- the game's side */
+static Slot* SlotOf(uint32_t pack) { for (int i = 0; i < SUITS && pack != 0; i++) if (g_slots[i].entity == pack) return &g_slots[i]; return NULL; }
+float SuitClosed(uint32_t pack) { const Slot* s = SlotOf(pack); return s != NULL ? s->closed : 0.0f; }
+uint32_t SuitWearer(uint32_t pack, uint32_t* unit)
+{
+    const Slot* s = SlotOf(pack);
+    if (s == NULL || !s->worn) return 0;
+    if (unit != NULL) *unit = s->body;
+    return s->wearer;
+}
+
+static uint32_t Wearer(HfMod* mod, const Track* t)
+{
+    HfFoundEntity found[8];
+    float at[3];
+    if (g_body != 0 && WornBy(mod, g_body) == t->entity) return g_body;
+    if (!Facing(mod, t->unit, at, NULL)) return 0;
+    HfEntityQuery q = {.size = sizeof q, .sides = HF_FIND_FRIENDLY, .centre = {at[0], at[1], at[2]}, .radius = 4.0f, .resource = HELLDIVER};
+    const uint32_t n = HF_API(mod)->find_entities(mod, &q, found, 8);
+    for (uint32_t i = 0; i < n && i < 8; i++) if (found[i].entity != g_body && found[i].health > 0 && WornBy(mod, found[i].entity) == t->entity) return found[i].entity;
+    return 0;
+}
+/* The sound a weapon of the game makes when it is drawn or put away. */
+static void Clank(HfMod* mod, const Slot* s, int away)
+{
+    const HfField field[2] = {HF_FIELD(Equipment, switch_wield_audio_event), HF_FIELD(Equipment, switch_holster_audio_event)};
+    HfLiveValue v;
+    if (s->item->suit_sound == 0 || HF_API(mod)->get_live(mod, s->item->suit_sound, &field[away], &v) || v.now.type != HF_TYPE_U32 || !(v.now.number >= 1)) return;
+    UnitSound(mod, s->unit, (uint32_t)v.now.number);
+}
+
+void SuitsTick(HfMod* mod, float dt)
+{
+    static float clock;
+    g_clock += (uint32_t)(dt * 1e6f);
+    const int look = (clock += dt) >= LOOK_EVERY;
+    if (look) clock = 0.0f;
+    for (int i = 0; i < SUITS; i++)
+    {
+        Slot* s = &g_slots[i];
+        if (s->entity == 0) continue;
+        const Track* t = TrackOf(s->entity);
+        if (t == NULL || t->item != s->item) { s->entity = 0; continue; }
+        const int open = s->closed <= 0.0f, shut = s->closed >= 1.0f;
+        if (s->said == 0 && s->worn && !open) { s->said = 1; Clank(mod, s, 0); HF_API(mod)->log(mod, "%s: closes around %u%s", t->item->key, s->wearer, s->local ? ", you" : ""); }
+        else if (s->said == 1 && shut) { s->said = 2; Clank(mod, s, 1); HF_API(mod)->log(mod, "%s: closed", t->item->key); }
+        else if (s->said != 0 && !s->worn) { s->said = 0; Clank(mod, s, 0); HF_API(mod)->log(mod, "%s: folds back", t->item->key); }
+    }
+    for (int i = 0; look && i < MAX_TRACKS; i++)
+    {
+        const Track* t = &g_tracks[i];
+        if (t->entity == 0 || t->unit == 0 || t->item->pieces_n == 0) continue;
+        Slot* s = SlotOf(t->entity);
+        const uint32_t who = Wearer(mod, t);
+        uint32_t unit = 0;
+        if (who != 0) TypeOf(mod, who, &unit);
+        if (s == NULL)
+        {
+            if (who == 0) continue; /* it stands as it was made: folded */
+            for (int k = 0; k < SUITS && s == NULL; k++) if (g_slots[k].entity == 0) s = &g_slots[k];
+            if (s == NULL) continue;
+            s->item = t->item; s->closed = 0.0f; s->said = 0;
+        }
+        s->unit = t->unit; s->body = who != 0 ? unit : 0; s->local = who != 0 && who == g_body; s->wearer = who;
+        s->worn = who != 0 && unit != 0;
+        s->entity = t->entity;
+    }
+}
+void SuitsClear(void) { for (int i = 0; i < SUITS; i++) g_slots[i].entity = 0; }
+/* Where a bone is in the bind pose, for the tests. */
+void SuitBind(int bone, float world[16]);
+void SuitBind(int bone, float world[16])
+{
+    Xf x;
+    if (!Inverse(&kBones[bone].unbind, &x)) return;
+    for (int i = 0; i < 4; i++) { for (int j = 0; j < 3; j++) world[4 * i + j] = i < 3 ? x.r[i][j] : x.t[j]; world[4 * i + 3] = i == 3 ? 1.0f : 0.0f; }
+}

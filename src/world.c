@@ -112,15 +112,16 @@ void AboardTick(HfMod* mod, float dt)
     }
 }
 
-uint32_t Worn(HfMod* mod)
+uint32_t WornBy(HfMod* mod, uint32_t human)
 {
     uintptr_t m = (uintptr_t)hf_global_InventoryManager(mod);
     uint64_t records;
     uint32_t at, pack;
-    if (m == 0 || g_body == 0 || !MapFind(mod, m + 0x28, g_body, &at)) return 0;
+    if (m == 0 || human == 0 || !MapFind(mod, m + 0x28, human, &at)) return 0;
     if (!Read(mod, m + 0x50, &records, sizeof records) || !Read(mod, (uintptr_t)records + (size_t)at * 0x30u + 0x0C, &pack, sizeof pack)) return 0;
     return pack == 0xFFFFFFFFu ? 0 : pack;
 }
+uint32_t Worn(HfMod* mod) { return WornBy(mod, g_body); }
 
 int MenuOpen(HfMod* mod)
 {

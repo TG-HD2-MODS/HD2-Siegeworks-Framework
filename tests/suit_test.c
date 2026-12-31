@@ -1,0 +1,180 @@
+/* The suit by itself: a pack with the real model's joints on a body that stands, bends, jumps and drops it. It shows that the pieces
+ * end where the bones carry them, unfold in order, never jump, and are back in the pack at the end. */
+#include "works.h"
+#include <stdarg.h>
+Track g_tracks[MAX_TRACKS]; uint32_t g_body = 1;
+static HfApi api; static struct { const HfApi* hf; } object; 
+#define MOD ((HfMod*)&object)
+static int bad;
+#define CHECK(x) do { if (!(x)) { bad++; printf("FAILED line %d: %s\n", __LINE__, #x); } } while (0)
+#define NODES 128
+typedef struct Unit { uint32_t id[NODES]; int parent[NODES], n; float local[NODES][16], world[NODES][16]; } Unit;
+static Unit pack, body; static int updates, sounds; static uint32_t wears; static float eye[3] = {0, -3, 2};
+static Unit* Of(uint32_t u) { return u == 10 ? &pack : u == 11 ? &body : NULL; }
+static uint32_t Hash(const char* n) { uint32_t h = 7; while (*n) h = h * 131 + (uint8_t)*n++; return h; }
+uint32_t JointId(HfMod* m, const char* n) { return Hash(n); }
+static void* Find(uint32_t u) { return Of(u); }
+static uint8_t Has(uint32_t u, uint32_t id) { for (int i = 0; i < Of(u)->n; i++) if (Of(u)->id[i] == id) return 1; return 0; }
+static uint32_t Node(uint32_t u, uint32_t id) { for (int i = 0; i < Of(u)->n; i++) if (Of(u)->id[i] == id) return (uint32_t)i; return 0; }
+static const float* World(uint32_t u, int32_t n) { return Of(u)->world[n]; }
+static const float* Local(uint32_t u, int32_t n) { return Of(u)->local[n]; }
+static void Work(Unit* u)
+{
+    for (int i = 1; i < u->n; i++)
+    {
+        const float *l = u->local[i], *p = u->world[u->parent[i]]; float* w = u->world[i];
+        for (int r = 0; r < 4; r++) for (int c = 0; c < 4; c++) w[4 * r + c] = (l[3 * r] * p[c] + l[3 * r + 1] * p[4 + c] + l[3 * r + 2] * p[8 + c]) * (r < 3 ? l[12 + r] : 1) + (r == 3) * p[12 + c];
+    }
+}
+static void Place(uint32_t u, int32_t n, const float* p) { memcpy(Of(u)->local[n], p, 60); }
+static void Update(void* w, void* u) { updates++; Work(u); }
+static void* Main(void) { return &pack; }
+static uintptr_t Function(HfMod* m, const char* n)
+{
+    static const struct { const char* name; void* fn; } all[] = {{"UnitFromHandle", (void*)Find}, {"UnitHasNode", (void*)Has}, {"UnitNode", (void*)Node}, {"UnitWorldPose", (void*)World}, {"UnitLocalPose", (void*)Local}, {"UnitSetLocalPose", (void*)Place}, {"UpdateUnit", (void*)Update}, {"MainWorld", (void*)Main}};
+    for (size_t i = 0; i < sizeof all / sizeof all[0]; i++) if (!strcmp(all[i].name, n)) return (uintptr_t)all[i].fn;
+    return 0;
+}
+static void Log(HfMod* m, const char* f, ...) { va_list a; char t[300]; va_start(a, f); vsnprintf(t, sizeof t, f, a); va_end(a); if (strstr(t, "NOT")) { bad++; puts(t); } }
+static int Live(HfMod* m, uint64_t e, const HfField* f, HfLiveValue* v) { memset(v, 0, sizeof *v); v->now = (HfValue)HF_U32(5); return 0; }
+static float foe[3], when[400]; static int foe_there, shots, airborne; static float mate[3], now_is;
+static uint32_t Query(HfMod* m, const HfEntityQuery* q, HfFoundEntity* out, uint32_t room)
+{
+    memset(out, 0, 2 * sizeof *out);
+    if (q->resource) return 0;
+    out[0].health = out[0].max_health = 100;
+    if (q->sides == HF_FIND_HOSTILE) { out[0].entity = 7; memcpy(out[0].position, foe, 12); return (uint32_t)foe_there; }
+    out[0].entity = 1; out[1].entity = 8; out[1].health = 100; memcpy(out[1].position, mate, 12); /* its wearer, and a teammate who is close */
+    return 2;
+}
+static int Fire(HfMod* m, uint32_t type, const float at[3], const float dir[3]) { if (shots < 400) when[shots] = now_is; shots++; CHECK(type == 77 && dir[1] > 0.9f && fabsf(at[0] - 0.215f) < 0.05f && at[2] > 1.85f); return HF_ACT_REQUESTED; }
+static int cues; void FlameCue(HfMod* m, Track* t, When w) { cues += w == WHEN_VOLLEY; }
+int IsJoiner(HfMod* m) { return 0; }
+int Aboard(HfMod* m, uint32_t v) { return 0; }
+int Seated(HfMod* m, uint32_t h, uint32_t v) { return 0; }
+int SightBlocked(HfMod* m, const float a[3], const float b[3]) { return 0; }
+uint64_t RefId(Ref r) { return r.value; }
+static char hud[64]; void HudKey(int row, const char* t, float share, int ready) { snprintf(hud, sizeof hud, "%s", t); }
+static uint8_t record[0x84];
+int BodyOf(HfMod* m, uint32_t e, Body* b) { record[0x0D] = (uint8_t)airborne; b->record = record; return 1; }
+int JointAt(HfMod* m, uint32_t u, uint32_t n, float at[3]) { CHECK(u == 11 && n == 0x8C5570C9u); const float* w = Of(u)->world[Node(u, n)]; memcpy(at, w + 12, 12); return 1; }
+uint32_t WornBy(HfMod* m, uint32_t human) { return human == 1 ? wears : 0; }
+uint64_t TypeOf(HfMod* m, uint32_t e, uint32_t* unit) { if (unit) *unit = 11; return HELLDIVER; }
+int Facing(HfMod* m, uint32_t u, float at[3], float* yaw) { memcpy(at, pack.world[0] + 12, 12); return 1; }
+Track* TrackOf(uint32_t e) { return g_tracks[0].entity == e ? &g_tracks[0] : NULL; }
+uint32_t UnitSound(HfMod* m, uint32_t u, uint32_t e) { sounds++; return 1; }
+int ViewLook(HfMod* m, float from[3], float dir[3]) { memcpy(from, eye, 12); dir[0] = dir[2] = 0; dir[1] = 1; return 1; }
+
+static int Add(Unit* u, const char* name, uint32_t id, int parent, const float at[3], const float turn[9], float size)
+{
+    const int i = u->n++;
+    u->id[i] = id ? id : Hash(name); u->parent[i] = parent;
+    memcpy(u->local[i], turn, 36); memcpy(u->local[i] + 9, at, 12);
+    for (int k = 0; k < 3; k++) u->local[i][12 + k] = size;
+    return i;
+}
+static const float straight[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1}, about[9] = {-1, 0, 0, 0, -1, 0, 0, 0, 1};
+static const struct { const char *name, *bone; uint32_t id; int order; float at[3], in[3]; } parts[] = {
+    {"chest", "chest", 0x37ef0820, 1, {0, 0.1f, 1.4f}, {0, 0.1f, 0.2f}}, {"back", "chest", 0x37ef0820, 0, {0, -0.18f, 1.33f}, {0, 0.15f, 0.18f}},
+    {"arm_r", "r_shoulder", 0x1620b2ce, 2, {0.341f, -0.06f, 1.4f}, {-0.1f, 0.09f, 0.15f}}, {"shin_l", "l_knee", 0x8fd2dfec, 5, {-0.167f, -0.03f, 0.3f}, {0.085f, 0.11f, -0.06f}},
+    {"helmet", "head", 0x8c5570c9, 6, {0, -0.05f, 1.815f}, {0, 0.12f, 0.32f}}};
+#define PARTS 5
+static void Back(float x, float z) /* the pack on the back of a body at x, z */
+{
+    const float w[16] = {-1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, x, -0.22f, z + 1.28f, 1};
+    memcpy(pack.world[0], w, 64); Work(&pack);
+}
+static void Tick(void) { now_is += 1 / 60.0f; SuitsTick(MOD, 1 / 60.0f); WatchTick(MOD, 1 / 60.0f); Work(&pack); SuitsDraw(MOD); }
+static float Off(int i, float x, float z) { const float* w = pack.world[Node(10, Hash(i == 0 ? "suit_chest" : i == 1 ? "suit_back" : i == 2 ? "suit_arm_r" : i == 3 ? "suit_shin_l" : "suit_helmet"))]; return hypotf(hypotf(w[12] - parts[i].at[0] - x, w[13] - parts[i].at[1]), w[14] - parts[i].at[2] - z); }
+
+int main(void)
+{
+    api.version = 23; api.size = sizeof api; api.function = Function; api.log = Log; api.get_live = Live; api.find_entities = Query; api.spawn_projectile = Fire; object.hf = &api;
+    static Item it; it.key[0] = 's'; it.suit_on = 2.5f; it.suit_off = 1.2f; it.suit_sound = 9;
+    const float none[3] = {0, 0, 0}, boss[3] = {0, 0.03f, 0.109f};
+    Add(&pack, "root", 0, 0, none, straight, 1); Add(&pack, "boss", 0, 0, boss, straight, 1);
+    Add(&body, "root", 0, 0, none, straight, 1);
+    for (int i = 0; i < PARTS; i++)
+    {
+        char n[40]; float at[3];
+        snprintf(n, sizeof n, "suit_%s", parts[i].name); for (int k = 0; k < 3; k++) at[k] = parts[i].in[k] - boss[k]; Add(&pack, n, 0, 1, at, about, 1);
+        snprintf(n, sizeof n, "worn_%s", parts[i].name); for (int k = 0; k < 3; k++) at[k] = parts[i].at[k] - boss[k]; Add(&pack, n, 0, 1, at, straight, 1 / 0.42f);
+        Piece* p = &it.pieces[it.pieces_n++]; strcpy(p->name, parts[i].name); p->order = parts[i].order; p->bone = SuitBone(parts[i].bone); CHECK(p->bone >= 0);
+        if (!Has(11, parts[i].id)) Add(&body, "", parts[i].id, 0, none, straight, 1);
+    }
+    /* the bones in their bind pose: a body bone's world is then the inverse of what suit.c holds, found by asking where a piece goes */
+    const float at0[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    memcpy(body.world[0], at0, 64);
+    extern void SuitBind(int bone, float world[16]);
+    for (int i = 0; i < PARTS; i++) SuitBind(SuitBone(parts[i].bone), body.world[Node(11, parts[i].id)]);
+    CHECK(SuitBone("tail") == -1);
+    { /* the gun on the right shoulder */
+        const float yaw[3] = {-0.115f - boss[0], 0.12f - boss[1], 0.59f - boss[2]}, pitch[3] = {0.1f, 0.03f, 0.15f}, muzzle[3] = {0, 0.415f, 0.008f};
+        const int y = Add(&pack, "gyaw", 0, 1, yaw, about, 1), z = Add(&pack, "gpitch", 0, y, pitch, straight, 1); Add(&pack, "gmuz", 0, z, muzzle, straight, 1);
+        it.watch = (Watch){.yaw = "gyaw", .pitch = "gpitch", .muzzle = "gmuz", .round = {NULL, 77}, .rate = 420, .range = 35, .arc = 1.75f, .ammo = 24, .worn = 1, .burst = 4, .pause = 1.2f};
+    }
+    g_tracks[0] = (Track){.entity = 2, .unit = 10, .item = &it};
+    Back(0, 0);
+    for (int i = 0; i < 30; i++) Tick();
+    CHECK(updates == 0 && SuitClosed(2) == 0 && SuitWearer(2, NULL) == 0);
+    wears = 2;
+    float was[PARTS][3], most = 0, first[PARTS] = {0};
+    for (int i = 0; i < 180; i++)
+    {
+        for (int k = 0; k < PARTS; k++) memcpy(was[k], pack.world[2 + 2 * k] + 12, 12);
+        const float before = SuitClosed(2);
+        Tick();
+        CHECK(SuitClosed(2) >= before);
+        for (int k = 0; k < PARTS; k++)
+        {
+            const float* w = pack.world[2 + 2 * k] + 12; most = fmaxf(most, hypotf(hypotf(w[0] - was[k][0], w[1] - was[k][1]), w[2] - was[k][2]));
+            if (first[k] == 0 && Off(k, 0, 0) < 0.001f) first[k] = (float)i / 60;
+            CHECK(!(hypotf(w[0], w[1]) < 0.09f && w[2] > 0.9f && w[2] < 1.75f)); /* never through the chest or the head */
+        }
+        if (i == 60) CHECK(SuitClosed(2) > 0.1f && SuitClosed(2) < 0.9f);
+    }
+    CHECK(SuitClosed(2) == 1 && SuitWearer(2, NULL) == 1 && sounds == 2 && most < 0.12f);
+    CHECK(first[1] < first[0] && first[0] < first[2] && first[2] < first[3] && first[3] < first[4] && first[4] > 2.2f && first[4] < 2.8f);
+    for (int k = 0; k < PARTS; k++) { const float* w = pack.world[2 + 2 * k]; CHECK(Off(k, 0, 0) < 0.001f && fabsf(w[0] - 1 / 0.42f) < 0.01f && fabsf(w[5] - 1 / 0.42f) < 0.01f && fabsf(w[10] - 1 / 0.42f) < 0.01f); }
+    /* the gun was down until the suit was closed. It fires in fours, not past its wearer's head or at a teammate, not in the air, and runs out */
+    CHECK(shots == 0);
+    foe_there = 1; foe[0] = 2; foe[1] = 20; foe[2] = 0; mate[0] = 9; mate[1] = -9;
+    for (int i = 0; i < 180; i++) Tick();
+    CHECK(shots >= 8 && shots <= 12 && when[3] - when[0] < 0.6f && when[4] - when[3] > 1.1f && !strncmp(hud, "SHOULDER GUN ", 13));
+    int had = shots; mate[0] = 0.5f; mate[1] = 3; for (int i = 0; i < 120; i++) Tick(); CHECK(shots == had); mate[0] = 9; mate[1] = -9;
+    { /* its wearer leans into the line of fire: held */
+        float* h = body.world[Node(11, 0x8C5570C9u)] + 12; const float was_x = h[0], was_y = h[1]; h[0] = 0.3f; h[1] = 0.8f;
+        for (int i = 0; i < 180; i++) Tick();
+        CHECK(shots == had); h[0] = was_x; h[1] = was_y;
+    }
+    foe[0] = 2; foe[1] = 20; airborne = 1; for (int i = 0; i < 90; i++) Tick();
+    had = shots; { const float* w = pack.world[Node(10, Hash("gpitch"))]; CHECK(w[6] < -0.95f); } for (int i = 0; i < 60; i++) Tick(); CHECK(shots == had); /* its barrel is down */
+    airborne = 0; for (int i = 0; i < 900; i++) Tick(); CHECK(shots == 24 && cues == 24); foe_there = 0;
+    /* it goes where the body goes, also when the pack lags behind, and a piece at the eye is not shown */
+    for (int i = 0; i < body.n; i++) { body.world[i][12] += 3; body.world[i][14] += 1; }
+    Tick(); CHECK(Off(2, 3, 1) < 0.001f && Off(4, 3, 1) < 0.001f);
+    Back(3, 1); eye[0] = 3; eye[1] = 0.05f; eye[2] = 2.75f; Tick();
+    CHECK(pack.local[Node(10, Hash("suit_helmet"))][12] < 0.01f && pack.local[Node(10, Hash("suit_shin_l"))][12] > 2);
+    eye[1] = -3; Tick(); CHECK(pack.local[Node(10, Hash("suit_helmet"))][12] > 2);
+    /* half off and on again: no jump. Then off for good, onto the ground */
+    wears = 0; for (int i = 0; i < 40; i++) Tick();
+    CHECK(SuitClosed(2) > 0 && SuitClosed(2) < 1);
+    wears = 2; for (int i = 0; i < 200; i++) Tick();
+    CHECK(SuitClosed(2) == 1 && Off(0, 3, 1) < 0.001f);
+    wears = 0; Back(5, -1.28f); const int n = updates;
+    for (int i = 0; i < 100; i++) Tick();
+    CHECK(SuitClosed(2) == 0 && SuitWearer(2, NULL) == 0 && updates < n + 85);
+    for (int k = 0; k < PARTS; k++) { const float* l = pack.local[2 + 2 * k]; for (int a = 0; a < 3; a++) CHECK(fabsf(l[9 + a] - (parts[k].in[a] - boss[a])) < 0.001f && fabsf(l[12 + a] - 1) < 0.001f); CHECK(l[0] < -0.999f && l[4] < -0.999f); }
+    /* a half turn that a moving body pushes over the line keeps turning the same way */
+    float a[12] = {1, 0, 0, 0, 1, 0, 0, 0, 1}, b[12], turn[4] = {0}, out[12], last = 0;
+    for (int i = 0; i <= 40; i++)
+    {
+        const float angle = 3.0f + 0.01f * (float)i;
+        const float r[12] = {cosf(angle), sinf(angle), 0, -sinf(angle), cosf(angle), 0, 0, 0, 1}; memcpy(b, r, sizeof b);
+        CHECK(SuitBlend(a, b, NULL, 0.5f, turn, out));
+        const float now = atan2f(out[1], out[0]); CHECK(i == 0 || fabsf(now - last) < 0.02f); CHECK(fabsf(now - angle / 2) < 0.01f); last = now;
+    }
+    g_tracks[0].entity = 0; Tick(); CHECK(SuitClosed(2) == 0);
+    puts(bad ? "suit FAILED" : "suit ok");
+    return bad != 0;
+}

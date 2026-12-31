@@ -13,7 +13,7 @@ Track* TrackOf(uint32_t entity)
 /* Whether anything of it runs here. The rest is the game's own business once HellForge has added it. */
 static int Special(const Item* it)
 {
-    return it->steady[0] || it->build_time || it->motions_n > 0 || it->copies_n > 0 || it->swaps_n > 0 || it->jump[0] > 0.0f || it->brace > 0.0f || it->clip >= 0 || it->spare >= 0 || it->hide_base || it->looks_n > 0 || it->solids_n > 0 || it->feeds_n > 0 || it->mounts_n > 0 || it->crewed || it->view[2] > 0.0f || FireJoint(it) != NULL || it->watch.rate > 0.0f || it->flames_n > 0 || it->barrage.key != 0 || it->heat.shots > 0.0f || it->stance_key != 0 || it->dug_name[0] != 0;
+    return it->steady[0] || it->pieces_n > 0 || it->build_time || it->motions_n > 0 || it->copies_n > 0 || it->swaps_n > 0 || it->jump[0] > 0.0f || it->brace > 0.0f || it->clip >= 0 || it->spare >= 0 || it->hide_base || it->looks_n > 0 || it->solids_n > 0 || it->feeds_n > 0 || it->mounts_n > 0 || it->crewed || it->view[2] > 0.0f || FireJoint(it) != NULL || it->watch.rate > 0.0f || it->flames_n > 0 || it->barrage.key != 0 || it->heat.shots > 0.0f || it->stance_key != 0 || it->dug_name[0] != 0;
 }
 
 void TracksSpawned(HfMod* mod, const HfSpawnEvent* e)

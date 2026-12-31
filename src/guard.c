@@ -88,6 +88,7 @@ void GuardTick(HfMod* mod, float dt)
             const Track* t = TrackOf(worn);
             const int braced = it->stance_key && t && t->dug;
             share = !it->worn_sprint || braced ? it->armor : 1.0f;
+            if (it->pieces_n > 0) share = 1.0f - (1.0f - it->armor) * SuitClosed(worn); /* as far as it covers */
             slow = it->worn_sprint && braced ? it->worn_sprint : it->slow;
         }
         if (it->kind == K_BOOSTER && it->steady[0] > 0.0f && HF_API(mod)->booster_active(mod, (uint32_t)it->id)) { blast = it->steady[0]; recoil = it->steady[1]; }

@@ -182,7 +182,7 @@ static void Move(void)
     memcpy(g_wrote, ours, sizeof ours);
     Mark(ours);
 }
-static void Step(void* app) { Move(); g_step(app); }
+static void Step(void* app) { SuitsDraw(g_mod); Move(); g_step(app); }
 
 void ViewTick(HfMod* mod, float dt)
 {
@@ -226,10 +226,10 @@ void ViewClear(void)
 void ViewAdd(const HfApi* hf, HfMod* mod)
 {
     int any = 0;
-    for (int i = 0; i < g_item_count; i++) any |= g_items[i]->id != 0 && g_items[i]->view[2] > 0.0f;
+    for (int i = 0; i < g_item_count; i++) any |= g_items[i]->id != 0 && (g_items[i]->view[2] > 0.0f || g_items[i]->pieces_n > 0);
     if (!any) return;
     g_mod = mod;
     uintptr_t exe = hf->module_base("helldivers2.exe", NULL);
-    if (exe == 0 || !hf->code_matches(exe + RENDER_STEP, RENDER_STEP_IS) || hf->hook_ex(mod, exe + RENDER_STEP, (void*)Step, (void**)&g_step, 0) != 0) { hf->log(mod, "view: vehicles keep the game's camera: %s", hf->last_log(mod)); return; }
+    if (exe == 0 || !hf->code_matches(exe + RENDER_STEP, RENDER_STEP_IS) || hf->hook_ex(mod, exe + RENDER_STEP, (void*)Step, (void**)&g_step, 0) != 0) { hf->log(mod, "view: vehicles keep the game's camera, and suits do NOT open: %s", hf->last_log(mod)); return; }
     if (hf_hook_CameraWorldToScreen(mod, Project, &g_project, 0) != 0) hf->log(mod, "view: it is NOT wider, only further back: %s", hf->last_log(mod));
 }

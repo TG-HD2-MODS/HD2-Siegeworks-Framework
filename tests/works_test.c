@@ -23,6 +23,7 @@ static void Log(HfMod* m, const char* f, ...)
     va_list a;
     va_start(a, f); vsnprintf(last, sizeof last, f, a); va_end(a);
     int wrong = strstr(last, "NOT") != NULL || strstr(last, "REFUSED") != NULL || strstr(last, "refused") != NULL;
+    if (strstr(last, ": flash on ")) wrong = 0; /* the units here have no muzzle to show it on */
     missing_joints += strstr(last, "has NO joint") != NULL;
     complaints += wrong;
     if (!quiet || wrong) printf("  log: %s\n", last);
@@ -559,7 +560,7 @@ static void Driving(void)
         {"stance [ \"DIG\" 1", "a key is"}, {"stance G \"DIG\"", "a stance is"}, {"digs wheel 0 0 -1", "need stance"}, {"view_dug 1 1 1", "needs stance"},
         {"slam @s 8", "needs jump"}, {"slam @b 8", "not a strike"}, {"burns 0xABC plume jets", "needs jump"}, {"burns 0xABC plume hot", "needs heat"}, {"burns 0xABC plume often", "burns with"},
         {"barrage G \"V\" 40 1 5 spot 3", "not a number"}, {"barrage G \"V\" 4 1 5 spot 3 often", "ends in"}, {"barrage G \"V\" 4 1 5 circle 3", "goes to"}, {"barrage G \"V\" 4 1 5 spot", "barrage is"}, {"barrage G \"V\" 4 1 5 spot 3", "flash and sound"}, {"heat 20 4 \"HOT\" @s", "heat is"}, {"stance G BRACE 1 worn 4", "not a number"}, {"burns 0xABC plume vent", "sound"},
-        {"burns 0xABC plume jets picked 1", "burns"}, {"burns 0xABC plume fires picked 2\nswap A 9 1 1\nswap_key 1 1", "above the number"},
+        {"burns 0xABC plume jets picked 1", "burns"}, {"burns flash - volley 5", "needs the joint"}, {"burns flash muzzle hot", "is for a burst"}, {"suit 2", "a suit is"}, {"suit_piece chest 0 chest", "after a suit line"}, {"suit 2 1\nsuit_piece chest 0 tail", "not a bone"}, {"watch a b c 5 420 35 100 240 worn burst", "a watch ends in"}, {"burns 0xABC plume fires picked 2\nswap A 9 1 1\nswap_key 1 1", "above the number"},
         {"swap A 9 1 1 sounds 1 2 as 5", "swap"}};
     char text[600], why[256] = "";
     for (size_t i = 0; i < sizeof invalid / sizeof invalid[0]; i++) { snprintf(text, sizeof text, STRIKE "  %s\n", invalid[i][0]); Refused(text, invalid[i][1]); }
@@ -1074,8 +1075,9 @@ int main(int argc, char** argv)
     /* the plates: less damage, slower; a hit that kills still does, and the others get theirs whole */
     CHECK(Hit(1, 100, 1) == 100);
     Put(18, Get("siege_plates")->entity, 0, 0, 6); { uint32_t e = 18; memcpy(bags[1] + 0x0C, &e, 4); } Run(0.5f);
-    CHECK(Hit(1, 100, 1) == 55 && Hit(1, -1, 1) == -1 && Hit(2, 100, 1) == 100 && fabs(sprint - 0.75) < 0.01);
-    booster_on = (uint32_t)Get("heavy_crew")->id; Run(0.5f); CHECK(Hit(1, 100, 4) == 28 && fabs(recoil - 0.65) < 0.01);
+    { Item* plates = (Item*)Get("siege_plates"); const int pieces = plates->pieces_n; CHECK(pieces == 25 && Hit(1, 100, 1) == 100); plates->pieces_n = 0; /* folded it protects nothing. As a plain pack: */
+    Run(0.5f); CHECK(Hit(1, 100, 1) == 67 && Hit(1, -1, 1) == -1 && Hit(2, 100, 1) == 100 && fabs(sprint - 0.88) < 0.01);
+    booster_on = (uint32_t)Get("heavy_crew")->id; Run(0.5f); CHECK(Hit(1, 100, 4) >= 33 && Hit(1, 100, 4) <= 34 && fabs(recoil - 0.65) < 0.01); plates->pieces_n = pieces; }
     memset(bags[1], 0xFF, 0x30); booster_on = 0; Run(0.5f); CHECK(Hit(1, 100, 4) == 100 && sprint == 1.0);
 
     /* a model that is worn: a turn, a place and a size on its node, put on again when the game changes the unit */

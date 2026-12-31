@@ -9,6 +9,7 @@ void FlamesOff(HfMod* mod, Track* t)
         if (t->flames[n] != 0) HF_API(mod)->stop_effect(mod, t->flames[n], HF_EFFECT_STOP);
         t->flames[n] = 0; t->flame_wait[n] = 0.0f;
     }
+    FlashOff(mod, t);
     t->flame_unit = 0;
 }
 
@@ -35,6 +36,26 @@ static int Clear(HfMod* mod, const Track* t, const Flame* f)
     if (!has || !node || !world || !has(t->unit, joint)) return 0;
     const float* p = world(t->unit, (int)node(t->unit, joint));
     return p != NULL && SightRay(mod, p + 12, p + 4, f->ahead, hit) < 0.0f;
+}
+
+static int JointPose(HfMod* mod, uint32_t unit, const char* joint, float out[16])
+{
+    HfFn_UnitHasNode has = hf_fn_UnitHasNode(mod);
+    HfFn_UnitNode node = hf_fn_UnitNode(mod);
+    HfFn_UnitWorldPose world = hf_fn_UnitWorldPose(mod);
+    const uint32_t id = JointId(mod, joint);
+    if (!has || !node || !world || !has(unit, id)) return 0;
+    const float* p = world(unit, (int)node(unit, id));
+    if (p == NULL) return 0;
+    memcpy(out, p, 16 * sizeof(float));
+    return 1;
+}
+/* The named joint. `muzzle` also stands for the joint the gun fires from, however its model calls it. */
+static int MuzzleIn(HfMod* mod, const Track* t, const char* joint, float out[16])
+{
+    const char* const own = FireJoint(t->item);
+    if (strcmp(joint, "muzzle")) return JointPose(mod, t->unit, joint, out);
+    return (own != NULL && JointPose(mod, t->unit, own, out)) || JointPose(mod, t->unit, joint, out) || JointPose(mod, t->unit, "barrel_01_muzzle", out) || JointPose(mod, t->unit, "attach_muzzle", out);
 }
 
 /* A burst starts on the machine that made the decision. Peers play it on their next tick. */
@@ -104,6 +125,7 @@ void FlamesTick(HfMod* mod, float dt)
         Track* t = &g_tracks[i];
         if (t->entity == 0 || t->item->flames_n == 0) continue;
         if (t->flame_unit != t->unit) { FlamesOff(mod, t); t->flame_unit = t->unit; }
+        unsigned heard = 0; /* one sound for each kind of burst */
         for (int n = 0; n < t->item->flames_n && t->unit != 0; n++)
         {
             Flame* f = &t->item->flames[n];
@@ -111,6 +133,17 @@ void FlamesTick(HfMod* mod, float dt)
             if (f->when >= WHEN_JUMP)
             {
                 const int start = (t->cues & (1u << f->when)) != 0;
+                uint32_t playing = 1;
+                if (start && !(heard & (1u << f->when))) { playing = ShotSound(mod, t->unit, f->sound_from); heard |= 1u << f->when; }
+                if (f->flash)
+                {
+                    float muzzle[16];
+                    FlashAge(t, n, dt);
+                    if (!start) continue;
+                    const int shown = MuzzleIn(mod, t, f->joint, muzzle) && FlashShot(mod, t, n, f->sound_from, muzzle);
+                    if (f->warned++ < 5) hf->log(mod, "%s: flash on %s %s, sound %u", t->item->key, f->joint, shown ? "shown" : "NOT shown", playing);
+                    continue;
+                }
                 if (t->flames[n] && (start || t->flame_wait[n] <= 0.0f))
                 {
                     if (!hf->stop_effect(mod, t->flames[n], HF_EFFECT_STOP)) hf->log(mod, "%s: burst stop refused", t->item->key);
@@ -121,8 +154,7 @@ void FlamesTick(HfMod* mod, float dt)
                     HfEffect fx = {.size = sizeof fx, .particles = f->effect, .entity = t->entity, .node = strcmp(f->joint, "-") ? f->joint : NULL};
                     t->flames[n] = hf->play_effect(mod, &fx);
                     t->flame_wait[n] = 0.35f;
-                    uint32_t playing = ShotSound(mod, t->unit, f->sound_from);
-                    hf->log(mod, "%s: burst %d, effect %u, sound %u%s", t->item->key, f->when, t->flames[n], playing, playing && t->flames[n] ? "" : " refused");
+                    if (f->warned++ < 5) hf->log(mod, "%s: burst %d, effect %u, sound %u%s", t->item->key, f->when, t->flames[n], playing, playing && t->flames[n] ? "" : " refused");
                 }
                 continue;
             }

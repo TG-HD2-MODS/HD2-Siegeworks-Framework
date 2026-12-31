@@ -7,6 +7,7 @@ static void Clear(HfMod* mod, int world_gone)
     ArmsClear();
     StrikesClear();
     GuardClear(mod);
+    SuitsClear();
     ViewClear();
     HudClear();
     g_body = g_held = 0;
@@ -29,6 +30,7 @@ static void Tick(HfMod* mod, float dt, void* user)
         FlamesTick(mod, dt);
         CopiesTick(mod);
         SeatsTick(mod, dt);
+        SuitsTick(mod, dt);
         WatchTick(mod, dt);
         UnitsApply(mod);
         MuzzlesTick(mod, dt); /* where the joints are now */

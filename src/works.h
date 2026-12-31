@@ -23,6 +23,7 @@
 #define MAX_COPIES 192
 #define MAX_LOOKS 4
 #define MAX_SOLIDS 8
+#define MAX_PIECES 40
 #define MUZZLES 7
 #define KEY_SIZE 40
 
@@ -54,11 +55,13 @@ typedef struct Joint
 } Joint;
 typedef struct Copy { char to[64], from[64]; int mirror, warned; float scale, at[3]; } Copy; /* mirror: the axis it is mirrored along, or -1 */
 /* a gun on a vehicle that aims and fires by itself. arc: radians to each side */
-typedef struct Watch { char yaw[64], pitch[64], muzzle[64]; Ref round; float rate, range, arc; int ammo, driver, dug; } Watch;
-typedef struct Aim { uint32_t unit, target; int ok, node[3], crewed, spent, loading; float rest[2][16], angle[2], at[3], speed[3], age, look, wait; } Aim;
+typedef struct Watch { char yaw[64], pitch[64], muzzle[64]; Ref round; float rate, range, arc; int ammo, driver, dug, worn, burst; float pause; } Watch; /* worn: on a suit, only while it is closed */
+typedef struct Piece { char name[32]; int order, bone; } Piece; /* a suit's: when it unfolds, and the bone it moves with */
+typedef struct Aim { uint32_t unit, target; int ok, node[3], crewed, spent, loading; float rest[2][16], angle[2], at[3], speed[3], age, look, wait, out; } Aim; /* out: a worn gun, 0 put away to 1 up */
 /* a particle effect on a joint */
 typedef enum When { WHEN_JETS, WHEN_FIRES, WHEN_HOT, WHEN_DUG, WHEN_ALWAYS, WHEN_JUMP, WHEN_SLAM, WHEN_DIG, WHEN_VOLLEY, WHEN_VENT, WHEN_COUNT } When;
-typedef struct Flame { uint64_t effect, sound_from; char joint[64]; When when; float ahead; int picked, warned; } Flame; /* ahead: metres in front of the joint, where nothing solid is in between */
+typedef struct Flame { uint64_t effect, sound_from; char joint[64]; When when; float ahead; int picked, warned, flash; } Flame; /* flash: the muzzle flash of sound_from in place of an effect.
+ *  ahead: metres in front of the joint, where nothing solid is in between */
 /* a gun that fires several of its rounds by itself, each at a point of its own. size: metres, or radians for marks. round: what it fires
  * in place of the loaded one, for a path the game's own round would not keep */
 typedef enum Pattern { AT_SPOT, AT_WALK, AT_ACROSS, AT_RING, AT_MARKS, PATTERNS } Pattern;
@@ -112,6 +115,7 @@ typedef struct Item
     Solid solids[MAX_SOLIDS]; int solids_n;
     float feeds[4]; int feeds_n;        /* metres, seconds, share of a resupply, how often */
     float armor, slow;                  /* a worn pack: what is left of the damage, and of the sprint */
+    Piece pieces[MAX_PIECES]; int pieces_n; float suit_on, suit_off; uint64_t suit_sound; /* suit.c */
     float steady[2];                    /* a booster: what is left of blast damage, and of recoil */
     float warn; char warning[64];
     Stage stages[MAX_STAGES]; int stages_n; int sticks; Ref after;
@@ -157,6 +161,7 @@ int Carries(HfMod* mod, uint32_t carrier, uint32_t child); /* on one of its moun
 int Seated(HfMod* mod, uint32_t human, uint32_t vehicle);
 void AboardTick(HfMod* mod, float dt);
 int Aboard(HfMod* mod, uint32_t vehicle);  /* this player drives or rides it */
+uint32_t WornBy(HfMod* mod, uint32_t human);
 uint32_t Worn(HfMod* mod);          /* this player's backpack */
 int MenuOpen(HfMod* mod);
 int IsJoiner(HfMod* mod);
@@ -232,6 +237,9 @@ int SightBlocked(HfMod* mod, const float from[3], const float to[3]); /* sight.c
 float SightRay(HfMod* mod, const float from[3], const float dir[3], float length, float at[3]);
 void FlamesTick(HfMod* mod, float dt); /* flames.c */
 void FlameCue(HfMod* mod, Track* t, When when);
+int FlashShot(HfMod* mod, const Track* t, int n, uint64_t weapon, const float pose[16]); /* flash.c */
+void FlashAge(const Track* t, int n, float dt);
+void FlashOff(HfMod* mod, const Track* t);
 void FlameHeard(HfMod* mod, uint32_t network, int when);
 void FlamesOff(HfMod* mod, Track* t);
 void DriveTick(HfMod* mod, float dt);  /* drive.c: digging in */
@@ -266,6 +274,15 @@ void GuardSpare(const float at[3], float seconds); /* blasts there do our own si
 void SeatsAdd(const HfApi* hf, HfMod* mod, const Item* vehicle);
 void SeatsTick(HfMod* mod, float dt);
 int SeatsSameVehicle(uint32_t target, uint32_t network); /* both are parts of one vehicle with seats of ours */
+
+/* suit.c: a pack that closes around its wearer */
+int SuitBone(const char* name);     /* -1: not one of the bones a piece can move with */
+void SuitsTick(HfMod* mod, float dt);
+void SuitsDraw(HfMod* mod);         /* in the step that draws */
+void SuitsClear(void);
+float SuitClosed(uint32_t pack);    /* 0 to 1 */
+uint32_t SuitWearer(uint32_t pack, uint32_t* unit);
+int SuitBlend(const float a[12], const float b[12], const float* past, float s, float was[4], float out[12]);
 
 /* strikes.c */
 int StrikesUsed(HfMod* mod, const HfStratagemEvent* e);

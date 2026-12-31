@@ -8,8 +8,11 @@
 #define ON_TARGET 0.055f /* it fires within about 3 degrees */
 #define SEEN 24
 #define LOAD_TRIES 30 /* half a second apart */
-#define BURST 7
-#define PAUSE 0.7f
+#define DOWN 1.35f       /* a worn gun that is put away: its barrel down, and so far down into the pack */
+#define SUNK 0.26f
+#define RAISE 2.0f       /* a second */
+#define HEAD 0x8C5570C9u
+#define HEAD_GAP 0.24f   /* its wearer's helmet this close to the line of fire holds it */
 #define NEAR 4.0f        /* its own crew is closer than this */
 #define GAP 1.0f         /* a teammate this close to the line of fire holds it */
 #define PAST 8.0f
@@ -113,11 +116,22 @@ static void Seek(HfMod* mod, Track* t, const Watch* w, const float world[16])
 
 static int Held(HfMod* mod, const Track* t, const float from[3], const float dir[3], float length)
 {
+    uint32_t unit = 0;
+    const uint32_t wearer = t->item->watch.worn ? SuitWearer(t->entity, &unit) : 0;
+    float head[3];
+    if (wearer != 0 && JointAt(mod, unit, HEAD, head))
+    {
+        float s = 0.0f, d = 0.0f;
+        head[2] += 0.12f;
+        for (int k = 0; k < 3; k++) s += (head[k] - from[k]) * dir[k];
+        for (int k = 0; k < 3; k++) d += (head[k] - from[k] - dir[k] * s) * (head[k] - from[k] - dir[k] * s);
+        if (s > 0.0f && d < HEAD_GAP * HEAD_GAP) return 1;
+    }
     HfFoundEntity found[SEEN];
     HfEntityQuery q = {.size = sizeof q, .sides = HF_FIND_FRIENDLY, .centre = {from[0], from[1], from[2]}, .radius = length + PAST};
     const uint32_t n = HF_API(mod)->find_entities(mod, &q, found, SEEN);
     for (uint32_t i = 0; i < n && i < SEEN; i++)
-        if (found[i].entity != t->entity && !(found[i].distance < NEAR) && WatchRisk(from, dir, length, found[i].position)) return 1;
+        if (found[i].entity != t->entity && (wearer != 0 ? found[i].entity != wearer : !(found[i].distance < NEAR)) && WatchRisk(from, dir, length, found[i].position)) return 1;
     return 0;
 }
 
@@ -130,6 +144,17 @@ static int Crewed(HfMod* mod, const Track* t, const float at[3])
     const uint32_t n = HF_API(mod)->find_entities(mod, &q, found, 8);
     for (uint32_t i = 0; i < n && i < 8; i++) if (Seated(mod, found[i].entity, t->entity)) return 1;
     return 0;
+}
+
+/* A gun on a suit is up while the suit is closed and its wearer stands or crouches on the ground, and not in a vehicle. */
+static int Up(HfMod* mod, const Track* t, const float world[16])
+{
+    Body b;
+    const uint32_t wearer = SuitWearer(t->entity, NULL);
+    if (wearer == 0 || SuitClosed(t->entity) < 1.0f || world[10] < 0.5f) return 0;
+    if (BodyOf(mod, wearer, &b) && b.record[0x0D] != 0) return 0;
+    if (wearer == g_body) for (int i = 0; i < MAX_TRACKS; i++) if (g_tracks[i].entity != 0 && g_tracks[i].aboard) return 0;
+    return 1;
 }
 
 static void One(HfMod* mod, Track* t, float dt)
@@ -146,7 +171,9 @@ static void One(HfMod* mod, Track* t, float dt)
     memcpy(world, p, sizeof world);
     const int look = (t->aim.look += dt) >= LOOK_EVERY;
     if (look) t->aim.crewed = !w->driver || Crewed(mod, t, world + 12);
-    const int awake = t->aim.loading < LOAD_TRIES && t->aim.spent < w->ammo && !(w->driver && !t->aim.crewed) && !(w->dug && !t->dug);
+    const int up = !w->worn || Up(mod, t, world);
+    if (w->worn) t->aim.out = Limit(t->aim.out + (up ? dt : -dt) * RAISE, 0.0f, 1.0f);
+    const int awake = up && (!w->worn || t->aim.out >= 1.0f) && t->aim.loading < LOAD_TRIES && t->aim.spent < w->ammo && !(w->driver && !t->aim.crewed) && !(w->dug && !t->dug);
     if (look)
     {
         t->aim.look = 0.0f;
@@ -168,15 +195,22 @@ static void One(HfMod* mod, Track* t, float dt)
         off = fmaxf(fabsf(side), fabsf(up));
     }
     else while (fabsf(t->aim.angle[0]) > 3.1416f) t->aim.angle[0] -= t->aim.angle[0] > 0.0f ? 6.2832f : -6.2832f;
-    const int still = t->aim.target == 0 && t->aim.angle[0] == 0.0f && t->aim.angle[1] == 0.0f;
+    const int still = !w->worn && t->aim.target == 0 && t->aim.angle[0] == 0.0f && t->aim.angle[1] == 0.0f;
     for (int i = 0; i < 2; i++)
     {
         t->aim.angle[i] = Toward(t->aim.angle[i], want[i], (t->aim.target != 0 ? TURN : FOLD) * dt);
         if (still) continue;
         to[15] = 0.0f;
-        WatchTurn(t->aim.rest[i], i == 0 ? 2 : 0, t->aim.angle[i], to);
+        WatchTurn(t->aim.rest[i], i == 0 ? 2 : 0, t->aim.angle[i] - (w->worn && i == 1 ? DOWN * (1.0f - t->aim.out) : 0.0f), to);
+        if (w->worn && i == 0) for (int k = 0; k < 3; k++) to[9 + k] -= SUNK * (1.0f - t->aim.out) * t->aim.rest[0][6 + k];
         place(t->unit, t->aim.node[i], to);
         t->moved = 1;
+    }
+    if (w->worn && up && SuitWearer(t->entity, NULL) == g_body)
+    {
+        char text[40];
+        snprintf(text, sizeof text, IsJoiner(mod) ? "SHOULDER GUN" : "SHOULDER GUN %d", w->ammo - t->aim.spent);
+        HudKey(1, text, (float)(w->ammo - t->aim.spent) / (float)w->ammo, t->aim.spent < w->ammo);
     }
     t->aim.wait = fmaxf(0.0f, t->aim.wait - dt);
     if (t->aim.target == 0 || off > ON_TARGET || t->aim.wait > 0.0f || IsJoiner(mod) || (p = pose(t->unit, t->aim.node[2])) == NULL) return;
@@ -200,8 +234,9 @@ static void One(HfMod* mod, Track* t, float dt)
     t->aim.loading = 0;
     if (sent <= 0) { HF_API(mod)->log(mod, "%s: watch shot refused, answer %d", t->item->key, sent); t->aim.wait = 0.5f; return; }
     t->aim.spent++;
+    FlameCue(mod, t, WHEN_VOLLEY);
     if (t->item->motions_n > 0 || t->item->flames_n > 0) t->motion_shots++;
-    t->aim.wait = t->aim.spent % BURST == 0 ? PAUSE : 60.0f / w->rate;
+    t->aim.wait = t->aim.spent % w->burst == 0 ? w->pause : 60.0f / w->rate;
 }
 
 void WatchTick(HfMod* mod, float dt)

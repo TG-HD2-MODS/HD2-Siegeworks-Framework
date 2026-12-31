@@ -18,3 +18,6 @@ them. Game content is not included: HellForge rebuilds it from each player's
 own copy of the game.
 
 See CREDITS.md for the people and communities who made this possible.
+
+src/suit.c, src/watch.c and src/flash.c follow EXO-K Destrier and Backtalk by Cookie-oven (CookiesJar,
+https://cookie-oven.github.io/cookies-jar/index.html), which are under the GPL-3.0.

@@ -215,7 +215,7 @@ def own_joints(doc, rows, nodes, rest, names):
             names[key] = len(nodes) + 1
             rest[names[key]] = world
             nodes[i-1].setdefault("children", []).append(len(nodes))
-            quaternion(world[:3,:3])
+            quaternion(world[:3,:3] / np.linalg.norm(world[:3,:3], axis=0)) # it may have a size of its own
             size = np.linalg.norm(local[:3,:3], axis=0) # undoes a stretch of its parent
             node = dict(name=key, translation=local[:3,3].tolist(), rotation=quaternion(local[:3,:3] / size))
             if not np.allclose(size, 1, atol=1e-4):
@@ -569,8 +569,12 @@ def check_joints(block, names):
     """A line that moves a joint the finished model lacks would do nothing in the game, without a word."""
     for line in block:
         w = words(line)
+        for joint in (f"suit_{plain(w[1])}", f"worn_{plain(w[1])}") if w and w[0] == "suit_piece" else ():
+            require(joint in names, f"suit_piece: the model has no joint {joint}")
         for i in JOINT_WORDS.get(w[0], ()) if w else ():
             joint = plain(w[i]) if i < len(w) else "-"
+            if w[:2] == ["burns", "flash"] and joint == "muzzle" and {"barrel_01_muzzle", "attach_muzzle"} & set(names):
+                continue # the framework finds the gun's own end
             require(joint == "-" or joint in names or f"Bone_{gear.murmur(joint) >> 32:08x}" in names, f"{w[0]}: the model has no joint {joint}")
 
 

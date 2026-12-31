@@ -38,7 +38,7 @@ static void State(HfMod* mod, Track* t, int state, const char* reason)
     t->custom_state = state;
 }
 
-static int Pitch(HfMod* mod, Track* t, const float* launch)
+int GunPitch(HfMod* mod, Track* t, const float* launch)
 {
     HfFn_UnitSetLocalPose place = hf_fn_UnitSetLocalPose(mod);
     HfFn_UnitFromHandle alive = hf_fn_UnitFromHandle(mod);
@@ -81,7 +81,7 @@ static int Pitch(HfMod* mod, Track* t, const float* launch)
     return 1;
 }
 
-static int ClearArc(HfMod* mod, const float from[3], const float dir[3], float v, double g, double flight)
+int ArcClear(HfMod* mod, const float from[3], const float dir[3], float v, double g, double flight)
 {
     float prev[3] = {from[0], from[1], from[2]};
     for (int i = 1; i <= 10; i++)
@@ -104,6 +104,18 @@ static int ClearArc(HfMod* mod, const float from[3], const float dir[3], float v
     return 1;
 }
 
+/* The way to throw a round that nothing slows so that it comes down at a point. 0: it does not get there in its lifetime. */
+int ArcSolve(const HfProjectileSettings* row, const float from[3], const float at[3], int high, float dir[3], float* flight)
+{
+    const double dx = at[0]-from[0], dy = at[1]-from[1], dz = at[2]-from[2], r = hypot(dx,dy), g = 9.81 * row->gravity;
+    const double v2 = (double)row->velocity * row->velocity, disc = v2*v2 - g*(g*r*r + 2*dz*v2);
+    if (!(disc >= 0 && r > .01) || (high && !(g > 0))) return 0;
+    const double slope = high ? (v2 + sqrt(disc))/(g*r) : (g*r*r+2*dz*v2)/(r*(v2+sqrt(disc))), flat = 1/hypot(1,slope);
+    dir[0] = (float)(dx/r*flat); dir[1] = (float)(dy/r*flat); dir[2] = (float)(slope*flat);
+    *flight = (float)(r/(row->velocity*flat));
+    return *flight <= row->lifetime*(1-row->lifetime_variance);
+}
+
 static int Arc(HfMod* mod, Track* t, float from[3], float dir[3])
 {
     const HfApi* hf = HF_API(mod);
@@ -113,25 +125,18 @@ static int Arc(HfMod* mod, Track* t, float from[3], float dir[3])
     float eye[3], look[3], at[3];
     if (!ViewLook(mod, eye, look)) { memcpy(eye,from,12); memcpy(look,dir,12); }
     if (SightRay(mod,eye,look,1000,at) < 0) for (int k = 0; k < 3; k++) at[k] = eye[k]+look[k]*200; /* the sky */
-    double dx = at[0]-from[0], dy = at[1]-from[1], dz = at[2]-from[2], r = hypot(dx,dy);
-    double g = 9.81 * row->gravity, v2 = row->velocity * row->velocity, disc = v2*v2 - g*(g*r*r + 2*dz*v2);
-    if (!(disc >= 0 && r > .01)) { State(mod,t,4,"arc refused: no flight to aim point"); return 0; }
-    for (int high = r >= 4; high >= 0; high--)
+    const double g = 9.81 * row->gravity;
+    int reached = 0;
+    for (int high = hypotf(at[0]-from[0], at[1]-from[1]) >= 4; high >= 0; high--)
     {
-        double slope = high ? (v2 + sqrt(disc))/(g*r) : (g*r*r+2*dz*v2)/(r*(v2+sqrt(disc)));
-        double flat = 1/hypot(1,slope), flight = r/(row->velocity*flat);
-        dir[0] = (float)(dx/r*flat); dir[1] = (float)(dy/r*flat); dir[2] = (float)(slope*flat);
-        if (flight > row->lifetime*(1-row->lifetime_variance) || !ClearArc(mod,from,dir,row->velocity,g,flight)) continue;
-        if (Pitch(mod,t,dir))
+        float flight;
+        if (!ArcSolve(row,from,at,high,dir,&flight)) continue;
+        reached = 1;
+        if (!ArcClear(mod,from,dir,row->velocity,g,flight)) continue;
+        if (GunPitch(mod,t,dir))
         {
             if (!GunMuzzle(mod,t,from,dir)) { State(mod,t,13,"arc refused: muzzle missing after pitch"); return 0; }
-            dx=at[0]-from[0]; dy=at[1]-from[1]; dz=at[2]-from[2]; r=hypot(dx,dy);
-            disc=v2*v2-g*(g*r*r+2*dz*v2);
-            if (!(disc>=0 && r>.01)) { State(mod,t,4,"arc refused: no flight from raised muzzle"); return 0; }
-            slope=high ? (v2+sqrt(disc))/(g*r) : (g*r*r+2*dz*v2)/(r*(v2+sqrt(disc)));
-            flat=1/hypot(1,slope); flight = r/(row->velocity*flat);
-            dir[0]=(float)(dx/r*flat); dir[1]=(float)(dy/r*flat); dir[2]=(float)(slope*flat);
-            if (flight > row->lifetime*(1-row->lifetime_variance) || !ClearArc(mod,from,dir,row->velocity,g,flight)) continue;
+            if (!ArcSolve(row,from,at,high,dir,&flight) || !ArcClear(mod,from,dir,row->velocity,g,flight)) continue;
         }
         else if (!t->pitch_warn) { hf->log(mod,"%s: no usable barrel pitch joint",t->item->key); t->pitch_warn=1; }
         t->arc_high = high;
@@ -140,7 +145,7 @@ static int Arc(HfMod* mod, Track* t, float from[3], float dir[3])
             ArcMsg m = {MSG_ARC, t->network, type, ++t->arc_seq, {from[0], from[1], from[2]}, {dir[0], dir[1], dir[2]}, high};
             if (hf->send(mod, HF_TO_HOST, &m, sizeof m) != 0)
             {
-                t->arc_no_host = 1; t->arc_key = 0; Pitch(mod, t, NULL);
+                t->arc_no_host = 1; t->arc_key = 0; GunPitch(mod, t, NULL);
                 State(mod, t, 10, "arc refused: could not reach host, letting own gun fire");
                 return 0;
             }
@@ -154,11 +159,16 @@ static int Arc(HfMod* mod, Track* t, float from[3], float dir[3])
         t->motion_shots++; t->brace = t->item->brace;
         return 1;
     }
-    State(mod,t,8,"arc refused: path blocked or shell expires early"); return 0;
+    State(mod,t,reached ? 8 : 4,reached ? "arc refused: path blocked" : "arc refused: no flight to aim point"); return 0;
 }
 
 void ArcReply(HfMod* mod, const ArcMsg* m)
 {
+    if (m->seq & ARC_BARRAGE)
+    {
+        if (m->status != HF_ACT_DONE && m->status != HF_ACT_REQUESTED) HF_API(mod)->log(mod, "barrage: the host's game refused a shot, answer %d", m->status);
+        return;
+    }
     for (int i = 0; i < MAX_TRACKS; i++)
     {
         Track* t = &g_tracks[i];
@@ -199,7 +209,7 @@ void ArcReceive(HfMod* mod, const HfMessageEvent* e)
     Track* t = NULL;
     for (int i = 0; i < MAX_TRACKS; i++)
         if (g_tracks[i].entity != 0 && g_tracks[i].network == m.weapon && g_tracks[i].item->id != 0 &&
-            g_tracks[i].item->arc_every > 0.0f && RefId(g_tracks[i].item->dug_round) == m.type) { t = &g_tracks[i]; break; }
+            (m.seq & ARC_BARRAGE ? BarrageFires(mod, &g_tracks[i], m.type) : g_tracks[i].item->arc_every > 0.0f && RefId(g_tracks[i].item->dug_round) == m.type)) { t = &g_tracks[i]; break; }
     if (t == NULL) { hf->log(mod, "arc: unknown weapon or round %u ignored", m.type); return; }
     Track* v = TrackOf(t->carrier);
     if (v == NULL)
@@ -235,7 +245,7 @@ void CustomTick(HfMod* mod, Track* t, float dt)
         if (t->arc_wait <= 0.0f)
         {
             t->arc_pending = 0; t->arc_no_host = 1; t->arc_key = 0;
-            if (t->pitch_unit) Pitch(mod, t, NULL);
+            if (t->pitch_unit) GunPitch(mod, t, NULL);
             State(mod, t, 10, "arc refused: host did not answer, letting own gun fire");
             return;
         }
@@ -254,11 +264,12 @@ void CustomTick(HfMod* mod, Track* t, float dt)
     }
     if (!on || !t->arc_key || !KeyDown(t->arc_key))
     {
-        if (t->pitch_unit) Pitch(mod,t,NULL);
+        if (t->pitch_unit && t->barrage_left == 0) GunPitch(mod,t,NULL);
         t->arc_key = 0; t->loading = 0;
         if (!t->arc_no_host) State(mod,t,0,"fire ended");
         return;
     }
+    if (t->barrage_left > 0) return; /* the barrage has the gun */
     if (MenuOpen(mod)) { State(mod,t,9,"fire refused: menu open"); return; }
     if (t->arc_pending) return;
     if (!mag || mag[1] <= 0) { State(mod,t,11,"fire refused: no rounds"); return; }

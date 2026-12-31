@@ -15,7 +15,7 @@ static const char* Said(const char* text) { return text[0] != 0 ? text : NULL; }
 /* The first thing it is made of that was not added, or NULL. */
 static const char* Missing(const Item* it)
 {
-    const Ref* const refs[] = {&it->hurt, &it->hits, &it->ends, &it->looks_like, &it->fires, &it->flies, &it->runs, &it->after, &it->beams, &it->model, &it->sounds, &it->needs, &it->look, &it->slam, &it->volley.strike, &it->heat.strike, &it->heat.hot, &it->build.strike, &it->dug_round};
+    const Ref* const refs[] = {&it->hurt, &it->hits, &it->ends, &it->looks_like, &it->fires, &it->flies, &it->runs, &it->after, &it->beams, &it->model, &it->sounds, &it->needs, &it->look, &it->slam, &it->barrage.round, &it->heat.strike, &it->heat.hot, &it->build.strike, &it->build.burn, &it->dug_round};
     for (size_t i = 0; i < sizeof refs / sizeof refs[0]; i++) if (!RefGood(*refs[i])) return refs[i]->item->key;
     if (!RefGood(it->watch.round)) return it->watch.round.item->key;
     for (int i = 0; i < it->mounts_n; i++) if (!RefGood(it->mounts[i].ref)) return it->mounts[i].ref.item->key;
@@ -175,7 +175,7 @@ static int LeftOut(const char* list, const char* key)
 /* off.txt can also name a word, as word:watch, which then does nothing on any of the gear. */
 static void WordsOff(const HfApi* hf, HfMod* mod, const char* list)
 {
-    static const char* const words[] = {"word:view", "word:watch", "word:stance", "word:volley", "word:heat", "word:slam", "word:burns"};
+    static const char* const words[] = {"word:view", "word:watch", "word:stance", "word:barrage", "word:heat", "word:slam", "word:burns"};
     for (int w = 0; w < 7; w++)
     {
         if (!LeftOut(list, words[w])) continue;
@@ -188,7 +188,7 @@ static void WordsOff(const HfApi* hf, HfMod* mod, const char* list)
             case 0: it->view[2] = it->view_dug[2] = 0.0f; break;
             case 1: it->watch.rate = 0.0f; break;
             case 2: it->stance_key = 0; break;
-            case 3: it->volley.key = 0; break;
+            case 3: it->barrage.key = 0; break;
             case 4: it->heat = (Heat){0}; break;
             case 5: it->slam = (Ref){0}; break;
             default: it->flames_n = 0; break;
@@ -210,7 +210,7 @@ static void KeysChange(const HfApi* hf, HfMod* mod, const char* list)
     }
     for (int i = 0; i < g_item_count; i++)
     {
-        int* const keys[] = {&g_items[i]->swap_key, &g_items[i]->stance_key, &g_items[i]->volley.key};
+        int* const keys[] = {&g_items[i]->swap_key, &g_items[i]->stance_key, &g_items[i]->barrage.key};
         for (int k = 0; k < 3; k++) if (*keys[k] > 0 && *keys[k] < 256 && to[*keys[k]] != 0) *keys[k] = to[*keys[k]];
     }
 }

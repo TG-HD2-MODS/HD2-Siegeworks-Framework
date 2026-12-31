@@ -162,6 +162,8 @@ static uint32_t TypeHook(uint64_t unused, uint32_t weapon)
     return g_type(unused, weapon);
 }
 
+uint32_t ShotType(uint32_t weapon) { return g_type != NULL ? TypeHook(0, weapon) : 0; }
+
 static void FireHook(void* projectiles, uint32_t weapon, uint8_t r8, uint64_t r9, uint32_t s5, uint32_t type, uint64_t s7, uint32_t s8, float s9, float s10, float s11)
 {
     Track* t = TrackOf(weapon);
@@ -191,6 +193,7 @@ void ArmsHook(const HfApi* hf, HfMod* mod)
         const Item* it = g_items[i];
         swaps |= it->swaps_n > 0 || it->dug_name[0] != 0 || it->heat.from > 0.0f;
         count |= it->brace > 0.0f || it->motions_n > 0 || it->flames_n > 0 || it->heat.shots > 0.0f;
+        swaps |= it->barrage.shots > 0;
         for (int k = 0; k < it->swaps_n; k++) sounds |= it->swaps[k].sound_from.value != 0 || it->swaps[k].sound_from.item != NULL || it->swaps[k].has_sounds;
     }
     for (int i = 0; i < g_item_count; i++) if (g_items[i]->id && g_items[i]->swaps_n)
@@ -296,7 +299,7 @@ static void Park(HfMod* mod, Track* t, float dt)
     t->rounds = wait ? -1 : magazine[1];
 }
 
-/* Every shot heats it. At the top it bursts, and its rounds are out of reach until it has vented. */
+/* Every shot heats it. At the top its rounds are out of reach until it has vented. */
 static void Warm(HfMod* mod, Track* t, float dt)
 {
     const Heat* h = &t->item->heat;
@@ -323,6 +326,7 @@ static void Warm(HfMod* mod, Track* t, float dt)
         if (t->mine)
         {
             FlameCue(mod, t, WHEN_VENT);
+            if (h->strike.item == NULL) return; /* it only locks and lets off steam */
             if (Facing(mod, t->unit, at, NULL)) StrikeStart(mod, h->strike.item, at, 0.0f, 1.0f);
             else HF_API(mod)->log(mod, "%s: vent strike refused, no gun position", t->item->key);
         }

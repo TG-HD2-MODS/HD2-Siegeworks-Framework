@@ -91,10 +91,10 @@ A field is a record and its field, such as `WeaponMagazine.capacity`. The third 
 | `view_dug BACK UP WIDER` | the driver's view while it is dug in. Needs `view` |
 | `dug_swap TEXT ROUND` | on an arm or cannon: the round it fires while its vehicle is dug in |
 | `dug_arc SECONDS SPEED` | on an arm with `dug_swap`: while dug in, holding fire (left or right mouse button) holds back the game's shot and spawns the `dug_swap` projectile at `SPEED` m/s toward the aim point in a high arc (or low if too near, overhead blocked within 92% of flight across 10 sight checks, or flight exceeds lifetime) every `SECONDS`. Works for a joined player through the host; releases the gun if no host answers |
-| `builds SECONDS MOST NAME STRIKE LOCK` | on a `beams` weapon: holding beam fire builds gauge `NAME` in `SECONDS` (and cools at the same rate), scaling single-shot beam damage up to `MOST` times normal; at full it runs `STRIKE` at the muzzle and locks firing for `LOCK` seconds. Works in co-op through host sync |
+| `builds SECONDS MOST NAME STRIKE\|- LOCK [FIRE]` | on a `beams` weapon: holding the beam fills the gauge `NAME` in `SECONDS` (it cools at the same rate) and raises its damage up to `MOST` times. Full, it locks for `LOCK` seconds, and runs `STRIKE` at the muzzle unless that is `-`. `FIRE`: a strike that goes off where the beam ends, every 0.4 seconds, from half the gauge on. Works in co-op through the host |
 | `steady SPREAD RECOIL` | on a held `gun` or `part`: multiplies spread and recoil while crouched or prone (`head` height below 1.4 m) |
-| `volley KEY TEXT STRIKE SECONDS CHARGES [locks N DEGREES METRES] [dug]` | on an arm, a cannon or a gun in the hands: KEY calls the strike down where it points. SECONDS between uses. `locks`: on up to 8 enemies instead, within DEGREES of where it points, each marked on the screen. `dug`: only dug in. Such as `volley H "HAILSTORM" @hail 14 10 locks 8 20 160` |
-| `heat SHOTS COOL TEXT STRIKE LOCK [ROUND\|xTIMES FROM]` | each shot heats the gun, and it cools in COOL seconds. After SHOTS shots in a row the strike goes off around it, and its rounds are locked away for LOCK seconds. From a share of FROM on (0.05 to 0.95) it fires ROUND instead. A flamethrower (a base that sprays) has no rounds: its SHOTS are the fuel that leaves the tank, ten a second, and with `x1.7` its stream hurts that many times as much. It needs a damage of its own for that (`set SprayWeapon.damage @hurt`). Beams of the game use `builds` instead of `heat` |
+| `barrage KEY TEXT SHOTS EVERY WAIT PATTERN SIZE [dug] [high] [round ROUND]` | on an arm or a cannon of a vehicle: KEY has the gun fire SHOTS of its rounds by itself, EVERY seconds apart, and then not again for WAIT seconds. Each shot leaves the muzzle, comes out of the magazine and gets a path of its own. PATTERN: `spot` (within SIZE metres), `walk` (each SIZE metres further on), `across` (SIZE metres apart, side by side), `ring` (a circle of SIZE metres), or `marks` (one after the other at up to 8 enemies within SIZE degrees of where it points, each marked on the screen). `dug`: only dug in. `high`: in a steep arc, with the barrel turned up. `round`: what it fires instead of the loaded one. The path is worked out without drag, so give that round `set ProjectileSettings.drag 0`. It needs a `burns EFFECT JOINT volley WEAPON` line, the flash and sound of each shot |
+| `heat SHOTS COOL TEXT STRIKE\|- LOCK [ROUND\|xTIMES FROM]` | each shot heats the gun, and it cools in COOL seconds. After SHOTS shots in a row its rounds are locked away for LOCK seconds, and the strike goes off around it unless it is `-`. From a share of FROM on (0.05 to 0.95) it fires ROUND instead. A flamethrower (a base that sprays) has no rounds: its SHOTS are the fuel that leaves the tank, ten a second, and with `x1.7` its stream hurts that many times as much. It needs a damage of its own for that (`set SprayWeapon.damage @hurt`). Beams of the game use `builds` instead of `heat` |
 | `feeds METRES SECONDS SHARE TIMES` | fills up the gun of a player who stands close. A full gun costs nothing |
 | `solid X Y Z WIDE DEEP HIGH TURN` | a solid box, in metres from its middle, put up once it stands still |
 | `armor SHARE`, `slow SHARE` | for a backpack: what is left of the damage and of the sprint |
@@ -107,21 +107,21 @@ The game controls the firing interval, including during a swap. SDK 23 exposes t
 
 ### Emplacements, sentries and backpacks
 
-The gunner of a stand-alone HMG emplacement can use `swap` and `swap_key` and see the selected shell. Its `heat` line uses the same hot round, vent strike and magazine lock as a mech arm.
+The gunner of a stand-alone HMG emplacement can use `swap` and `swap_key` and see the selected shell. Its `heat` line uses the same hot round and magazine lock as a mech arm.
 
-`volley auto TEXT STRIKE SECONDS CHARGES METRES` lets a sentry call a strike between the nearest pair of living enemies within 12 metres of each other. The host checks the nearest 32 enemies within METRES. Single enemies cost no charge. A `ring` stage spaces shells around the pair.
+`barrage auto TEXT ...` lets a sentry fire its barrage by itself, at the middle of the nearest two living enemies that stand within 12 metres of each other. The host checks the nearest 32 within 110 metres. It stops when the magazine is empty.
 
 `stance KEY TEXT SECONDS hands` on a held `gun` or `part` lets the carrier brace on their feet while standing or crouching: walk speed drops to zero, spread and recoil drop to a fifth (`0.2`), and going prone, jumping or putting the gun away ends it.
 
 `stance KEY TEXT SECONDS worn SPRINT` lets the wearer brace a backpack. Its `armor` applies once fully braced, and SPRINT is the share of sprint speed left then. At other times the wearer has normal protection and the pack's usual `slow`. Removing the pack ends its protection.
 
-`burns EFFECT JOINT EVENT SOUND_WEAPON` plays a short particle burst and the stock weapon's single-shot sound when a jump starts (`jump`), a hard landing triggers a strike (`slam`), digging in begins (`dig`), a volley is called (`volley`), or the gun vents (`vent`). Use `-` for the root. Hold the packages for the particles and sound. Each machine plays the sound once, from the gear. The log gives both playback handles, with zero for a refusal.
+`burns EFFECT JOINT EVENT SOUND_WEAPON` plays a short particle burst and the stock weapon's single-shot sound when a jump starts (`jump`), a hard landing triggers a strike (`slam`), digging in begins (`dig`), each shot of a barrage leaves (`volley`), or the gun vents (`vent`). Use `-` for the root. Hold the packages for the particles and sound. Each machine plays the sound once, from the gear. The log gives both playback handles, with zero for a refusal.
 
-These forms use the existing `word:volley`, `word:stance` and `word:burns` switches. Turning off the backpack stance leaves the pack's normal sprint speed and protection.
+These forms use the existing `word:barrage`, `word:stance` and `word:burns` switches. Turning off the backpack stance leaves the pack's normal sprint speed and protection.
 
 A watch gun gives its round 30 loading attempts, half a second apart. If the package is still loading, that gun stops and logs the answer code.
 
-SDK 23 exposes the beam's damage, radius and length, plus the weapon's heat settings. The projectile fire hook cannot time a continuous beam or locate its endpoint, so a beam weapon uses `builds` for a rising power bar instead of `heat`. It can also have a `volley`: the Heavy Laser of Super Heavy Gear burns a trench with it.
+SDK 23 exposes the beam's damage, radius and length, plus the weapon's heat settings. The projectile fire hook cannot time a continuous beam or locate its endpoint, so a beam weapon uses `builds` for a rising power bar instead of `heat`. Its last value names a strike for the place where the beam ends: the Heavy Laser of Super Heavy Gear sets the ground on fire with it.
 
 ## Moving parts
 

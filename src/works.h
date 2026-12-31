@@ -11,7 +11,7 @@
 #include "hellforge_mod.h"
 #include "hellforge_content.h"
 
-#define WORKS_BUILD 8
+#define WORKS_BUILD 13
 #define MAX_ITEMS 1024
 #define MAX_EDITS 28
 #define MAX_MOUNTS 6
@@ -59,9 +59,11 @@ typedef struct Aim { uint32_t unit, target; int ok, node[3], crewed, spent, load
 /* a particle effect on a joint */
 typedef enum When { WHEN_JETS, WHEN_FIRES, WHEN_HOT, WHEN_DUG, WHEN_ALWAYS, WHEN_JUMP, WHEN_SLAM, WHEN_DIG, WHEN_VOLLEY, WHEN_VENT, WHEN_COUNT } When;
 typedef struct Flame { uint64_t effect, sound_from; char joint[64]; When when; float ahead; int picked, warned; } Flame; /* ahead: metres in front of the joint, where nothing solid is in between */
-/* a strike a key calls down where a gun points, or on what it has locked. cone: radians */
-typedef struct Volley { int key; char name[32]; Ref strike; float wait; int charges, locks, group; float cone, range; int dug; } Volley;
-typedef struct Heat { float shots, cool, lock; char name[32]; Ref strike, hot; float from, harder; } Heat; /* above `from` it fires `hot`, or a spray hurts `harder` times as much */
+/* a gun that fires several of its rounds by itself, each at a point of its own. size: metres, or radians for marks. round: what it fires
+ * in place of the loaded one, for a path the game's own round would not keep */
+typedef enum Pattern { AT_SPOT, AT_WALK, AT_ACROSS, AT_RING, AT_MARKS, PATTERNS } Pattern;
+typedef struct Barrage { int key; char name[32]; int shots, dug, high; Pattern pattern; float every, wait, size; Ref round; } Barrage; /* key -1: by itself */
+typedef struct Heat { float shots, cool, lock; char name[32]; Ref strike, hot, burn; float from, harder; } Heat; /* strike: none, it only locks. burn: where a beam rests. Above `from` it fires `hot`, or a spray hurts `harder` times as much */
 typedef struct Solid { float at[3], half[3], yaw; } Solid;
 /* seat: a manned gun on a slot the game leaves empty, at a place of the vehicle's node (metres; turn: degrees, 0 faces its front). */
 typedef struct Mounted { uint32_t slot; Ref ref; int seat; char node[64]; float at[3], turn; } Mounted;
@@ -101,7 +103,7 @@ typedef struct Item
     float view[3];                      /* the driver's view: metres further back and up, and how much wider. All 0: the game's */
     Watch watch; int watch_logged;
     Flame flames[MAX_BURNS]; int flames_n;
-    Volley volley; Heat heat;
+    Barrage barrage; Heat heat;
     Ref slam; float slam_speed, slam_height; /* the strike a jumping part lands with */
     int hand_stance; int stance_key; char stance[32]; float worn_sprint, stance_time, view_dug[3]; /* digging in */
     Ref dug_round; char dug_name[32];   /* an arm's round while its vehicle is dug in */
@@ -168,7 +170,7 @@ typedef struct Track
     Item* item;
     int mine;                       /* this machine simulates it */
     int picked; float changing;     /* arms.c */
-    int hand_low; uint32_t pitch_unit; int pitch_node, pitch_warn; float pitch_rest[16]; int beam_firing, beam_synced; float beam_last, beam_age, beam_tell; float custom_wait; int custom_state, loading; volatile _Atomic int suppressed; int arc_key, arc_pending, arc_no_host, arc_high; float arc_wait; uint32_t arc_seq; float brace; volatile _Atomic int shots; int rounds;
+    int hand_low; uint32_t pitch_unit; int pitch_node, pitch_warn; float pitch_rest[16]; int beam_firing, beam_synced; float beam_last, beam_age, beam_tell; float burn_wait, custom_wait; int custom_state, loading; volatile _Atomic int suppressed; int arc_key, arc_pending, arc_no_host, arc_high; float arc_wait; uint32_t arc_seq; float brace; volatile _Atomic int shots; int rounds;
     volatile _Atomic int motion_shots;
     Joint joints[MAX_MOTIONS]; uint32_t motion_unit;
     float motion_age, firing_window, refresh, reload_time, unit_retry; int retry;
@@ -179,8 +181,8 @@ typedef struct Track
     float fuel; int flying, held_key; float high, high_clock;  /* moves.c */
     uint32_t wears_unit, units[MAX_LOOKS + MAX_SOLIDS]; int units_n, looks_up, dressed, walled; float hide_clock, still, last[3]; /* wears.c. dressed: 1 yes, -1 it stays as it is */
     Aim aim;                        /* watch.c */
-    int digs, dug, stance_down, volley_down; float dig; /* drive.c: digs is what is wanted, dig how far it is (0 to 1), dug: all the way */
-    float volley_wait, volley_look, volley_next, volley_way[2]; int volley_used, volley_left; float locks[MAX_LOCKS][3]; int locks_n;
+    int digs, dug, stance_down, barrage_down; float dig; /* drive.c: digs is what is wanted, dig how far it is (0 to 1), dug: all the way */
+    float barrage_wait, barrage_look, barrage_next, barrage_way[2]; int barrage_i, barrage_left, barrage_n, barrage_flip; /* barrage.c: n marks it fires at */ float locks[MAX_LOCKS][3]; int locks_n;
     volatile _Atomic int heat_shots; int spray_was; float heat, heat_rest, heat_lock, pace; int parked;
     unsigned cues;
     int aboard, seat_told; float seat_wait; /* world.c */
@@ -232,7 +234,15 @@ void FlamesTick(HfMod* mod, float dt); /* flames.c */
 void FlameCue(HfMod* mod, Track* t, When when);
 void FlameHeard(HfMod* mod, uint32_t network, int when);
 void FlamesOff(HfMod* mod, Track* t);
-void DriveTick(HfMod* mod, float dt);  /* drive.c: digging in, and volleys */
+void DriveTick(HfMod* mod, float dt);  /* drive.c: digging in */
+int Pressed(HfMod* mod, int key, int* down); /* once for each time a key goes down */
+void BarrageTick(HfMod* mod, float dt); /* barrage.c */
+int BarrageFires(HfMod* mod, const Track* t, uint32_t type); /* whether a round is one of its barrage's */
+uint32_t ShotType(uint32_t weapon); /* arms.c: the round it fires now */
+int ArcSolve(const HfProjectileSettings* row, const float from[3], const float at[3], int high, float dir[3], float* flight); /* custom.c */
+int ArcClear(HfMod* mod, const float from[3], const float dir[3], float v, double g, double flight);
+int GunPitch(HfMod* mod, Track* t, const float* launch); /* turns its barrel up to that way, NULL: back */
+
 int ViewLook(HfMod* mod, float from[3], float dir[3]);
 void ViewMarks(int n, float (*at)[3]); /* view.c: things of the world to mark on the screen */
 int ViewPlace(const float camera[16], float fov, const float at[3], float out[2]);
@@ -274,6 +284,7 @@ void StrikePlace(const Stage* s, int n, uint32_t seed, float hx, float hy, float
 #define MSG_ARC 0x53574B36u
 #define MSG_ARC_ACK 0x53574B37u
 #define MSG_BEAM 0x53574B38u
+#define ARC_BARRAGE 0x80000000u /* in an ArcMsg's seq: a barrage's shot, which waits for no answer */
 typedef struct StrikeMsg { uint32_t magic, which, seed; float at[3], hx, hy; } StrikeMsg;
 typedef struct PickMsg { uint32_t magic, network; int32_t picked; } PickMsg;
 typedef struct WarnMsg { uint32_t magic, which; } WarnMsg;

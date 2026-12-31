@@ -16,7 +16,7 @@ Siegeworks does nothing by itself. Install at least one set of gear beside it, s
 | 2 | the mech's right arm changes weapon |
 | Space | a mech with jump jets jumps. W and S steer it |
 | T | the gun in your hands or the one you man changes ammo, a mech or tank digs in, a pack is braced |
-| H | the special shot of what you drive: a salvo, a broadside, a fire mission |
+| H | the special shot of what you drive: several shots one after the other |
 
 The game itself doesn't use T and H. If you do, put another key in `off.txt` (see below), for example `key:T=Y`.
 

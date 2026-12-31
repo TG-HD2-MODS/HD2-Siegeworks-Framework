@@ -260,10 +260,11 @@ static int Boom(HfMod* m, uint32_t t, const float p[3])
 }
 static int wait_for_round;
 static float launch[3], velocity_dir[3], reticle[3] = {20,105,2};
-static int ceiling_hit, mid_arc_hit, tail_arc_hit, ahead_block;
+static int beam_end, ceiling_hit, mid_arc_hit, tail_arc_hit, ahead_block;
 static float TraceShot(HfMod* m, const float* p, const float* dir, float len, float* at, uint32_t* unit, uint32_t* actor)
 {
     if (len == 1000 && at) { memcpy(at,reticle,12); return 100; }
+    if (beam_end && len == 300) { for (int k = 0; k < 3; k++) at[k] = p[k] + dir[k] * 20; return 20; }
     if (ahead_block && fabsf(len - 15.0f) < 0.01f) return 5.0f;
     if (ceiling_hit && dir[2] > .8f) return 3;
     if (mid_arc_hit && p[1] >= 35.0f && p[1] <= 65.0f && p[2] >= 30.0f) return len * 0.5f;
@@ -557,7 +558,7 @@ static void Driving(void)
     static const char* const invalid[][2] = {
         {"stance [ \"DIG\" 1", "a key is"}, {"stance G \"DIG\"", "a stance is"}, {"digs wheel 0 0 -1", "need stance"}, {"view_dug 1 1 1", "needs stance"},
         {"slam @s 8", "needs jump"}, {"slam @b 8", "not a strike"}, {"burns 0xABC plume jets", "needs jump"}, {"burns 0xABC plume hot", "needs heat"}, {"burns 0xABC plume often", "burns with"},
-        {"volley G \"V\" @s 5 3 locks 20 10 50", "not a number"}, {"volley G \"V\" @s 5 3 often", "ends in"}, {"volley G \"V\" @b 5 3", "not a strike"}, {"heat 20 4 \"HOT\" @s", "heat is"}, {"volley auto R @s 10 3", "range"}, {"stance G BRACE 1 worn 4", "not a number"}, {"burns 0xABC plume vent", "sound"},
+        {"barrage G \"V\" 40 1 5 spot 3", "not a number"}, {"barrage G \"V\" 4 1 5 spot 3 often", "ends in"}, {"barrage G \"V\" 4 1 5 circle 3", "goes to"}, {"barrage G \"V\" 4 1 5 spot", "barrage is"}, {"barrage G \"V\" 4 1 5 spot 3", "flash and sound"}, {"heat 20 4 \"HOT\" @s", "heat is"}, {"stance G BRACE 1 worn 4", "not a number"}, {"burns 0xABC plume vent", "sound"},
         {"burns 0xABC plume jets picked 1", "burns"}, {"burns 0xABC plume fires picked 2\nswap A 9 1 1\nswap_key 1 1", "above the number"},
         {"swap A 9 1 1 sounds 1 2 as 5", "swap"}};
     char text[600], why[256] = "";
@@ -568,7 +569,7 @@ static void Driving(void)
     if (!GearParse(&gear, STRIKE "  stance G \"DIG IN\" 1\n  digs drum 0 0 -2\n  view 3 1 1\n  view_dug 6 3 1.2\n  jump 9 9 3 10\n  slam @s 8 6\n  burns 0xABC plume jets\n"
                                  "part arm 5\n  heat 10 2 \"HOT\" @s 1.5 @r 0.5\n", why, sizeof why)) CHECK(strstr(why, "@r") != NULL);
     if (!GearParse(&gear, STRIKE "  stance G \"DIG IN\" 1\n  digs drum 0 0 -2\n  view 3 1 1\n  view_dug 6 3 1.2\n  jump 9 9 3 10\n  slam @s 8 6\n  burns 0xABC plume jets\n"
-                                 "part arm 5\n  heat 10 2 \"HOT\" @s 1.5\n  volley H \"RAIN\" @s 5 2 locks 3 20 60\n", why, sizeof why)) { CHECK(0); puts(why); return; }
+                                 "part arm 5\n  heat 10 2 \"HOT\" @s 1.5\n  barrage H \"RAIN\" 5 0.5 2 marks 20\n  burns 0xABC - volley 5\n", why, sizeof why)) { CHECK(0); puts(why); return; }
     Item *vehicle = g_items[g_item_count - 2], *arm = g_items[g_item_count - 1], *blast = g_items[g_item_count - 4];
     blast->id = 77; g_items[g_item_count - 3]->id = 1; vehicle->id = vehicle->entity = 200; arm->id = arm->entity = 201;
     memset(all_nodes, 0, sizeof all_nodes); memset(g_tracks, 0, sizeof g_tracks);
@@ -832,16 +833,34 @@ int main(int argc, char** argv)
         { int before_nh = complaints; Run(0.8f); CHECK(TrackOf(14)->arc_no_host == 1 && complaints == before_nh + 1); complaints--; } /* host never answered: fall back */
         native = left_n; Shoot(14); CHECK(left_n == native + 1); /* own shot not held back */
         g_test_key = 0; role = HF_SESSION_SOLO; Run(0.1f);
+        /* H: four shells out of the muzzle, one after the other, high up, each paid from the magazine and with a flash and a sound */
+        fired = falls; int noise = sounds_played, box = live[14][1];
+        Press('H'); Run(.5f); CHECK(falls == fired + 1 && live[14][1] == box - 1 && sounds_played == noise + 1);
+        Run(3); CHECK(falls == fired + 4 && live[14][1] == box - 4 && TrackOf(14)->barrage_left == 0 && sounds_played == noise + 4 && velocity_dir[2] > .7f);
+        { float at[3], way[3]; CHECK(GunMuzzle(MOD, TrackOf(14), at, way) && hypotf(hypotf(launch[0] - at[0], launch[1] - at[1]), launch[2] - at[2]) < 1); }
+        Press('H'); Run(4); CHECK(falls == fired + 4); /* not again so soon */
+        Run(25); live[14][1] = 2; Run(.1f); Press('H'); Run(4); CHECK(falls == fired + 6 && live[14][1] == 0); /* it stops when they are gone */
+        Run(25); live[14][1] = 10; ceiling_hit = 1; Run(.1f); Press('H'); Run(4); CHECK(falls == fired + 6 && live[14][1] == 10); ceiling_hit = 0; /* no way there: nothing leaves, nothing is paid */
+        Run(25); role = HF_SESSION_JOINER; sends = 0; Press('H'); Run(.1f);
+        for (int k = 0; k < 5; k++) { uint8_t keep[128]; uint32_t kn = sent_n; memcpy(keep, sent, sent_n); uint32_t magic; memcpy(&magic, keep, 4); if (magic == MSG_ARC) break; (void)kn; }
+        Run(3); CHECK(falls == fired + 6 && live[14][1] == 6 && sends >= 8);
+        { const Track* g = TrackOf(14); ArcMsg m = {MSG_ARC, g->network, (uint32_t)Get("siege155")->id, 7 | ARC_BARRAGE, {20, 0, 7}, {0, 0.6f, 0.8f}, 0}; role = HF_SESSION_HOST;
+          memcpy(sent, &m, sizeof m); sent_n = sizeof m; Deliver(); CHECK(falls == fired + 7);
+          m.type = 9999; memcpy(sent, &m, sizeof m); sent_n = sizeof m; Deliver(); CHECK(falls == fired + 7); complaints -= 0; }
+        role = HF_SESSION_SOLO; Run(.1f);
         GunCast=real_cast;
-        const int left = TrackOf(14)->volley_used; Press('H'); Run(4); CHECK(TrackOf(14)->volley_used == left + 1); /* H, with the barrel at the sky or not */
         poses[1][12] = 23.5f; Run(0.1f); CHECK(!Aboard(MOD, 13)); Press('T'); Run(2); CHECK(!TrackOf(13)->dug); /* got out: it stands up, and T does nothing */
         Remove(13); Remove(14); Run(0.5f);
         guns->edits[guns->edits_n].name = "ProjectileWeapon.fire_node"; strcpy(guns->edits[guns->edits_n++].joint, "muzzle2"); /* as look.txt has it, once packed */
         Put(20, tank->entity, 40, 0, 0); Put(21, guns->entity, 40, 0, 2); mounted[20][0] = 21; Run(1);
         poses[1][12] = 40; poses[1][14] = 1; Run(0.1f); CHECK(Aboard(MOD, 20));
-        Press('H'); Run(4); CHECK(TrackOf(21)->volley_used == 1);
+        /* the broadside: the fortress's own shells, in turn from both barrels, side by side */
+        live[21][0] = 20; live[21][1] = 10; Run(.1f);
+        { HfProjectileSettings* row = (HfProjectileSettings*)ShotRow((uint32_t)Get("salvo_shell")->id); CHECK(row->drag == 0); row->velocity = 200; row->gravity = 1; row->lifetime = 10; row->lifetime_variance = 0; }
+        { const int before = falls; const int was = TrackOf(21)->side; Press('H'); Run(.1f); const float first = velocity_dir[0]; Run(.3f); CHECK(TrackOf(21)->side != was);
+          Run(3); CHECK(falls == before + 6 && live[21][1] == 4 && velocity_dir[0] > first + .1f && TrackOf(21)->barrage_left == 0); }
         /* its two barrels: the game's shell from one side, ours from the other, and then the other way round */
-        const int shells = falls; TestJoint(1021, 1)->pose[0] = 1; Run(0.05f); const float side = LocalPose(1021, 1)[9];
+        TrackOf(21)->side = 0; const int shells = falls; TestJoint(1021, 1)->pose[0] = 1; Run(0.05f); const float side = LocalPose(1021, 1)[9];
         Shoot(21); Run(0.05f); CHECK(falls == shells + 1); Run(0.6f); CHECK(fabsf(fabsf(LocalPose(1021, 1)[9] - side) - 2 * guns->twin) < 0.01f && TrackOf(21)->side == 1);
         guns->edits_n--;
         Remove(20); Remove(21); poses[1][12] = 0; poses[1][14] = 5; Run(0.5f);
@@ -950,13 +969,13 @@ int main(int argc, char** argv)
     Run(5.2f); CHECK(live[26][1] == 208 && sounds_played == sounded + 1);
     Remove(26); Run(.4f);
 
-    Put(26, Get("mortar380")->entity, 0, 0, 5); enemy = 27; Put(27, 0x1234, 0, 40, 5);
+    Put(26, Get("mortar380")->entity, 0, 0, 5); live[26][1] = 12; enemy = 27; Put(27, 0x1234, 0, 40, 5);
     int shells = falls, mortar_sound = sounds_played;
     Run(.6f); CHECK(falls == shells);
-    pair_found = 1; Run(2); CHECK(falls == shells + 6 && TrackOf(26)->volley_used == 1 && sounds_played == mortar_sound + 1);
+    pair_found = 1; Run(2); CHECK(falls == shells + 3 && velocity_dir[2] > .7f); Run(3); CHECK(falls == shells + 6 && TrackOf(26)->barrage_left == 0 && sounds_played == mortar_sound + 6 && live[26][1] == 6);
     Run(30); CHECK(falls == shells + 6);
     role = HF_SESSION_JOINER; Run(12); CHECK(falls == shells + 6);
-    role = HF_SESSION_HOST; Run(12); CHECK(falls == shells + 12);
+    role = HF_SESSION_HOST; Run(12); CHECK(falls == shells + 12 && live[26][1] == 0); Run(50); CHECK(falls == shells + 12);
     role = HF_SESSION_SOLO; enemy = 0; pair_found = 0; Remove(26); Remove(27); Run(.4f);
 
     Put(26, Get("ammo_hauler")->entity, 0, 0, 5); Run(.4f);
@@ -976,15 +995,12 @@ int main(int argc, char** argv)
     Run(1.6f); Shoot(15); Run(0.05f); CHECK(left_type == Get("belt_ap")->id && live[15][1] == 147);
     live[15][1] = 2; Run(0.2f); Shoot(15); Run(0.05f); CHECK(live[15][1] == 0);
 
-    /* the laser burns its trench only from the hands, away from who holds it */
+    /* the laser sets fire where it rests, once it is half built up */
     Put(26, Get("heavy_laser")->entity, 0, 0, 6); enemy = 27; Put(27, 0x1234, 0, 40, 6); booms_n = 0; Run(0.5f);
-    Press('T'); Run(2); CHECK(booms_n == 0);
-    Hold(26, Get("heavy_laser")->entity); Run(0.1f); CHECK(Sees("[T] BURN TRENCH  x5"));
-    Press('T'); Run(2); CHECK(booms_n == 11 && TrackOf(26)->volley_used == 1);
-    Press('T'); Run(2); CHECK(booms_n == 11); /* not again so soon */
+    Hold(26, Get("heavy_laser")->entity); Run(0.1f);
     g_test_key = 1; heat_live[26].value = 0.25f; Run(1.5f);
     HfDamagePreEvent beam_hit = {.damage = {.dealer=5026,.target=27,.amount=100,.kind=3}};
-    GuardDamage(MOD,&beam_hit); CHECK(beam_hit.damage.amount >= 149 && beam_hit.damage.amount <= 153);
+    GuardDamage(MOD,&beam_hit); CHECK(beam_hit.damage.amount >= 124 && beam_hit.damage.amount <= 127);
     /* only beam kind==3 and dealer==gun->network count: not blast, not DoT, not another gun or body */
     beam_hit = (HfDamagePreEvent){.damage = {.dealer=5026,.target=27,.amount=100,.kind=4}}; GuardDamage(MOD,&beam_hit); CHECK(beam_hit.damage.amount == 100);
     beam_hit = (HfDamagePreEvent){.damage = {.dealer=5026,.target=27,.amount=100,.kind=2}}; GuardDamage(MOD,&beam_hit); CHECK(beam_hit.damage.amount == 100);
@@ -998,19 +1014,21 @@ int main(int argc, char** argv)
       memcpy(sent, keep, kn); sent_n = kn; Deliver();
     }
     beam_hit = (HfDamagePreEvent){.damage = {.dealer=5026,.target=27,.amount=100,.kind=3}};
-    GuardDamage(MOD,&beam_hit); CHECK(beam_hit.damage.amount >= 153 && beam_hit.damage.amount <= 165);
+    GuardDamage(MOD,&beam_hit); CHECK(beam_hit.damage.amount >= 126 && beam_hit.damage.amount <= 133);
     role = HF_SESSION_JOINER; others = ROOM; Hold(26, Get("heavy_laser")->entity); g_test_key = 0; Run(0.05f);
     role = HF_SESSION_HOST; others = 26; Run(0.05f); Hold(15, belt->entity); Deliver();
     beam_hit = (HfDamagePreEvent){.damage = {.dealer=5026,.target=27,.amount=100,.kind=3}};
     GuardDamage(MOD,&beam_hit); CHECK(beam_hit.damage.amount == 100);
-    /* uphill burst from joiner normalizes horizontal dir so host spawns the strike */
+    /* at the top it only locks; before that the ground burns where the beam ends, by way of the host for who joined */
+    ShotCast rays = GunCast; GunCast = TraceShot; ahead_block = 0; beam_end = 1;
     others = ROOM; Hold(26, Get("heavy_laser")->entity); role = HF_SESSION_JOINER; g_test_key = 1;
     { uint8_t pkt[128] = {0}; uint32_t pn = 0;
       for (int s = 0; s < 120 && !heat_live[26].locked; s++)
       { Run(1.0f/60.0f); if (sent_to == HF_TO_HOST && sent_n == sizeof(StrikeMsg)) { memcpy(pkt, sent, sent_n); pn = sent_n; } }
       CHECK(heat_live[26].locked && pn == sizeof(StrikeMsg));
-      role = HF_SESSION_HOST; memcpy(sent, pkt, pn); sent_n = pn; Deliver(); Run(0.2f); CHECK(booms_n == 12);
+      role = HF_SESSION_HOST; memcpy(sent, pkt, pn); sent_n = pn; Deliver(); Run(0.2f); CHECK(booms_n == 1);
     }
+    GunCast = rays; beam_end = 0;
     role = HF_SESSION_SOLO;
     {
         HfPlayerEvent down = {{sizeof down, HF_ON_PLAYER_DOWN}, .local = 1, .entity = 1};

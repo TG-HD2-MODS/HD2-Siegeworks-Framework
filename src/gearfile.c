@@ -210,6 +210,8 @@ static int StrikeOf(Line* l, int i, Ref* out)
     return out->item != NULL && out->item->kind == K_STRIKE ? 1 : Refuse(l, "not a strike of this file:", l->word[i]);
 }
 
+static int StrikeOrNone(Line* l, int i, Ref* out) { return (i < l->n && !strcmp(l->word[i], "-")) || StrikeOf(l, i, out); }
+
 static int MotionLine(Line* l, Item* it, MotionKind kind)
 {
     static const int words[] = {6, 5, 4, 6, 7, 5, 3, 2};
@@ -366,38 +368,43 @@ static int Property(Line* l, Item* it)
         }
         return Refuse(l, "an effect burns with jets, fires, hot, dug, always, jump, slam, dig, volley or vent, not", l->word[3]);
     }
-    if (IS("volley", OF(K_PART)))
+    if (IS("barrage", OF(K_PART)))
     {
-        Volley* y = &it->volley;
+        static const char* const patterns[PATTERNS] = {"spot", "walk", "across", "ring", "marks"};
+        Barrage* y = &it->barrage;
         double n;
-        int i = 6;
         if (WRONG) return 0;
-        if (y->key != 0) return Refuse(l, "two volleys on", it->key);
-        if (l->n > 1 && !strcmp(l->word[1], "auto")) { y->group = 1; y->key = -1; }
+        if (y->key != 0) return Refuse(l, "two barrages on", it->key);
+        if (l->n < 8) return Refuse(l, "barrage is: barrage KEY|auto TEXT SHOTS EVERY WAIT PATTERN SIZE [dug] [high] [round ROUND], not", w);
+        if (!strcmp(l->word[1], "auto")) y->key = -1;
         else if (!Key(l, 1, &y->key)) return 0;
-        if (!Text(l, 2, y->name, sizeof y->name) || !StrikeOf(l, 3, &y->strike) || !Floats(l, 4, 1, 0.5, 600, &y->wait) || !Number(l, 5, 1, 100, &n)) return 0;
-        y->charges = (int)n;
-        if (y->group) return l->n == 7 && Floats(l, 6, 1, 5, 500, &y->range) ? 1 : Refuse(l, "an automatic volley ends in its range:", w);
-        if (i < l->n && !strcmp(l->word[i], "locks"))
+        if (!Text(l, 2, y->name, sizeof y->name) || !Number(l, 3, 2, 24, &n) || !Floats(l, 4, 1, 0.1, 5, &y->every) || !Floats(l, 5, 1, 0.5, 600, &y->wait)) return 0;
+        y->shots = (int)n;
+        for (y->pattern = 0; y->pattern < PATTERNS && strcmp(l->word[6], patterns[y->pattern]); y->pattern++) {}
+        if (y->pattern == PATTERNS) return Refuse(l, "a barrage goes to a spot, walk, across, ring or marks, not", l->word[6]);
+        if (!Floats(l, 7, 1, 0, 90, &y->size)) return 0;
+        if (y->pattern == AT_MARKS) y->size *= 0.0174532925f;
+        for (int i = 8; i < l->n; i++)
         {
-            if (!Number(l, i + 1, 1, MAX_LOCKS, &n) || !Floats(l, i + 2, 1, 1, 90, &y->cone) || !Floats(l, i + 3, 1, 5, 500, &y->range)) return 0;
-            y->locks = (int)n; y->cone *= 0.0174532925f; i += 4;
+            if (!strcmp(l->word[i], "dug")) y->dug = 1;
+            else if (!strcmp(l->word[i], "high")) y->high = 1;
+            else if (!strcmp(l->word[i], "round") && i + 1 < l->n) { if (!Reference(l, ++i, "PROJECTILE", &y->round)) return 0; }
+            else return Refuse(l, "a barrage ends in dug, high or round ROUND, not", l->word[i]);
         }
-        if (i < l->n && !strcmp(l->word[i], "dug")) { y->dug = 1; i++; }
-        return i == l->n ? 1 : Refuse(l, "a volley ends in locks N DEGREES METRES, dug, or both, not", l->word[i]);
+        return 1;
     }
     if (IS("builds", ENTITIES))
     {
-        if (WRONG || l->n != 6 || it->build_time) return Refuse(l,"expected builds SECONDS MOST NAME STRIKE LOCK on",it->key);
-        return Floats(l,1,1,.1,60,&it->build_time) && Floats(l,2,1,1,20,&it->build_most) && Text(l,3,it->build.name,sizeof it->build.name) && StrikeOf(l,4,&it->build.strike) && Floats(l,5,1,.1,60,&it->build.lock);
+        if (WRONG || (l->n != 6 && l->n != 7) || it->build_time) return Refuse(l,"expected builds SECONDS MOST NAME STRIKE|- LOCK [BURNING_STRIKE] on",it->key);
+        return Floats(l,1,1,.1,60,&it->build_time) && Floats(l,2,1,1,20,&it->build_most) && Text(l,3,it->build.name,sizeof it->build.name) && StrikeOrNone(l,4,&it->build.strike) && Floats(l,5,1,.1,60,&it->build.lock) && (l->n == 6 || StrikeOf(l,6,&it->build.burn));
     }
     if (IS("heat", ENTITIES))
     {
         Heat* h = &it->heat;
         if (WRONG) return 0;
         if (h->shots > 0.0f) return Refuse(l, "two heats on", it->key);
-        if (l->n != 6 && l->n != 8) return Refuse(l, "heat is: heat SHOTS COOL NAME STRIKE LOCK [HOT_ROUND|xTIMES FROM], not", w);
-        if (!Floats(l, 1, 1, 2, 2000, &h->shots) || !Floats(l, 2, 1, 0.5, 60, &h->cool) || !Text(l, 3, h->name, sizeof h->name) || !StrikeOf(l, 4, &h->strike) || !Floats(l, 5, 1, 0.5, 30, &h->lock)) return 0;
+        if (l->n != 6 && l->n != 8) return Refuse(l, "heat is: heat SHOTS COOL NAME STRIKE|- LOCK [HOT_ROUND|xTIMES FROM], not", w);
+        if (!Floats(l, 1, 1, 2, 2000, &h->shots) || !Floats(l, 2, 1, 0.5, 60, &h->cool) || !Text(l, 3, h->name, sizeof h->name) || !StrikeOrNone(l, 4, &h->strike) || !Floats(l, 5, 1, 0.5, 30, &h->lock)) return 0;
         if (l->n == 8 && l->word[6][0] == 'x')
         {
             char* end;
@@ -633,6 +640,12 @@ static int Complete(Line* l, const Item* it)
         if (it->flames[i].when == WHEN_HOT && it->heat.shots == 0) return Refuse(l, "an effect with hot needs heat on", it->key);
         if (it->flames[i].when == WHEN_DUG && it->stance_key == 0) return Refuse(l, "an effect with dug needs stance on", it->key);
         if (it->flames[i].picked > it->swaps_n) return Refuse(l, "picked swap is above the number of swaps on", it->key);
+    }
+    if (it->barrage.shots > 0)
+    {
+        int seen = 0;
+        for (int i = 0; i < it->flames_n; i++) seen |= it->flames[i].when == WHEN_VOLLEY;
+        if (!seen) return Refuse(l, "a barrage needs burns EFFECT JOINT volley WEAPON, the flash and sound of its shots, on", it->key);
     }
     if (it->slam.item != NULL && it->jump[0] == 0) return Refuse(l, "slam needs jump on", it->key);
     if (it->view_dug[2] > 0.0f && (it->stance_key == 0 || it->view[2] == 0.0f)) return Refuse(l, "view_dug needs stance and view on", it->key);

@@ -76,7 +76,8 @@ void BeamTick(HfMod* mod, Track* t, float dt)
         {
             float at[3], dir[3];
             t->heat = 0; t->heat_lock = it->build.lock; row->locked = 1;
-            if (GunMuzzle(mod,t,at,dir))
+            if (it->build.strike.item == NULL) { FlameCue(mod, t, WHEN_VENT); hf->log(mod,"%s: beam too hot, locked %.1fs",it->key,(double)t->heat_lock); }
+            else if (GunMuzzle(mod,t,at,dir))
             {
                 float hx = dir[0], hy = dir[1], h = hypotf(hx, hy);
                 if (h > 0.01f) { hx /= h; hy /= h; } else { hx = 0.0f; hy = 1.0f; }
@@ -84,6 +85,17 @@ void BeamTick(HfMod* mod, Track* t, float dt)
                 hf->log(mod,"%s: beam burst at %.1f %.1f %.1f, locked %.1fs",it->key,(double)at[0],(double)at[1],(double)at[2],(double)t->heat_lock);
             }
             else hf->log(mod,"%s: burst refused, muzzle missing",it->key);
+        }
+    }
+    /* where it rests it sets fire, once it is half built up */
+    if (firing && it->build.burn.item != NULL && t->heat >= 0.5f && (t->burn_wait -= dt) <= 0)
+    {
+        float from[3], dir[3], end[3];
+        t->burn_wait = 0.4f;
+        if (GunMuzzle(mod,t,from,dir) && SightRay(mod,from,dir,300,end) > 2.0f)
+        {
+            const float h = hypotf(dir[0],dir[1]);
+            StrikeStart(mod,it->build.burn.item,end,h > .01f ? dir[0]/h : 0,h > .01f ? dir[1]/h : 1);
         }
     }
     t->beam_tell += dt;

@@ -73,7 +73,7 @@ int Seated(HfMod* mod, uint32_t human, uint32_t vehicle)
     if (BodyOf(mod, human, &self) && BodyOf(mod, vehicle, &it) && (on = *(const uint32_t*)(self.record + 0x3C)) == it.index) return 1;
     Track* t = TrackOf(vehicle);
     /* a manned gun does have the record, and who only stands beside it is not its gunner */
-    if (t == NULL || t->item->swaps_n > 0 || t->item->heat.shots > 0.0f || t->item->volley.key != 0 || t->item->crewed) return 0;
+    if (t == NULL || t->item->swaps_n > 0 || t->item->heat.shots > 0.0f || t->item->barrage.key != 0 || t->item->crewed) return 0;
     if (t->unit == 0 || TypeOf(mod, human, &unit) == 0 || !Facing(mod, unit, me, NULL)) return 0;
     for (int i = 0; i < 4; i++)
     {

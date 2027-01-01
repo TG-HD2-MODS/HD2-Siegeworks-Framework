@@ -1145,6 +1145,19 @@ int main(int argc, char** argv)
     TrackOf(17)->fed = 0; Hold(700, 0x700); heatsinks = 3; Run(30); CHECK(refills > 6 && TrackOf(17)->fed == 0); heatsinks = 2; Run(30); CHECK(heatsinks == 3 && TrackOf(17)->fed == 1); Hold(15, belt->entity); /* full costs nothing, also without magazines */
     Remove(17); Run(0.5f); CHECK(gone == 3 && TrackOf(17) == NULL);
 
+    /* a charged gun: nothing but rounds that do nothing, given back, until the trigger was held two seconds */
+    {
+        const uint32_t real = Get("plasma")->id, tick = Get("charge_tick")->id;
+        int loosed = 0, first = 0;
+        own_type = real; Put(27, Get("plasma_arm")->entity, 0, 0, 5); Hold(27, Get("plasma_arm")->entity); Run(0.4f); live[27][1] = 20;
+        for (int i = 0; i < 45; i++) { Shoot(27); if (left_type == tick) CHECK(1); else { loosed++; if (!first) first = i; } Run(0.1f); }
+        CHECK(loosed == 2 && first >= 19 && first <= 23 && real != tick);
+        CHECK(live[27][1] == 20 - loosed); /* only the bolts cost rounds */
+        Run(1.0f); Shoot(27); CHECK(left_type == tick); Run(1.0f); /* letting go starts over */
+        for (int i = 0; i < 15; i++) { Shoot(27); CHECK(left_type == tick); Run(0.1f); }
+        Remove(27); Run(0.4f); Hold(15, belt->entity); own_type = 9;
+    }
+
     /* strikes: the lance's line lies straight ahead of the throw, and the final protocol warns first */
     booms_n = 0; Throw("spinal_call", 0, 40); Run(0.1f); CHECK(Sees("SPINAL LANCE")); Run(10);
     CHECK(Booms("spinal_blast") == 50 && booms_n == 70);

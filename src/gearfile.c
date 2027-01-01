@@ -401,6 +401,12 @@ static int Property(Line* l, Item* it)
         if (WRONG || (l->n != 6 && l->n != 7) || it->build_time) return Refuse(l,"expected builds SECONDS MOST NAME STRIKE|- LOCK [BURNING_STRIKE] on",it->key);
         return Floats(l,1,1,.1,60,&it->build_time) && Floats(l,2,1,1,20,&it->build_most) && Text(l,3,it->build.name,sizeof it->build.name) && StrikeOrNone(l,4,&it->build.strike) && Floats(l,5,1,.1,60,&it->build.lock) && (l->n == 6 || StrikeOf(l,6,&it->build.burn));
     }
+    if (IS("charge", OF(K_GUN) | OF(K_PART)))
+    {
+        if (WRONG) return 0;
+        if (l->n != 3) return Refuse(l, "charge is: charge SECONDS @TICK_ROUND, on", it->key);
+        return Floats(l, 1, 1, 0.3, 10, &it->charge) && Reference(l, 2, "PROJECTILE", &it->charge_tick);
+    }
     if (IS("heat", ENTITIES))
     {
         Heat* h = &it->heat;

@@ -56,7 +56,6 @@ The gear and the models are in [Siegeworks](https://github.com/TG-HD2-MODS/HD2-S
 ## Credits
 
 - Made by TG.
-- The solid walls come from the [Developer Section](https://github.com/riggs11/deck-crew-developer-section) by **Riggs**, its original author, and the **Deck Crew Modding Team**: one hidden box stretched to size. This is a modified version of that part, not the original. See LICENSE and NOTICE.
 - How a mech is made to leave the ground was learned from [EXOLab](https://www.nexusmods.com/helldivers2/mods/18972).
 - The suit follows **EXO-K Destrier**, and the guns that aim by themselves and their muzzle flashes follow **Backtalk**, both by **Cookie-oven** from [CookiesJar](https://cookie-oven.github.io/cookies-jar/index.html) (GPL-3.0).
 - Runs on HellForge.

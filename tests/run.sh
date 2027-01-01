@@ -17,6 +17,8 @@ rm -f ./*.lib ./*.pdb
 echo "dll ok"
 dotnet run --project tests/hellforge_check -c Release -p:HellForge="$forge" -- . "$gear"/*
 gcc -g -fsanitize=address,undefined -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Werror -Isrc -I"$sdk" '-D__declspec(x)=' tests/works_test.c src/*.c -lm -pthread -o "$out/works"
+gcc -g -fsanitize=address,undefined -Wall -Wextra -Werror -Wno-unused-parameter -Wno-missing-field-initializers -Isrc -I"$sdk" '-D__declspec(x)=' tests/solid_test.c src/solid.c -lm -o "$out/solid"
+"$out/solid"
 gcc -g -fsanitize=address,undefined -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Werror -Isrc -I"$sdk" '-D__declspec(x)=' tests/suit_test.c src/suit.c src/watch.c -lm -o "$out/suit"
 "$out/suit"
 gcc -g -fsanitize=address,undefined -Wall -Wextra -Werror -Wno-unused-parameter -pthread -I"$sdk" '-D__declspec(x)=' tests/tables_test.c -o "$out/tables"

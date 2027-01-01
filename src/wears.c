@@ -1,16 +1,11 @@
 /* What a piece of gear has around it: models of ours that move with it, solid boxes where it stands, and ammo it hands out. Each
- * machine puts its own copies there. The solid box and the way it is stretched come from the Developer Section by Riggs and the
- * Deck Crew Modding Team, modified (see NOTICE). */
+ * machine puts its own copies there. */
 #include "works.h"
+#include "solid.h"
 
 #define UNIT_TYPE 0xE0A48D0BE9A7453Full
 #define PARTS "tg/siegeworks/parts"
 #define COLLIDER "tg/siegeworks/collider"
-/* The collision shape at scale 1: half its length, width and height, and the rounding of its edges. */
-#define SHAPE_L 9.963f
-#define SHAPE_W 7.97f
-#define SHAPE_H 1.0f
-#define SHAPE_R 0.015f
 #define STANDS 1.0f  /* seconds without moving before its boxes are put up */
 #define HIDE_EVERY 1.0f
 
@@ -79,22 +74,22 @@ static int Dress(HfMod* mod, const Engine* e, Track* t)
     return t->looks_up > 0 ? 1 : -1;
 }
 
-static int Wall(HfMod* mod, const Engine* e, Track* t)
+static int Wall(HfMod* mod, Track* t)
 {
-    const HfApi* hf = HF_API(mod);
-    int up = 0;
     float at[3], yaw;
-    int got = hf->load_package(mod, hf->resource_hash(PARTS));
-    if (got == HF_PACKAGE_LOADING || !Facing(mod, t->unit, at, &yaw)) return 0;
-    for (int i = 0; got == HF_PACKAGE_RESIDENT && i < t->item->solids_n; i++)
+    int up = 0;
+    const SolidState got = SolidLoad(mod, PARTS, COLLIDER);
+    if (got == SOLID_LOADING || !Facing(mod, t->unit, at, &yaw)) return 0;
+    const float c = cosf(yaw), s = sinf(yaw);
+    for (int i = 0; got == SOLID_READY && i < t->item->solids_n; i++)
     {
         const Solid* b = &t->item->solids[i];
-        float a = yaw + b->yaw * 0.017453293f, c = cosf(a), s = sinf(a), l = b->half[0] / SHAPE_L, w = b->half[1] / (SHAPE_W + SHAPE_R), h = b->half[2] / (SHAPE_H + SHAPE_R);
-        const float pose[16] = {c * l, s * l, 0, 0, -s * w, c * w, 0, 0, 0, 0, h, 0, at[0] + cosf(yaw) * b->at[0] - sinf(yaw) * b->at[1], at[1] + sinf(yaw) * b->at[0] + cosf(yaw) * b->at[1], at[2] + b->at[2], 1};
-        uint32_t unit = Spawn(mod, e, COLLIDER, pose);
+        const SolidBox box = {{at[0] + c * b->at[0] - s * b->at[1], at[1] + s * b->at[0] + c * b->at[1], at[2] + b->at[2]},
+                              {b->half[0], b->half[1], b->half[2]}, yaw / 0.017453293f + b->yaw, 0.0f};
+        const uint32_t unit = SolidPut(mod, COLLIDER, &box);
         if (unit != 0) { t->units[t->units_n++] = unit; up++; }
     }
-    hf->log(mod, "%s: %d of %d solid boxes stand", t->item->key, up, t->item->solids_n);
+    HF_API(mod)->log(mod, "%s: %d of %d solid boxes stand", t->item->key, up, t->item->solids_n);
     return 1;
 }
 
@@ -165,7 +160,7 @@ void WearsTick(HfMod* mod, float dt)
             float moved = fabsf(at[0] - t->last[0]) + fabsf(at[1] - t->last[1]) + fabsf(at[2] - t->last[2]);
             t->still = moved < 0.01f ? t->still + dt : 0.0f;
             memcpy(t->last, at, sizeof t->last);
-            if (t->still > STANDS) t->walled = Wall(mod, &e, t);
+            if (t->still > STANDS) t->walled = Wall(mod, t);
         }
     }
 }

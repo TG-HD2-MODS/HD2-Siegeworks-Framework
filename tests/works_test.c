@@ -137,9 +137,11 @@ static void Remove(uint32_t e) { map_rows[e][0] = 0xFFFFFFFE; memset(descriptor[
 static void Hold(uint32_t e, uint64_t type) { HfWeaponEvent w = {{sizeof w, HF_ON_WEAPON}, .entity = e, .resource = type}; listeners[HF_ON_WEAPON](MOD, &w.info, NULL); }
 
 static uint8_t world[0x230980], box[64][64]; static int boxes, gone, linked;
+static float spawned[64][3];
 static void* World(void) { return world; }
+static const float* SpawnedAt(uint32_t h, int32_t n) { return spawned[h - 2000]; }
 static uint8_t Can(uint64_t t, uint64_t r) { return 1; }
-static void* SpawnUnit(void* w, const uint64_t* r, const uint64_t* n, const float* p, uint32_t a, uint64_t b, uint8_t c, uint64_t d) { CHECK(w == world && p[15] == 1.0f); uint32_t h = 2000 + (uint32_t)boxes; memcpy(box[boxes] + 8, &h, 4); return box[boxes++]; }
+static void* SpawnUnit(void* w, const uint64_t* r, const uint64_t* n, const float* p, uint32_t a, uint64_t b, uint8_t c, uint64_t d) { CHECK(w == world && p[15] == 1.0f); uint32_t h = 2000 + (uint32_t)boxes; memcpy(box[boxes] + 8, &h, 4); memcpy(spawned[boxes], p + 12, sizeof spawned[0]); return box[boxes++]; }
 static void* Unit(uint32_t h) { if (h >= 2000) return box[h - 2000]; return h > 1000 && h < 1000 + ROOM && map_rows[h - 1000][0] == h - 1000 ? poses[h - 1000] : NULL; }
 static float bones[21][16]; static uint32_t bones_of;
 static uint32_t Joints(uint32_t h) { return h == bones_of ? 21 : 2; }
@@ -244,7 +246,7 @@ static uint8_t Busy(uint64_t unused, uint32_t weapon) { return weapon == 50 && r
 static float* Tilt(float* out, uint32_t unit, int32_t node) { memcpy(out, (float[4]){.1f, 0, 0, .995f}, 16); return out; }
 static uintptr_t Function(HfMod* m, const char* n)
 {
-    static const struct { const char* name; void* fn; } all[] = {{"EntityDescriptor", (void*)DescriptorOf}, {"UpdateUnit", (void*)Update}, {"WeaponReloadBusy", (void*)Busy}, {"MainWorld", (void*)World}, {"CanGetResource", (void*)Can}, {"WorldSpawnUnit", (void*)SpawnUnit}, {"UnitFromHandle", (void*)Unit}, {"UnitWorldPose", (void*)Pose}, {"UnitNumSceneGraphItems", (void*)Joints},
+    static const struct { const char* name; void* fn; } all[] = {{"EntityDescriptor", (void*)DescriptorOf}, {"UpdateUnit", (void*)Update}, {"WeaponReloadBusy", (void*)Busy}, {"MainWorld", (void*)World}, {"CanGetResource", (void*)Can}, {"WorldSpawnUnit", (void*)SpawnUnit}, {"UnitFromHandle", (void*)Unit}, {"UnitWorldPose", (void*)Pose}, {"UnitNumSceneGraphItems", (void*)Joints}, {"UnitNodeWorldPosition", (void*)SpawnedAt},
         {"WorldQueueUnitsDestroy", (void*)Destroy}, {"WorldLinkUnitHandles", (void*)Link}, {"UnitSetLocalPose", (void*)SetPose}, {"UnitHasNode", (void*)HasNode}, {"UnitNode", (void*)Node}, {"UnitSetUnitVisibility", (void*)Show},
         {"UnitLocalPose", (void*)LocalPose}, {"UnitSetLocalPosition", (void*)LocalPosition}, {"UnitSetLocalRotation", (void*)LocalRotation}, {"UnitLocalRotation", (void*)Tilt}, {"UnitSetLocalScale", (void*)LocalScale},
         {"WeaponRefill", (void*)Refill}, {"OwnSpareAmmo", (void*)OwnSpare}, {"BeamInfoOf", (void*)BeamInfoOf}};

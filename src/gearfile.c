@@ -540,6 +540,7 @@ static int Property(Line* l, Item* it)
         it->suit_sound = r.value;
         return 1;
     }
+    if (IS("suit_hides", OF(K_PART))) { if (WRONG) return 0; return l->n == 1 ? (it->suit_hides = 1) : Refuse(l, "no words follow", w); }
     if (IS("suit_piece", OF(K_PART)))
     {
         Piece* a = &it->pieces[it->pieces_n];

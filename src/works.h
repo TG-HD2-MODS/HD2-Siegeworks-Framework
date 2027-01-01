@@ -116,7 +116,7 @@ typedef struct Item
     Solid solids[MAX_SOLIDS]; int solids_n;
     float feeds[4]; int feeds_n;        /* metres, seconds, share of a resupply, how often */
     float armor, slow;                  /* a worn pack: what is left of the damage, and of the sprint */
-    Piece pieces[MAX_PIECES]; int pieces_n; float suit_on, suit_off; uint64_t suit_sound; /* suit.c */
+    Piece pieces[MAX_PIECES]; int pieces_n, suit_hides; float suit_on, suit_off; uint64_t suit_sound; /* suit.c */
     float steady[2];                    /* a booster: what is left of blast damage, and of recoil */
     float warn; char warning[64];
     Stage stages[MAX_STAGES]; int stages_n; int sticks; Ref after;

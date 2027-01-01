@@ -36,7 +36,17 @@ static const struct Bone { const char* name; uint32_t id; Xf unbind; } kBones[] 
 #define BONES ((int)(sizeof kBones / sizeof kBones[0]))
 
 /* What the update thread says. entity is written last, and cleared first. */
-typedef struct Slot { _Atomic uint32_t entity, unit, body; _Atomic int worn, local; _Atomic float closed; const Item* item; uint32_t wearer; int said; float since; } Slot;
+typedef struct Slot
+{
+    _Atomic uint32_t entity, unit, body;
+    _Atomic int worn, local;
+    _Atomic float closed;
+    const Item* item;
+    uint32_t wearer, hidden;
+    int said, refused;
+    float since, hide_clock;
+    HfMod* mod; /* for SuitsClear, which has no mod argument */
+} Slot;
 static Slot g_slots[SUITS];
 static _Atomic uint32_t g_clock; /* microseconds of game time */
 /* What only the render thread touches. */
@@ -379,6 +389,47 @@ static void Clank(HfMod* mod, const Slot* s, int away)
     UnitSound(mod, s->unit, (uint32_t)v.now.number);
 }
 
+/* Keep the handle we hid even when the pack changes hands. */
+static void ShowBody(Slot* s)
+{
+    if (!s->hidden) return;
+    HfMod* mod = s->mod;
+    HfFn_UnitFromHandle find = hf_fn_UnitFromHandle(mod);
+    HfFn_UnitSetUnitVisibility show = hf_fn_UnitSetUnitVisibility(mod);
+    const int found = find && show && find(s->hidden) != NULL;
+    if (found) show(s->hidden, 1, 1);
+    HF_API(mod)->log(mod, "%s: body %u %s", s->item->key, s->hidden, found ? "shown" : "no longer found");
+    s->hidden = 0;
+}
+
+static void BodyVisibility(HfMod* mod, Slot* s, float dt)
+{
+    const uint32_t body = s->body;
+    if (s->hidden && s->hidden != body) ShowBody(s);
+    if (!s->worn || !(s->closed >= 1.0f) || (s->local && s->wearer != g_body))
+    {
+        ShowBody(s);
+        s->refused = 0;
+        return;
+    }
+    HfFn_UnitFromHandle find = hf_fn_UnitFromHandle(mod);
+    HfFn_UnitSetUnitVisibility show = hf_fn_UnitSetUnitVisibility(mod);
+    if (!find || !show || !s->unit || !find(s->unit) || !body || !find(body))
+    {
+        if (!s->hidden && !s->refused) HF_API(mod)->log(mod, "%s: cannot hide body %u, check pack %u, body and visibility functions", s->item->key, body, s->unit);
+        ShowBody(s);
+        s->refused = 1;
+        return;
+    }
+    s->refused = 0;
+    if (s->hidden && (s->hide_clock -= dt) > 0.0f) return;
+    show(body, 0, 1);
+    if (!s->hidden) HF_API(mod)->log(mod, "%s: body %u hidden", s->item->key, body);
+    s->mod = mod;
+    s->hidden = body;
+    s->hide_clock = 1.0f; /* the game may show it again */
+}
+
 void SuitsTick(HfMod* mod, float dt)
 {
     static float clock;
@@ -390,7 +441,7 @@ void SuitsTick(HfMod* mod, float dt)
         Slot* s = &g_slots[i];
         if (s->entity == 0) continue;
         const Track* t = TrackOf(s->entity);
-        if (t == NULL || t->item != s->item) { s->entity = 0; continue; }
+        if (t == NULL || t->item != s->item || (s->item->suit_hides && !t->unit)) { ShowBody(s); s->entity = 0; continue; }
         const int open = s->closed <= 0.0f, shut = s->closed >= 1.0f;
         if (s->said == 0 && s->worn && !open) { s->said = 1; Clank(mod, s, 0); HF_API(mod)->log(mod, "%s: closes around %u%s", t->item->key, s->wearer, s->local ? ", you" : ""); }
         else if (s->said == 1 && shut) { s->said = 2; Clank(mod, s, 1); HF_API(mod)->log(mod, "%s: closed", t->item->key); }
@@ -409,14 +460,26 @@ void SuitsTick(HfMod* mod, float dt)
             if (who == 0) continue; /* it stands as it was made: folded */
             for (int k = 0; k < SUITS && s == NULL; k++) if (g_slots[k].entity == 0) s = &g_slots[k];
             if (s == NULL) continue;
-            s->item = t->item; s->closed = 0.0f; s->said = 0;
+            s->item = t->item; s->closed = 0.0f; s->said = s->refused = 0;
         }
         s->unit = t->unit; s->body = who != 0 ? unit : 0; s->local = who != 0 && who == g_body; s->wearer = who;
         s->worn = who != 0 && unit != 0;
         s->entity = t->entity;
     }
+    for (int i = 0; i < SUITS; i++)
+    {
+        Slot* s = &g_slots[i];
+        if (s->entity && s->item->suit_hides) BodyVisibility(mod, s, dt);
+    }
 }
-void SuitsClear(void) { for (int i = 0; i < SUITS; i++) g_slots[i].entity = 0; }
+void SuitsClear(void)
+{
+    for (int i = 0; i < SUITS; i++)
+    {
+        ShowBody(&g_slots[i]);
+        g_slots[i].entity = 0;
+    }
+}
 /* Where a bone is in the bind pose, for the tests. */
 void SuitBind(int bone, float world[16]);
 void SuitBind(int bone, float world[16])

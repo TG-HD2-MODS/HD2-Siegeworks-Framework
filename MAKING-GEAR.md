@@ -99,6 +99,7 @@ A field is a record and its field, such as `WeaponMagazine.capacity`. The third 
 | `solid X Y Z WIDE DEEP HIGH TURN` | a solid box, in metres from its middle, put up once it stands still |
 | `armor SHARE`, `slow SHARE` | for a backpack: what is left of the damage and of the sprint |
 | `suit SECONDS_ON SECONDS_OFF [SOUND_WEAPON]` | a backpack that unfolds into armor over the whole body when it is put on, and folds back when it comes off. See "A suit" below. SOUND_WEAPON: the weapon whose draw and holster sounds it makes |
+| `suit_hides` | With `suit_piece`, hide the wearer only while the suit is fully closed. The wearer reappears as soon as the suit starts folding back. |
 | `suit_piece NAME ORDER BONE` | after `suit`, up to 40 of them: a piece of it. Pieces unfold by ORDER, 0 first: each opens out from under the nearest piece of a lower ORDER (the first ones come out of the pack). BONE is what it moves with |
 | `wears MODEL NODE X Y Z TURN SIZE` | a model of yours that moves with a node of it (`-` for the whole) |
 | `untag TAG` | takes a tag of its base off, such as `NO_KILL_CREDIT` |

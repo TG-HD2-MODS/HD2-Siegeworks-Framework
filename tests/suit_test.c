@@ -13,7 +13,14 @@ static Unit pack, body; static int updates, sounds; static uint32_t wears; stati
 static Unit* Of(uint32_t u) { return u == 10 ? &pack : u == 11 ? &body : NULL; }
 static uint32_t Hash(const char* n) { uint32_t h = 7; while (*n) h = h * 131 + (uint8_t)*n++; return h; }
 uint32_t JointId(HfMod* m, const char* n) { return Hash(n); }
-static void* Find(uint32_t u) { return Of(u); }
+static int hides, shows, body_gone;
+static void* Find(uint32_t u) { return u == 11 && body_gone ? NULL : Of(u); }
+static void Show(uint32_t u, uint8_t visible, uint8_t recursive)
+{
+    CHECK(u == 11 && Find(u) && recursive == 1 && visible <= 1);
+    if (visible) shows++;
+    else hides++;
+}
 static uint8_t Has(uint32_t u, uint32_t id) { for (int i = 0; i < Of(u)->n; i++) if (Of(u)->id[i] == id) return 1; return 0; }
 static uint32_t Node(uint32_t u, uint32_t id) { for (int i = 0; i < Of(u)->n; i++) if (Of(u)->id[i] == id) return (uint32_t)i; return 0; }
 static const float* World(uint32_t u, int32_t n) { return Of(u)->world[n]; }
@@ -31,7 +38,7 @@ static void Update(void* w, void* u) { updates++; Work(u); }
 static void* Main(void) { return &pack; }
 static uintptr_t Function(HfMod* m, const char* n)
 {
-    static const struct { const char* name; void* fn; } all[] = {{"UnitFromHandle", (void*)Find}, {"UnitHasNode", (void*)Has}, {"UnitNode", (void*)Node}, {"UnitWorldPose", (void*)World}, {"UnitLocalPose", (void*)Local}, {"UnitSetLocalPose", (void*)Place}, {"UpdateUnit", (void*)Update}, {"MainWorld", (void*)Main}};
+    static const struct { const char* name; void* fn; } all[] = {{"UnitFromHandle", (void*)Find}, {"UnitSetUnitVisibility", (void*)Show}, {"UnitHasNode", (void*)Has}, {"UnitNode", (void*)Node}, {"UnitWorldPose", (void*)World}, {"UnitLocalPose", (void*)Local}, {"UnitSetLocalPose", (void*)Place}, {"UpdateUnit", (void*)Update}, {"MainWorld", (void*)Main}};
     for (size_t i = 0; i < sizeof all / sizeof all[0]; i++) if (!strcmp(all[i].name, n)) return (uintptr_t)all[i].fn;
     return 0;
 }
@@ -44,7 +51,7 @@ static uint32_t Query(HfMod* m, const HfEntityQuery* q, HfFoundEntity* out, uint
     if (q->resource) return 0;
     out[0].health = out[0].max_health = 100;
     if (q->sides == HF_FIND_HOSTILE) { out[0].entity = 7; memcpy(out[0].position, foe, 12); return (uint32_t)foe_there; }
-    out[0].entity = 1; out[1].entity = 8; out[1].health = 100; memcpy(out[1].position, mate, 12); /* its wearer, and a teammate who is close */
+    out[0].entity = 1; out[0].health = g_body ? 100 : 0; out[1].entity = 8; out[1].health = 100; memcpy(out[1].position, mate, 12); /* its wearer, and a teammate who is close */
     return 2;
 }
 static int Fire(HfMod* m, uint32_t type, const float at[3], const float dir[3]) { if (shots < 400) when[shots] = now_is; shots++; CHECK(type == 77 && dir[1] > 0.9f && fabsf(at[0] - 0.215f) < 0.05f && at[2] > 1.85f); return HF_ACT_REQUESTED; }
@@ -90,7 +97,7 @@ static float Off(int i, float x, float z) { const float* w = pack.world[Node(10,
 int main(void)
 {
     api.version = 23; api.size = sizeof api; api.function = Function; api.log = Log; api.get_live = Live; api.find_entities = Query; api.spawn_projectile = Fire; object.hf = &api;
-    static Item it; it.key[0] = 's'; it.suit_on = 2.5f; it.suit_off = 1.2f; it.suit_sound = 9;
+    static Item it; it.key[0] = 's'; it.suit_on = 2.5f; it.suit_off = 1.2f; it.suit_sound = 9; it.suit_hides = 1;
     const float none[3] = {0, 0, 0}, boss[3] = {0, 0.03f, 0.109f};
     Add(&pack, "root", 0, 0, none, straight, 1); Add(&pack, "boss", 0, 0, boss, straight, 1);
     Add(&body, "root", 0, 0, none, straight, 1);
@@ -125,6 +132,7 @@ int main(void)
         const float before = SuitClosed(2);
         Tick();
         CHECK(SuitClosed(2) >= before);
+        if (before < 1) CHECK(hides == 0);
         for (int k = 0; k < PARTS; k++)
         {
             const float* w = pack.world[2 + 2 * k] + 12; const float* row = pack.world[2 + 2 * k]; const float size = hypotf(hypotf(row[0], row[1]), row[2]);
@@ -139,9 +147,11 @@ int main(void)
     CHECK(first[1] < first[0] && first[0] < first[2] && first[2] < first[3] && first[3] < first[4] && first[4] > 2.2f && first[4] < 2.8f);
     for (int k = 0; k < PARTS; k++) { const float* w = pack.world[2 + 2 * k]; CHECK(Off(k, 0, 0) < 0.001f && fabsf(w[0] - 1 / 0.42f) < 0.01f && fabsf(w[5] - 1 / 0.42f) < 0.01f && fabsf(w[10] - 1 / 0.42f) < 0.01f); }
     /* the gun was down until the suit was closed. It fires in fours, not past its wearer's head or at a teammate, not in the air, and runs out */
+    CHECK(hides == 1 && shows == 0);
     CHECK(shots == 0);
     foe_there = 1; foe[0] = 2; foe[1] = 20; foe[2] = 0; mate[0] = 9; mate[1] = -9;
     for (int i = 0; i < 180; i++) Tick();
+    CHECK(hides == 4 && shows == 0);
     CHECK(shots >= 8 && shots <= 12 && when[3] - when[0] < 0.6f && when[4] - when[3] > 1.1f && !strncmp(hud, "SHOULDER GUN ", 13));
     int had = shots; mate[0] = 0.5f; mate[1] = 3; for (int i = 0; i < 120; i++) Tick(); CHECK(shots == had); mate[0] = 9; mate[1] = -9;
     { /* its wearer leans into the line of fire: held */
@@ -159,7 +169,12 @@ int main(void)
     CHECK(pack.local[Node(10, Hash("suit_helmet"))][12] < 0.01f && pack.local[Node(10, Hash("suit_shin_l"))][12] > 2);
     eye[1] = -3; Tick(); CHECK(pack.local[Node(10, Hash("suit_helmet"))][12] > 2);
     /* half off and on again: no jump. Then off for good, onto the ground */
-    wears = 0; for (int i = 0; i < 40; i++) Tick();
+    wears = 0;
+    for (int i = 0; i < 40; i++)
+    {
+        Tick();
+        if (!SuitWearer(2, NULL)) CHECK(shows == 1);
+    }
     CHECK(SuitClosed(2) > 0 && SuitClosed(2) < 1);
     wears = 2; for (int i = 0; i < 200; i++) Tick();
     CHECK(SuitClosed(2) == 1 && Off(0, 3, 1) < 0.001f);
@@ -176,7 +191,30 @@ int main(void)
         CHECK(SuitBlend(a, b, NULL, 0.5f, turn, out));
         const float now = atan2f(out[1], out[0]); CHECK(i == 0 || fabsf(now - last) < 0.02f); CHECK(fabsf(now - angle / 2) < 0.01f); last = now;
     }
-    g_tracks[0].entity = 0; Tick(); CHECK(SuitClosed(2) == 0);
+    CHECK(shows == 2);
+    wears = 2;
+    const int before_drop = hides;
+    for (int i = 0; i < 180; i++) Tick();
+    CHECK(hides == before_drop + 1 && shows == 2);
+    g_tracks[0].entity = 0; Tick();
+    CHECK(SuitClosed(2) == 0 && shows == 3);
+
+    /* Reuse the slot, then lose the local wearer before the next pack check. */
+    g_tracks[0].entity = wears = 3;
+    for (int i = 0; i < 180; i++) Tick();
+    CHECK(hides == before_drop + 2);
+    g_body = 0; Tick(); CHECK(shows == 4);
+    g_body = 1;
+    for (int i = 0; i < 180; i++) Tick();
+    SuitsClear(); SuitsClear(); CHECK(shows == 5);
+    Tick();
+    for (int i = 0; i < 180; i++) Tick();
+    body_gone = 1; SuitsClear(); CHECK(shows == 5);
+    body_gone = 0; it.suit_hides = 0;
+    const int without = hides;
+    Tick();
+    for (int i = 0; i < 180; i++) Tick();
+    CHECK(SuitClosed(3) == 1 && hides == without);
     puts(bad ? "suit FAILED" : "suit ok");
     return bad != 0;
 }

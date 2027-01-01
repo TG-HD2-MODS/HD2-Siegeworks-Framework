@@ -101,7 +101,7 @@ A field is a record and its field, such as `WeaponMagazine.capacity`. The third 
 | `suit SECONDS_ON SECONDS_OFF [SOUND_WEAPON]` | a backpack that unfolds into armor over the whole body when it is put on, and folds back when it comes off. See "A suit" below. SOUND_WEAPON: the weapon whose draw and holster sounds it makes |
 | `suit_hides` | With `suit_piece`, hide the wearer only while the suit is fully closed. The wearer reappears as soon as the suit starts folding back. |
 | `suit_piece NAME ORDER BONE` | after `suit`, up to 40 of them: a piece of it. Pieces unfold by ORDER, 0 first: each opens out from under the nearest piece of a lower ORDER (the first ones come out of the pack). BONE is what it moves with |
-| `wears MODEL NODE X Y Z TURN SIZE` | a model of yours that moves with a node of it (`-` for the whole) |
+| `wears MODEL NODE X Y Z TURN SIZE` | a model that moves with a node of it (`-` for the whole). With `ground` as NODE it is put up where the part stands, once it has stood still for a second, and does not move with it: a unit of the game keeps its own collision there, as big as SIZE makes it |
 | `untag TAG` | takes a tag of its base off, such as `NO_KILL_CREDIT` |
 | `bare [magazine muzzle optic underbarrel]` | guns only. Remove the named attachments from the base gun. `bare` alone removes all four. |
 | `hide_base` | hide the base model when a `wears` model is on. Older gear used `bare` for this. |

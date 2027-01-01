@@ -39,6 +39,12 @@ static const Gear* GearOf(const Item* it)
 }
 
 /* Puts its models on. 1: done, or given up for good; 0: its package still loads. */
+static int OnGround(const Item* it)
+{
+    for (int i = 0; i < it->looks_n; i++) if (!strcmp(it->looks[i].node, "ground")) return 1;
+    return 0;
+}
+
 static int Dress(HfMod* mod, const Engine* e, Track* t)
 {
     const HfApi* hf = HF_API(mod);
@@ -48,6 +54,7 @@ static int Dress(HfMod* mod, const Engine* e, Track* t)
     if (got != HF_PACKAGE_RESIDENT) { hf->log(mod, "%s: keeps the game's look, its models' package did not load", t->item->key); return -1; }
     const float* at = e->pose(t->unit, 0);
     if (at == NULL) return 0;
+    if (OnGround(t->item) && t->still <= STANDS) return 0; /* what stands on the ground waits until it has landed */
     for (int i = 0; i < t->item->looks_n; i++)
     {
         const Look* k = &t->item->looks[i];
@@ -56,6 +63,24 @@ static int Dress(HfMod* mod, const Engine* e, Track* t)
         const float turned[16] = {c, s, 0, 0, -s, c, 0, 0, 0, 0, k->scale, 0, 0, 0, 0, 1};
         /* On the node: three rows of a turn, the place and the size, which is not the matrix a unit is spawned with. */
         const float local[16] = {cosf(a), sinf(a), 0, -sinf(a), cosf(a), 0, 0, 0, 1, k->at[0], k->at[1], k->at[2], k->scale, k->scale, k->scale, 0};
+        if (!strcmp(k->node, "ground"))
+        {
+            /* Spawned where it stands, not linked: a game unit's collision is made where and as big as it is spawned. */
+            float pose[16] = {0};
+            for (int r = 0; r < 4; r++) for (int j = 0; j < 3; j++)
+            {
+                const float x = r == 0 ? c : r == 1 ? -s : r == 2 ? 0.0f : k->at[0];
+                const float y = r == 0 ? s : r == 1 ? c : r == 2 ? 0.0f : k->at[1];
+                const float z = r == 2 ? k->scale : r == 3 ? k->at[2] : 0.0f;
+                pose[4 * r + j] = x * at[j] + y * at[4 + j] + z * at[8 + j] + (r == 3 ? at[12 + j] : 0.0f);
+            }
+            pose[15] = 1.0f;
+            unit = Spawn(mod, e, k->unit, pose);
+            if (unit == 0) { hf->log(mod, "%s: its model %s is NOT there", t->item->key, k->unit); continue; }
+            t->units[t->units_n++] = unit;
+            t->looks_up++;
+            continue;
+        }
         if (strcmp(k->node, "-") != 0)
         {
             if (!e->has(t->unit, name)) { hf->log(mod, "%s: has NO node %s for %s", t->item->key, k->node, k->unit); continue; }
@@ -151,17 +176,17 @@ void WearsTick(HfMod* mod, float dt)
             t->dressed = t->walled = t->looks_up = 0;
             t->wears_unit = t->unit;
         }
-        if (it->looks_n > 0 && t->dressed == 0 && t->age > 0.3f) t->dressed = Dress(mod, &e, t);
-        if (it->hide_base && t->dressed > 0 && (t->hide_clock -= dt) <= 0.0f) { t->hide_clock = HIDE_EVERY; e.show(t->unit, 0, 1); } /* the game may show it again */
-        if (it->solids_n > 0 && !t->walled)
+        if ((it->solids_n > 0 && !t->walled) || (t->dressed == 0 && OnGround(it)))
         {
             float at[3];
             if (!Facing(mod, t->unit, at, NULL)) continue;
             float moved = fabsf(at[0] - t->last[0]) + fabsf(at[1] - t->last[1]) + fabsf(at[2] - t->last[2]);
             t->still = moved < 0.01f ? t->still + dt : 0.0f;
             memcpy(t->last, at, sizeof t->last);
-            if (t->still > STANDS) t->walled = Wall(mod, t);
         }
+        if (it->looks_n > 0 && t->dressed == 0 && t->age > 0.3f) t->dressed = Dress(mod, &e, t);
+        if (it->hide_base && t->dressed > 0 && (t->hide_clock -= dt) <= 0.0f) { t->hide_clock = HIDE_EVERY; e.show(t->unit, 0, 1); } /* the game may show it again */
+        if (it->solids_n > 0 && !t->walled && t->still > STANDS) t->walled = Wall(mod, t);
     }
 }
 

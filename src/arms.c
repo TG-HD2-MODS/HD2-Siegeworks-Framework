@@ -172,13 +172,6 @@ static void FireHook(void* projectiles, uint32_t weapon, uint8_t r8, uint64_t r9
      * (2027-01-01). Dug in it fires a round that does nothing, and the shell that counts is thrown by custom.c. */
     const uint32_t blank = t && t->mine && vehicle && vehicle->dug && !t->arc_no_host ? RoundId(t->item->arc_blank) : 0;
     if (blank != 0) { t->suppressed++; g_fire(projectiles, weapon, r8, r9, s5, blank, s7, s8, s9, s10, s11); return; }
-    /* A charged gun: every shot is the round that does nothing until the trigger was held long enough. The game's own shot leaves either way. */
-    if (t != NULL && t->mine && t->item->charge > 0.0f)
-    {
-        const uint32_t tick = RoundId(t->item->charge_tick);
-        if (atomic_exchange(&t->charge_full, 0)) t->charge_loosed++;
-        else if (tick != 0) { t->charge_ticks++; type = tick; }
-    }
     if (t != NULL && (t->item->swaps_n > 0 || t->item->brace > 0.0f))
     {
         t->shots++;
@@ -202,7 +195,7 @@ void ArmsHook(const HfApi* hf, HfMod* mod)
     {
         const Item* it = g_items[i];
         swaps |= it->swaps_n > 0 || it->dug_name[0] != 0 || it->heat.from > 0.0f;
-        count |= it->charge > 0.0f || it->brace > 0.0f || it->motions_n > 0 || it->flames_n > 0 || it->heat.shots > 0.0f;
+        count |= it->brace > 0.0f || it->motions_n > 0 || it->flames_n > 0 || it->heat.shots > 0.0f;
         swaps |= it->barrage.shots > 0;
         for (int k = 0; k < it->swaps_n; k++) sounds |= it->swaps[k].sound_from.value != 0 || it->swaps[k].sound_from.item != NULL || it->swaps[k].has_sounds;
     }
@@ -211,47 +204,6 @@ void ArmsHook(const HfApi* hf, HfMod* mod)
     if (swaps && hf_hook_WeaponProjectileType(mod, TypeHook, &g_type, 0) != 0) hf->log(mod, "arms: rounds can NOT be swapped: %s", hf->last_log(mod));
     if ((swaps || count) && hf_hook_ProjectileFire(mod, FireHook, &g_fire, 0) != 0) hf->log(mod, "arms: shots are NOT counted, so nothing is timed or braced: %s", hf->last_log(mod));
     if (sounds && hf_hook_ProjectileWeaponRecord(mod, ProjRecHook, &g_proj_rec, 0) != 0) hf->log(mod, "arms: swap sounds and flashes are NOT active: %s", hf->last_log(mod));
-}
-
-void ChargeOff(HfMod* mod, Track* t)
-{
-    if (t->charge_fx != 0) HF_API(mod)->stop_effect(mod, t->charge_fx, HF_EFFECT_STOP);
-    t->charge_fx = 0;
-}
-
-/* Counts how long the trigger is held, shows the round gathering at the muzzle, and gives the rounds that did nothing back. */
-void ChargeTick(HfMod* mod, Track* t, float dt)
-{
-    const HfApi* hf = HF_API(mod);
-    const int ticks = atomic_exchange(&t->charge_ticks, 0), loosed = atomic_exchange(&t->charge_loosed, 0);
-    int32_t* mag = ticks > 0 ? Magazine(mod, t->entity) : NULL;
-    if (mag != NULL) mag[1] += ticks;
-    t->charge_gap = ticks > 0 || loosed > 0 ? 0.0f : t->charge_gap + dt;
-    if (loosed > 0)
-    {
-        t->charge_time = 0.0f;
-        ChargeOff(mod, t);
-        FlameCue(mod, t, WHEN_VOLLEY);
-        return;
-    }
-    if (t->charge_gap >= 0.25f || (ticks == 0 && t->charge_time <= 0.0f)) /* let go */
-    {
-        t->charge_time = 0.0f;
-        t->charge_full = 0;
-        ChargeOff(mod, t);
-        return;
-    }
-    t->charge_time += dt;
-    if (t->charge_time >= t->item->charge) t->charge_full = 1;
-    if ((t->charge_glow -= dt) > 0.0f && t->charge_fx != 0) return;
-    const uint32_t type = ShotType(t->entity);
-    const HfProjectileSettings* row = type != 0 ? (const HfProjectileSettings*)hf->projectile_row(type) : NULL;
-    const char* joint = FireJoint(t->item);
-    ChargeOff(mod, t);
-    if (row == NULL || row->flight_effect == 0) return;
-    HfEffect fx = {.size = sizeof fx, .particles = row->flight_effect, .entity = t->entity, .node = joint != NULL ? joint : "muzzle"};
-    t->charge_fx = hf->play_effect(mod, &fx);
-    t->charge_glow = 0.3f; /* it keeps the place it started at, so a new one takes over */
 }
 
 /* Spare magazines, then the rounds in the magazine, where the game keeps them. NULL: it has none, or they are not there. */
@@ -419,7 +371,6 @@ void ArmsTick(HfMod* mod, float dt)
         if (t->item->build_time) BeamTick(mod,t,dt);
         if (t->item->arc_every) CustomTick(mod, t, dt);
         if (late && t->mine && t->digs && !t->item->worn_sprint && !t->item->hand_stance) ArmsTell(mod, t, 1);
-        if (t->item->charge > 0.0f && t->mine) ChargeTick(mod, t, dt);
         if (t->item->heat.shots > 0.0f) Warm(mod, t, dt);
         if (t->item->swaps_n > 0) Count(mod, t);
         if (t->item->paced || t->item->heat.shots > 0.0f) Park(mod, t, dt);

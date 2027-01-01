@@ -104,7 +104,6 @@ typedef struct Item
     int swaps_n, paced; int swap_key; float swap_time;
     float jump[4];                      /* up and forward speed (m/s), seconds of fuel, seconds to fill it */
     int clip, spare;                    /* the most rounds in its magazine and the most spare ones. -1: as many as the game gives it */
-    float charge; Ref charge_tick;      /* seconds the trigger is held for one shot; until then its shots are this round, which does nothing */
     float brace;                        /* seconds a shot of this arm holds its vehicle still */
     Look looks[MAX_LOOKS]; int looks_n, hide_base; /* models of ours it wears */
     Motion motions[MAX_MOTIONS]; int motions_n, own_look, bare_slots, bare_logged, opens, unit_warned, nodes_logged, fire_logged, is_hot, cool[2], sprays; /* sprays: a flamethrower, whose stream is no projectile; cool: what it hurts when it is not hot */
@@ -183,7 +182,7 @@ typedef struct Track
     Item* item;
     int mine;                       /* this machine simulates it */
     int picked; float changing;     /* arms.c */
-    int hand_low; uint32_t pitch_unit; int pitch_node, pitch_warn; float pitch_rest[16]; int beam_firing, beam_synced, charge_warned; float beam_last, beam_age, beam_tell; float burn_wait, custom_wait; int custom_state, loading; volatile _Atomic int suppressed; int arc_key, arc_pending, arc_no_host, arc_high; float arc_wait; uint32_t arc_seq; float brace; volatile _Atomic int shots; int rounds; volatile _Atomic int charge_ticks, charge_full, charge_loosed; float charge_time, charge_gap, charge_glow; uint32_t charge_fx;
+    int hand_low; uint32_t pitch_unit; int pitch_node, pitch_warn; float pitch_rest[16]; int beam_firing, beam_synced, charge_warned; float beam_last, beam_age, beam_tell; float burn_wait, custom_wait; int custom_state, loading; volatile _Atomic int suppressed; int arc_key, arc_pending, arc_no_host, arc_high; float arc_wait; uint32_t arc_seq; float brace; volatile _Atomic int shots; int rounds;
     volatile _Atomic int motion_shots;
     Joint joints[MAX_MOTIONS]; uint32_t motion_unit;
     float motion_age, firing_window, refresh, reload_time, unit_retry; int retry;
@@ -256,8 +255,6 @@ void DriveTick(HfMod* mod, float dt);  /* drive.c: digging in */
 int Pressed(HfMod* mod, int key, int* down); /* once for each time a key goes down */
 void BarrageTick(HfMod* mod, float dt); /* barrage.c */
 int BarrageFires(HfMod* mod, const Track* t, uint32_t type); /* whether a round is one of its barrage's */
-void ChargeTick(HfMod* mod, Track* t, float dt);
-void ChargeOff(HfMod* mod, Track* t);
 uint32_t ShotType(uint32_t weapon); /* arms.c: the round it fires now */
 int ArcSolve(const HfProjectileSettings* row, const float from[3], const float at[3], int high, float dir[3], float* flight); /* custom.c */
 int ArcClear(HfMod* mod, const float from[3], const float dir[3], float v, double g, double flight);

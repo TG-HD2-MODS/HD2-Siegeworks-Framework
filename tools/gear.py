@@ -169,7 +169,9 @@ def check(game, gear):
             if words[0] != "mount":
                 continue
             arm = keys[words[2][1:]] if words[2].startswith("@") else None
-            weapon = value(arm["base"] if arm else words[2], "ENTITY")
+            # A part of another make takes an arm's place with that arm's behaviour (aims_as).
+            stands_for = next((w[1] for w in arm["lines"] if w[0] == "aims_as"), arm["base"]) if arm else words[2]
+            weapon = value(stands_for, "ENTITY")
             fits = game.mounts.get((base, int(words[1])))
             if fits is not None and weapon not in fits:
                 refuse(item, f"{words[2]} does not fit slot {words[1]}")

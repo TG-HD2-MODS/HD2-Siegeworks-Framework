@@ -549,7 +549,7 @@ def options(folder, kind, own):
         w = words(line)
         if not w:
             continue
-        if w[0] in ("skeleton","size","zones"):
+        if w[0] in ("skeleton","size","zones","unit"):
             require(len(w)==2, f"expected {w[0]} and a number")
             opts[w[0]] = int(w[1],0)
         elif w == ["still"]:
@@ -660,6 +660,8 @@ def build(mod, out, roots, forge):
                     entity = game.gun(base) if kind=="gun" else game.names.get("ENTITY_"+base, game.names.get(base))
                     require(entity is not None, f"unknown base {base}")
                 unit = gear.MODEL.get(entity,entity) if kind=="gun" else entity
+                if has_model: # a look whose model is another entity's than the base the part now fires from
+                    unit = options(folder,kind,text[i+1:end])[0].get("unit",unit)
                 archives = []
                 for p,r in old:
                     archives.extend(a for a in p.get("archives",[]) if a not in archives)

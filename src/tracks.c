@@ -13,7 +13,7 @@ Track* TrackOf(uint32_t entity)
 /* Whether anything of it runs here. The rest is the game's own business once HellForge has added it. */
 static int Special(const Item* it)
 {
-    return it->steady[0] || it->pieces_n > 0 || it->build_time || it->motions_n > 0 || it->copies_n > 0 || it->swaps_n > 0 || it->jump[0] > 0.0f || it->brace > 0.0f || it->clip >= 0 || it->spare >= 0 || it->hide_base || it->looks_n > 0 || it->solids_n > 0 || it->feeds_n > 0 || it->mounts_n > 0 || it->crewed || it->view[2] > 0.0f || FireJoint(it) != NULL || it->watch.rate > 0.0f || it->flames_n > 0 || it->barrage.key != 0 || it->heat.shots > 0.0f || it->charge > 0.0f || it->stance_key != 0 || it->dug_name[0] != 0;
+    return it->steady[0] || it->pieces_n > 0 || it->build_time || it->motions_n > 0 || it->copies_n > 0 || it->swaps_n > 0 || it->jump[0] > 0.0f || it->brace > 0.0f || it->clip >= 0 || it->spare >= 0 || it->hide_base || it->looks_n > 0 || it->solids_n > 0 || it->feeds_n > 0 || it->mounts_n > 0 || it->crewed || it->view[2] > 0.0f || FireJoint(it) != NULL || it->watch.rate > 0.0f || it->flames_n > 0 || it->barrage.key != 0 || it->heat.shots > 0.0f || it->stance_key != 0 || it->dug_name[0] != 0;
 }
 
 void TracksSpawned(HfMod* mod, const HfSpawnEvent* e)
@@ -25,7 +25,7 @@ void TracksSpawned(HfMod* mod, const HfSpawnEvent* e)
     if (old != NULL)
     {
         if (old->item == it && old->network == e->network) return;
-        ChargeOff(mod, old); FlamesOff(mod, old);
+        FlamesOff(mod, old);
         WearsOff(mod, old, 0); /* gone since the last look, and the game gave its number to this one */
         memset(old, 0, sizeof *old);
     }
@@ -57,7 +57,7 @@ void TracksTick(HfMod* mod, float dt)
         {
             if (t->age < 2.0f && t->unit == 0) continue; /* not registered yet */
             hf->log(mod, "%s: gone after %.0f s, entity %u%s", t->item->key, (double)t->age, t->entity, t->unit == 0 ? ", and its model was NEVER found, so nothing of it moved" : "");
-            ChargeOff(mod, t); FlamesOff(mod, t);
+            FlamesOff(mod, t);
             WearsOff(mod, t, 0);
             memset(t, 0, sizeof *t);
             continue;
@@ -94,6 +94,6 @@ void UnitsApply(HfMod* mod)
 
 void TracksClear(HfMod* mod, int world_gone)
 {
-    for (int i = 0; i < MAX_TRACKS; i++) if (g_tracks[i].entity != 0) { ChargeOff(mod, &g_tracks[i]); FlamesOff(mod, &g_tracks[i]); WearsOff(mod, &g_tracks[i], world_gone); }
+    for (int i = 0; i < MAX_TRACKS; i++) if (g_tracks[i].entity != 0) { FlamesOff(mod, &g_tracks[i]); WearsOff(mod, &g_tracks[i], world_gone); }
     memset(g_tracks, 0, sizeof g_tracks);
 }

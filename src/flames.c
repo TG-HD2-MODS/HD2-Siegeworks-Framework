@@ -117,11 +117,13 @@ static uint32_t SoundOf(HfMod* mod, uint32_t unit, uint64_t donor)
     return UnitSound(mod,unit,(uint32_t)value.now.number);
 }
 
-/* The donor's shot. Where its sounds are not loaded: the gun's own, which always are. */
+/* The donor's shot. Where its sounds are not loaded: the gun's own, or for a vehicle one of its guns', which always are. */
 static uint32_t ShotSound(HfMod* mod, const Track* t, uint64_t donor)
 {
-    const uint32_t playing = SoundOf(mod, t->unit, donor);
-    return playing != 0 ? playing : SoundOf(mod, t->unit, t->item->entity);
+    uint32_t playing = SoundOf(mod, t->unit, donor);
+    if (playing == 0) playing = SoundOf(mod, t->unit, t->item->entity);
+    for (int i = 0; playing == 0 && i < t->item->mounts_n; i++) playing = SoundOf(mod, t->unit, RefId(t->item->mounts[i].ref));
+    return playing;
 }
 
 void FlamesTick(HfMod* mod, float dt)

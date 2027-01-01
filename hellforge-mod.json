@@ -2,7 +2,7 @@
   "format": 1,
   "id": "tg.siegeworks",
   "name": "Siegeworks Framework",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "description": "Runs heavy gear written in plain text files: arms that swap weapons, jump jets, timed strikes, bombs that stick, solid walls, extra seats, packs that unfold into armor. Each set of gear is a mod of its own.",
   "gameplay": true,
   "code": {

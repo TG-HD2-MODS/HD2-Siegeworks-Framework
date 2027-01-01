@@ -58,8 +58,9 @@ typedef struct Copy { char to[64], from[64]; int mirror, warned; float scale, at
 typedef struct Watch { char yaw[64], pitch[64], muzzle[64]; Ref round; float rate, range, arc; int ammo, driver, dug, worn, burst; float pause; } Watch; /* worn: on a suit, only while it is closed */
 typedef struct Piece { char name[32]; int order, bone; } Piece; /* a suit's: when it unfolds, and the bone it moves with */
 typedef struct Aim { uint32_t unit, target; int ok, node[3], crewed, spent, loading; float rest[2][16], angle[2], at[3], speed[3], root[3], age, look, wait, out; } Aim; /* out: a worn gun, 0 put away to 1 up */
-/* a particle effect on a joint */
-typedef enum When { WHEN_JETS, WHEN_FIRES, WHEN_HOT, WHEN_DUG, WHEN_ALWAYS, WHEN_JUMP, WHEN_SLAM, WHEN_DIG, WHEN_VOLLEY, WHEN_VENT, WHEN_COUNT } When;
+/* Burst numbers from WHEN_JUMP through WHEN_VENT travel between players. */
+typedef enum When { WHEN_JETS, WHEN_FIRES, WHEN_HOT, WHEN_DUG, WHEN_ALWAYS, WHEN_JUMP, WHEN_SLAM, WHEN_DIG, WHEN_VOLLEY, WHEN_VENT, WHEN_CHARGING, WHEN_COUNT } When;
+static inline int IsBurst(int when) { return when >= WHEN_JUMP && when <= WHEN_VENT; }
 typedef struct Flame { uint64_t effect, sound_from; char joint[64]; When when; float ahead; int picked, warned, flash; } Flame; /* flash: the muzzle flash of sound_from in place of an effect.
  *  ahead: metres in front of the joint, where nothing solid is in between */
 /* a gun that fires several of its rounds by itself, each at a point of its own. size: metres, or radians for marks. round: what it fires
@@ -83,6 +84,9 @@ typedef struct Item
     Ref hurt, hits, ends, looks_like, fires, sounds, flies, needs, runs, drops[8];
     Ref model;                          /* whose model a part has in place of its base's */
     Ref beams;                          /* the beam it fires in place of its base's */
+    int own_row;
+    Ref aims_as;
+    char beam_from[64];
     int drops_n;
     float radius[3];                    /* a blast: full, outer, shockwave. A beam: width, length */
     float flight[6];                    /* hold, orbit radius, orbit height, face target, burst, aim height */
@@ -124,7 +128,7 @@ typedef struct Item
     /* what HellForge gave: a type, an item or an entity. 0: not added */
     uint64_t id;
     uint64_t entity;                    /* a gun's or part's entity resource */
-    const char* owned[MAX_EDITS + 2];
+    const char* owned[MAX_EDITS + 3];
     uint64_t payload[8];
 } Item;
 
@@ -179,7 +183,7 @@ typedef struct Track
     Item* item;
     int mine;                       /* this machine simulates it */
     int picked; float changing;     /* arms.c */
-    int hand_low; uint32_t pitch_unit; int pitch_node, pitch_warn; float pitch_rest[16]; int beam_firing, beam_synced; float beam_last, beam_age, beam_tell; float burn_wait, custom_wait; int custom_state, loading; volatile _Atomic int suppressed; int arc_key, arc_pending, arc_no_host, arc_high; float arc_wait; uint32_t arc_seq; float brace; volatile _Atomic int shots; int rounds; volatile _Atomic int charge_ticks, charge_full, charge_loosed; float charge_time, charge_gap, charge_glow; uint32_t charge_fx;
+    int hand_low; uint32_t pitch_unit; int pitch_node, pitch_warn; float pitch_rest[16]; int beam_firing, beam_synced, charge_warned; float beam_last, beam_age, beam_tell; float burn_wait, custom_wait; int custom_state, loading; volatile _Atomic int suppressed; int arc_key, arc_pending, arc_no_host, arc_high; float arc_wait; uint32_t arc_seq; float brace; volatile _Atomic int shots; int rounds; volatile _Atomic int charge_ticks, charge_full, charge_loosed; float charge_time, charge_gap, charge_glow; uint32_t charge_fx;
     volatile _Atomic int motion_shots;
     Joint joints[MAX_MOTIONS]; uint32_t motion_unit;
     float motion_age, firing_window, refresh, reload_time, unit_retry; int retry;
@@ -223,6 +227,7 @@ void CopiesTick(HfMod* mod);
 void UnitsApply(HfMod* mod);         /* tracks.c: what motions.c, copies.c and seats.c set takes effect */
 const char* FireJoint(const Item* it); /* muzzles.c: the joint of its own that it fires from, or NULL */
 int GunMuzzle(HfMod* mod, const Track* t, float from[3], float dir[3]);
+int BeamCharging(HfMod* mod, Track* t);
 void BeamTick(HfMod* mod, Track* t, float dt);
 void BeamHeard(HfMod* mod, uint32_t network, int firing, float heat);
 void ArmsEntities(HfMod* mod);

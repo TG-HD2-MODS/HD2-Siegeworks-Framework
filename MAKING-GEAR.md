@@ -46,7 +46,7 @@ round big_shell 13
 | `hurt NAME DAMAGE SCALE` | a kind of damage, times a number | |
 | `blast NAME EXPLOSION` | a blast | `damage`, `radius FULL OUTER SHOCKWAVE` |
 | `round NAME PROJECTILE` | a round | `damage`, `hits BLAST`, `ends BLAST` (when it runs out), `looks ROUND`, `title` |
-| `beam NAME BEAM` | a beam | `damage`, `size WIDTH LENGTH` |
+| `beam NAME BEAM` | a beam | `damage`, `size WIDTH LENGTH`, `own_row` |
 | `flight_plan NAME BEHAVIOUR` | how an aircraft or its gun acts | `flight HOLD ORBIT_RADIUS ORBIT_HEIGHT FACE_TARGET BURST AIM_HEIGHT ROUNDS` |
 | `part NAME ENTITY` | anything that is no hand weapon: vehicles, arms, sentries, backpacks, support weapons, hellpod racks | below |
 | `gun NAME ITEM` | a primary, secondary or grenade for the armory | `fires ROUND`, `sounds ITEM`, and below |
@@ -73,6 +73,8 @@ A field is a record and its field, such as `WeaponMagazine.capacity`. The third 
 | `mount SLOT PART` | puts an arm, turret or cannon on a vehicle |
 | `seat SLOT PART NODE X Y Z TURN` | an extra seat: a manned gun on a slot the game leaves empty. See below |
 | `beams BEAM` | the beam it fires |
+| `aims_as ENTITY` | On a part, take the aiming behaviour (`BehaviorComponentData`) from ENTITY. The rest still comes from the part's base. |
+| `beam_from JOINT` | On a beam part, start the beam at JOINT with zero offset. This is also the joint used for muzzle flashes. |
 | `flies PLAN` | an aircraft's flight plan, or how its gun aims |
 | `own_look` | use the part's own model, with the same mod id and key as the part. Choose either this or `model` |
 | `own_look @PART` | wear the model of another part of the file, which must stand above it |
@@ -105,7 +107,7 @@ A field is a record and its field, such as `WeaponMagazine.capacity`. The third 
 | `suit_piece NAME ORDER BONE` | after `suit`, up to 40 of them: a piece of it. Pieces unfold by ORDER, 0 first. By default, each opens out from under the nearest piece of a lower ORDER (the first ones come out of the pack). BONE is what it moves with |
 | `wears MODEL NODE X Y Z TURN SIZE` | a model that moves with a node of it (`-` for the whole). With `ground` as NODE it is put up where the part stands, once it has stood still for a second, and does not move with it: a unit of the game keeps its own collision there, as big as SIZE makes it |
 | `untag TAG` | takes a tag of its base off, such as `NO_KILL_CREDIT` |
-| `bare [magazine muzzle optic underbarrel]` | guns only. Remove the named attachments from the base gun. `bare` alone removes all four. |
+| `bare [magazine muzzle optic underbarrel]` | On guns and parts, remove the named attachments from the base. `bare` alone removes all four. |
 | `hide_base` | hide the base model when a `wears` model is on. Older gear used `bare` for this. |
 
 The game controls the firing interval, including during a swap. SDK 23 exposes the rate used at spawn but has no writable live interval. Add `as` or `sounds` to a swap to override its sound, flash, casings and shockwave.
@@ -143,6 +145,10 @@ The wearer does not see a piece that is within 0.42 m of their own camera, so th
 
 A watch gun gives its round 30 loading attempts, half a second apart. If the package is still loading, that gun stops and logs the answer code.
 
+A part with `beams @ray` normally takes the beam settings from the part's base weapon, then applies the changes under `beam ray BEAM`. Put `own_row` on a line under `beam ray BEAM` to keep the settings from BEAM and your changes instead. Every part using `@ray` still fires that beam.
+
+Use `burns EFFECT JOINT charging` on a part with `beams` or `beam_from` for a glow while you hold the left mouse button before the beam fires. It stops when the gun starts heating up or you release the button. It stays off while the gun is locked or a menu is open.
+
 SDK 23 exposes the beam's damage, radius and length, plus the weapon's heat settings. The projectile fire hook cannot time a continuous beam or locate its endpoint, so a beam weapon uses `builds` for a rising power bar instead of `heat`. Its last value names a strike for the place where the beam ends: the Heavy Laser of Siegeworks sets the ground on fire with it.
 
 ## Moving parts
@@ -158,7 +164,7 @@ On a gun or part, up to twenty lines can move named joints in its model. A joint
 | `counts JOINT N` | Show the joint while at least N rounds, or supplies of a worn pack, remain (1 to 1000). It also shows when the count is unknown. | `counts shell 3` |
 | `opens JOINT AXIS DEGREES FROM TO` | Guns only. Ease open over 0.15 seconds starting at FROM, then ease shut over the last 0.15 seconds before TO. Both times are seconds into the reload. A negative angle swings the other way. | `opens breech x -45 0.2 1.4` |
 | `digs JOINT X Y Z` | Slide up to 5 metres along each parent axis while the vehicle digs in, and back when it gets up. The part needs a `stance` line. | `digs stake 0 0 -0.8` |
-| `burns EFFECT JOINT WHEN` | A particle effect of the game on the joint, by the number of its resource. WHEN is `jets`, `fires`, `hot` (from 60% heat), `dug` (while it goes down or up) or `always`. With `ahead METRES` behind it the effect plays that far in front of the joint, as long as nothing solid is in between: a stream that starts at the nozzle is carried on that way. `fires` also takes an optional trailing `picked N` (`N` from 1 to the item's swaps) so it burns only while that swap is selected. Up to eight. Its package must be loaded, with `holds` or the call's `needs`. Not a slide or a turn, so it does not count toward the twenty | `burns 0x1D5B667C928CAC38 jet jets` (jump pack fire, with `needs LIFT850_JUMP_PACK`) |
+| `burns EFFECT JOINT WHEN` | A particle effect of the game on the joint, by the number of its resource. WHEN is `jets`, `fires`, `charging` (beam warm-up), `hot` (from 60% heat), `dug` (while it goes down or up) or `always`. With `ahead METRES` behind it the effect plays that far in front of the joint, as long as nothing solid is in between: a stream that starts at the nozzle is carried on that way. `fires` also takes an optional trailing `picked N` (`N` from 1 to the item's swaps) so it burns only while that swap is selected. Up to eight. Its package must be loaded, with `holds` or the call's `needs`. Not a slide or a turn, so it does not count toward the twenty | `burns 0x1D5B667C928CAC38 jet jets` (jump pack fire, with `needs LIFT850_JUMP_PACK`) |
 | `jets JOINT` | Show the joint while the part flies. The part needs a `jump` line. | `jets plume` |
 
 A breech closes as soon as the reload stops. Each machine follows the reload state it can see for each gun. SDK 23 reports whether a reload is busy, so the clock starts when that machine first sees it.

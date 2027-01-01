@@ -13,12 +13,13 @@ void FlamesOff(HfMod* mod, Track* t)
     t->flame_unit = 0;
 }
 
-static int Burning(const Track* t, When when)
+static int Burning(HfMod* mod, Track* t, When when)
 {
     switch (when)
     {
     case WHEN_JETS: return t->flying;
     case WHEN_FIRES: return t->firing_window > 0.0f && t->motion_age < t->firing_window;
+    case WHEN_CHARGING: return BeamCharging(mod, t);
     case WHEN_HOT: return t->heat > 0.6f;
     case WHEN_DUG: return t->dig > 0.0f && t->dig < 1.0f; /* the dust of going down and up */
     default: return 1;
@@ -75,7 +76,7 @@ void FlameCue(HfMod* mod, Track* t, When when)
 
 void FlameHeard(HfMod* mod, uint32_t network, int when)
 {
-    if (when >= WHEN_JUMP && when < WHEN_COUNT)
+    if (IsBurst(when))
         for (int i = 0; i < MAX_TRACKS; i++)
             if (g_tracks[i].entity && g_tracks[i].network == network)
             {
@@ -152,7 +153,7 @@ void FlamesTick(HfMod* mod, float dt)
         {
             Flame* f = &t->item->flames[n];
             t->flame_wait[n] -= dt;
-            if (f->when >= WHEN_JUMP)
+            if (IsBurst(f->when))
             {
                 const int start = (t->cues & (1u << f->when)) != 0;
                 uint32_t playing = 1;
@@ -180,7 +181,7 @@ void FlamesTick(HfMod* mod, float dt)
                 }
                 continue;
             }
-            if (!Burning(t, f->when) || (f->picked > 0 && t->picked != f->picked - 1) || (f->ahead > 0.0f && !Clear(mod, t, f)))
+            if (!Burning(mod, t, f->when) || (f->picked > 0 && t->picked != f->picked - 1) || (f->ahead > 0.0f && !Clear(mod, t, f)))
             {
                 if (t->flames[n] != 0) hf->stop_effect(mod, t->flames[n], HF_EFFECT_STOP);
                 t->flames[n] = 0;

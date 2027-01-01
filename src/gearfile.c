@@ -297,6 +297,20 @@ static int Property(Line* l, Item* it)
     if (IS("hits", OF(K_ROUND))) return !WRONG && Reference(l, 1, "EXPLOSION", &it->hits);
     if (IS("ends", OF(K_ROUND))) return !WRONG && Reference(l, 1, "EXPLOSION", &it->ends);
     if (IS("looks", OF(K_ROUND))) return !WRONG && Reference(l, 1, "PROJECTILE", &it->looks_like);
+    if (IS("own_row", OF(K_BEAM))) { if (WRONG) return 0; return l->n == 1 ? (it->own_row = 1) : Refuse(l, "no words follow", w); }
+    if (IS("aims_as", OF(K_PART)))
+    {
+        if (WRONG) return 0;
+        if (l->n != 2) return Refuse(l, "one entity follows", w);
+        if (!Reference(l, 1, "ENTITY", &it->aims_as)) return 0;
+        const Item* donor = it->aims_as.item;
+        return !donor || (donor != it && (donor->kind == K_PART || donor->kind == K_GUN)) || Refuse(l, "not another entity:", l->word[1]);
+    }
+    if (IS("beam_from", OF(K_PART)))
+    {
+        if (WRONG) return 0;
+        return l->n == 2 ? Text(l, 1, it->beam_from, sizeof it->beam_from) : Refuse(l, "one joint follows", w);
+    }
     if (IS("beams", ENTITIES)) { if (WRONG || !Reference(l, 1, NULL, &it->beams)) return 0; return it->beams.item != NULL && it->beams.item->kind == K_BEAM ? 1 : Refuse(l, "not one of the file's beams:", l->word[1]); }
     if (IS("fires", OF(K_GUN))) return !WRONG && Reference(l, 1, "PROJECTILE", &it->fires);
     if (IS("sounds", OF(K_GUN))) return !WRONG && Reference(l, 1, "ITEM", &it->sounds);
@@ -340,7 +354,7 @@ static int Property(Line* l, Item* it)
     }
     if (IS("burns", ENTITIES))
     {
-        static const char* const when[WHEN_COUNT] = {"jets", "fires", "hot", "dug", "always", "jump", "slam", "dig", "volley", "vent"};
+        static const char* const when[WHEN_COUNT] = {"jets", "fires", "hot", "dug", "always", "jump", "slam", "dig", "volley", "vent", "charging"};
         Ref r;
         if (WRONG) return 0;
         if (l->n < 4 || l->n > 8) return Refuse(l, "burns takes EFFECT JOINT WHEN and options:", w);
@@ -352,7 +366,7 @@ static int Property(Line* l, Item* it)
         if (!f->flash && (f->effect = r.value) == 0) return Refuse(l, "not the number of an effect:", l->word[1]);
         for (f->when = 0; f->when < WHEN_COUNT; f->when++) if (!strcmp(l->word[3], when[f->when]))
         {
-            if (f->when < WHEN_JUMP)
+            if (!IsBurst(f->when))
             {
                 if (f->flash) return Refuse(l, "a flash is for a burst, such as volley, not", l->word[3]);
                 int at = 4;
@@ -369,7 +383,7 @@ static int Property(Line* l, Item* it)
             f->sound_from = r.value;
             return 1;
         }
-        return Refuse(l, "an effect burns with jets, fires, hot, dug, always, jump, slam, dig, volley or vent, not", l->word[3]);
+        return Refuse(l, "an effect burns with jets, fires, charging, hot, dug, always, jump, slam, dig, volley or vent, not", l->word[3]);
     }
     if (IS("barrage", OF(K_PART)))
     {
@@ -585,7 +599,7 @@ static int Property(Line* l, Item* it)
         return Text(l, 1, k->unit, sizeof k->unit) && Text(l, 2, k->node, sizeof k->node) && Floats(l, 3, 3, -50, 50, k->at) && Floats(l, 6, 1, -360, 360, &k->yaw) && Floats(l, 7, 1, 0.01, 100, &k->scale);
     }
     if (IS("hide_base", ENTITIES)) { if (WRONG) return 0; return l->n == 1 ? (it->hide_base = 1) : Refuse(l, "no words follow", w); }
-    if (IS("bare", OF(K_GUN)))
+    if (IS("bare", ENTITIES))
     {
         if (WRONG) return 0;
         if (l->n == 1 && !it->bare_slots) { it->bare_slots = 54; return 1; }
@@ -674,6 +688,7 @@ static int Complete(Line* l, const Item* it)
     for (int i = 0; i < it->motions_n; i++) if (it->motions[i].kind == DIGS && it->stance_key == 0) return Refuse(l, "digs need stance on", it->key);
     for (int i = 0; i < it->flames_n; i++)
     {
+        if (it->flames[i].when == WHEN_CHARGING && (it->kind != K_PART || (!it->beams.item && !it->beam_from[0]))) return Refuse(l, "charging needs a beam part on", it->key);
         if (it->flames[i].when == WHEN_JETS && it->jump[0] == 0) return Refuse(l, "an effect with jets needs jump on", it->key);
         if (it->flames[i].when == WHEN_HOT && it->heat.shots == 0) return Refuse(l, "an effect with hot needs heat on", it->key);
         if (it->flames[i].when == WHEN_DUG && it->stance_key == 0) return Refuse(l, "an effect with dug needs stance on", it->key);

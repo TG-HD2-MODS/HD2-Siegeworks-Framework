@@ -68,6 +68,12 @@ static uint32_t AddCall(HfMod* m, const HfStratagem* s)
 }
 static struct Entity { uint64_t id, base; } entities[80];
 static uint64_t AddEntity(HfMod* m, const HfEntity* d) { Name(d->name); CHECK(d->size == sizeof *d && d->base != 0 && n_part < 80); entities[n_part].id = Hash(d->name); entities[n_part].base = d->base; return entities[n_part++].id; }
+static int saw_aim;
+static uint64_t AddArm(HfMod* m, const HfEntity* d)
+{
+    saw_aim = d->parts != NULL;
+    return AddEntity(m, d);
+}
 static int Mount(HfMod* m, uint64_t e, uint32_t slot, uint64_t carried) { CHECK(e && carried && slot < 16); return 0; }
 static uint32_t AddWeapon(HfMod* m, const HfWeapon* w) { CHECK(w->base != 0 && w->name[0] && w->unit != NULL); entities[n_part].id = Hash(w->unit); Name(w->unit); n_part++; return 0x80000000u + n_gun++; }
 static uint64_t WeaponEntity(uint32_t w) { static uint64_t of[32]; uint32_t i = w - 0x80000000u; if (of[i] == 0) of[i] = entities[n_part - 1].id; return of[i]; }
@@ -697,7 +703,7 @@ static void Bursts(void)
 
 static void Breech(void)
 {
-    Refused(PART "bare\n", "does not belong");
+    Refused(H "beam a 5\nbare\n", "does not belong");
     Refused(H "gun a 5\nbare muzzle muzzle\n", "repeated");
     Refused(H "gun a 5\nbare stock\n", "unknown");
     Refused(PART "opens drum x 10 0 1\n", "does not belong");
@@ -741,6 +747,52 @@ static void Breech(void)
     TracksClear(MOD, 1); Remove(50); free(gun); free(all); g_item_count = before;
 }
 
+static void BeamArm(void)
+{
+    Refused(PART "own_row\n", "does not belong");
+    Refused(H "beam ray 5\nown_row yes\n", "no words follow");
+    Refused(H "gun a 5\naims_as 7\n", "does not belong");
+    Refused(PART "beam_from\n", "one joint");
+    Refused(PART "burns 0xABC plume charging\n", "beam part");
+    Gear gear = {.mod = "arm_test"};
+    char why[256];
+    int before = g_item_count, names_before = names_n, records_before = records_n;
+    if (!GearParse(&gear, H "beam ray 5\nown_row\npart arm 5\nbare\naims_as 0x1FA1F596769225C2\n"
+        "beam_from plume\nburns 0xABC plume charging\nbeams @ray\n", why, sizeof why)) { CHECK(0); puts(why); return; }
+    Item *ray = g_items[before], *arm = g_items[before+1];
+    CHECK(ray->own_row && arm->aims_as.value == 0x1FA1F596769225C2ull && arm->bare_slots == 54);
+    CHECK(FireJoint(arm) && !strcmp(FireJoint(arm), "plume"));
+    g_gear[0] = gear; g_gear_count = 1; api.add_entity = AddArm;
+    ContentAdd(&api, MOD);
+    api.add_entity = AddEntity; g_gear_count = 0;
+    CHECK(saw_aim && arm->entity && ray->id == 31);
+    beams[0].length = 123; beams[0].damage = 42;
+    uint8_t* weapon = (uint8_t*)hf_record(MOD, arm->entity, HfWeaponData);
+    uint8_t* beam = (uint8_t*)hf_record(MOD, arm->entity, HfBeamWeapon);
+    HfWeaponCustomization* slots = hf_record(MOD, arm->entity, HfWeaponCustomization);
+    slots->muzzle_unit = 1;
+    ContentEntities(MOD); ContentRows(MOD);
+    CHECK(!slots->muzzle_unit && *(uint32_t*)(weapon + 0xCC) == (uint32_t)(Hash("plume") >> 32));
+    CHECK(*(float*)(weapon + 0xD0) == 10 && *(float*)(beam + 0x0C) == 0);
+    CHECK(*(uint32_t*)beam == 31 && beams[0].length == 123 && beams[0].damage == 42);
+    ray->own_row = 0; *(uint32_t*)beam = 7; ContentEntities(MOD);
+    CHECK(*(uint32_t*)beam == 31 && beams[0].length == game_beam.length && beams[0].damage == game_beam.damage);
+
+    map_rows[50][0] = map_rows[50][1] = 50;
+    Track* t = &g_tracks[0];
+    *t = (Track){.entity = 50, .unit = 1050, .item = arm};
+    g_held = 50; g_test_key = 1;
+    FlamesTick(MOD, .1f); CHECK(t->flames[0]);
+    heat_live[50].value = .25f; FlamesTick(MOD, .1f); CHECK(!t->flames[0]);
+    heat_live[50].value = 0; heat_live[50].locked = 1; FlamesTick(MOD, .1f); CHECK(!t->flames[0]);
+    heat_live[50].locked = 0; FlamesTick(MOD, .1f); CHECK(t->flames[0]);
+    g_test_key = 0; FlamesTick(MOD, .1f); CHECK(!t->flames[0]);
+    g_held = 0; FlamesOff(MOD, t); *t = (Track){0}; Remove(50);
+    beams[0] = (HfBeamSettings){0}; n_beam = n_part = n_head = 0;
+    names_n = names_before; records_n = records_before;
+    free(ray); free(arm); g_item_count = before;
+}
+
 int main(int argc, char** argv)
 { setvbuf(stdout, NULL, _IOLBF, 0);
     if (getenv("VERBOSE")) quiet = 0;
@@ -769,7 +821,7 @@ int main(int argc, char** argv)
 
     sound_game.wwise_world = sound_world; sound_api.post = (void*)Post; sound_api.unit_source = (void*)UnitSource; sound_api.source_object = (void*)SourceObject;
     memcpy(sound_world + 0x4148, &(uint32_t){42}, 4);
-    MovingParts(); Breech(); Turns(); Copies(); View(); Ends(); Watches(); Driving(); Bursts();
+    MovingParts(); Breech(); Turns(); Copies(); View(); Ends(); Watches(); Driving(); Bursts(); BeamArm();
     if (argc == 2 && !strcmp(argv[1], "--motions")) { puts(bad ? "motions failed" : "motions ok"); return bad != 0; }
     Refused("", "heading"); Refused(H "round a 13\n  hits @b\n", "line 3"); Refused(H "round a 13\nround a 13\n", "two called"); Refused(H "sett x\n", "nothing is open"); Refused(H "round a 13\n  set DamageInfo.stagger 5\n", "not in its table");
     Refused(H "round a 13\n  set ProjectileSettings.nothing 5\n", "no such field"); Refused(H "round a 13\n  cooldown 5\n", "does not belong"); Refused(H "round a 13\n  title \"x\n", "quote"); Refused(H "call a ORBITAL_LASER\n  title \"x\"\n  code UDL\n", "neither drops");
@@ -851,9 +903,11 @@ int main(int argc, char** argv)
         HfWeaponEvent wrong = {{sizeof wrong, HF_ON_WEAPON}, .entity = 14, .avatar = 13, .resource = 7};
         Put(13, mech->entity, 20, 0, 5); Put(14, arm->entity, 20, 0, 6); mounted[13][0] = 14; live[14][1] = 18; Run(1);
         listeners[HF_ON_WEAPON](MOD, &wrong.info, NULL); /* the event names the mech as who holds the gun */
+        g_test_key = 1; CHECK(!BeamCharging(MOD, TrackOf(14))); g_test_key = 0;
         CHECK(!Aboard(MOD, 13)); Press('T'); Run(2); CHECK(!TrackOf(13)->dug);
         poses[1][12] = 20.2f; poses[1][14] = 5.6f; Run(0.1f); /* in the seat, a metre above the unit */
         CHECK(*(uint32_t*)(motions[1] + 0x3C) == 0xFFFFFFFF && Aboard(MOD, 13));
+        g_test_key = 1; CHECK(BeamCharging(MOD, TrackOf(14))); g_test_key = 0;
         Press('T'); Run(2); CHECK(TrackOf(13)->dug);
         ShotCast real_cast = GunCast; GunCast = TraceShot;
         int native = left_n, fired = falls;

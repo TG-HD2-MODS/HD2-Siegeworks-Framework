@@ -16,7 +16,7 @@ static const char* Said(const char* text) { return text[0] != 0 ? text : NULL; }
 /* The first thing it is made of that was not added, or NULL. */
 static const char* Missing(const Item* it)
 {
-    const Ref* const refs[] = {&it->hurt, &it->hits, &it->ends, &it->looks_like, &it->fires, &it->flies, &it->runs, &it->after, &it->beams, &it->model, &it->sounds, &it->needs, &it->look, &it->slam, &it->barrage.round, &it->heat.strike, &it->heat.hot, &it->build.strike, &it->build.burn, &it->dug_round, &it->arc_blank};
+    const Ref* const refs[] = {&it->hurt, &it->hits, &it->ends, &it->looks_like, &it->fires, &it->flies, &it->runs, &it->after, &it->beams, &it->aims_as, &it->model, &it->sounds, &it->needs, &it->look, &it->slam, &it->barrage.round, &it->heat.strike, &it->heat.hot, &it->build.strike, &it->build.burn, &it->dug_round, &it->arc_blank};
     for (size_t i = 0; i < sizeof refs / sizeof refs[0]; i++) if (!RefGood(*refs[i])) return refs[i]->item->key;
     if (!RefGood(it->watch.round)) return it->watch.round.item->key;
     for (int i = 0; i < it->mounts_n; i++) if (!RefGood(it->mounts[i].ref)) return it->mounts[i].ref.item->key;
@@ -80,6 +80,8 @@ static void AddPart(const HfApi* hf, HfMod* mod, Item* it)
     HfEntity part = {.size = sizeof part, .name = it->name, .base = it->base.value, .own_all = 1, .own_components = Owned(it),
                      .behaviour = (uint32_t)RefId(it->flies), .model_from = RefId(it->model), .unit = it->look.item != NULL ? it->look.item->name : it->own_look ? it->name : NULL,
                      .title = Said(it->title), .designation = Said(it->named), .description = Said(it->about)};
+    __typeof__(*part.parts) parts[] = {{"BehaviorComponentData", RefId(it->aims_as)}, {0}};
+    if (RefId(it->aims_as)) part.parts = parts;
     it->entity = it->id = hf->add_entity(mod, &part);
     if (!it->entity) return;
     for (int i = 0; i < it->mounts_n; i++)
@@ -347,6 +349,13 @@ static void Beams(HfMod* mod)
         uint32_t* type = hf->record(mod, it->entity, HfBeamWeapon_INFO, sizeof(HfBeamWeapon)); /* the record starts with the type */
         HfBeamSettings* to = (HfBeamSettings*)hf->beam_row((uint32_t)beam->id);
         if (type != NULL && *type == beam->id) continue;
+        if (beam->own_row)
+        {
+            if (!type || !to) { hf->log(mod, "%s: own_row refused, missing %s", it->key, !type ? "BeamWeapon" : "beam row"); continue; }
+            *type = (uint32_t)beam->id;
+            hf->log(mod, "%s: using beam %u from %s", it->key, *type, beam->key);
+            continue;
+        }
         const HfBeamSettings* from = type != NULL && *type > 0 && *type < 31 && row_of != NULL ? row_of(*type) : NULL;
         if (to == NULL || from == NULL) { hf->log(mod, "%s: its base's beam is NOT known, so it stays", it->key); continue; }
         memcpy((uint8_t*)to + 4, (const uint8_t*)from + 4, sizeof *to - 4);
@@ -440,6 +449,22 @@ static void Bare(HfMod* mod, Item* it)
 /* A weapon with more than one barrel fires from a list of joints, and ProjectileWeapon.fire_node is only for the rest. So when a file
  * names a joint of its own there, the joints of the list become that one too. */
 #define FIRE_NODES 0xCC /* WeaponData: twelve joints, 0 where there is none */
+static void BeamFrom(HfMod* mod, const Item* it)
+{
+    uint8_t* weapon = (uint8_t*)hf_record(mod, it->entity, HfWeaponData);
+    uint8_t* beam = (uint8_t*)hf_record(mod, it->entity, HfBeamWeapon);
+    if (!weapon || !beam)
+    {
+        HF_API(mod)->log(mod, "%s: beam_from refused, missing own %s record", it->key, !weapon ? "WeaponData" : "BeamWeapon");
+        return;
+    }
+    const uint32_t joint = JointId(mod, it->beam_from);
+    const float zero = 0.0f;
+    memcpy(weapon + FIRE_NODES, &joint, sizeof joint);
+    memcpy(beam + 0x0C, &zero, sizeof zero);
+    HF_API(mod)->log(mod, "%s: beam from %s (%08x)", it->key, it->beam_from, joint);
+}
+
 static void Muzzles(HfMod* mod, Item* it, const Edit* e)
 {
     uint8_t* r = (uint8_t*)hf_record(mod, it->entity, HfWeaponData);
@@ -493,7 +518,8 @@ void ContentEntities(HfMod* mod)
         Item* it = g_items[i];
         if (it->entity == 0) continue;
         if (it->bare_slots) Bare(mod, it);
-        it->sprays = Sprays(mod, it);
+        if (it->beam_from[0]) BeamFrom(mod, it);
+        else it->sprays = Sprays(mod, it);
         for (int k = 0; k < it->edits_n; k++)
         {
             Edit* e = &it->edits[k];

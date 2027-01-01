@@ -23,6 +23,22 @@ static Gauge* HeatRow(HfMod* mod, const Track* t, Gauge* value)
     return NULL;
 }
 
+int BeamCharging(HfMod* mod, Track* t)
+{
+    if (!KeyDown(1) || t->heat_lock > 0 || MenuOpen(mod)) return 0;
+    /* An arm answers to whoever sits in its mech; the game's weapon event may name the mech itself as its holder. */
+    if (t->carrier ? !Aboard(mod, t->carrier) : g_held != t->entity) return 0;
+    Gauge value;
+    if (!HeatRow(mod, t, &value))
+    {
+        if (!t->charge_warned) HF_API(mod)->log(mod, "%s: charging refused, no live heat row", t->item->key);
+        t->charge_warned = 1;
+        return 0;
+    }
+    /* With the trigger down, BeamTick counts any positive heat as firing. */
+    return !value.locked && value.heat == 0.0f;
+}
+
 void BeamHeard(HfMod* mod, uint32_t network, int firing, float heat)
 {
     (void)mod;

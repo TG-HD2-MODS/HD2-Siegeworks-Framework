@@ -7,6 +7,7 @@ static const char* const kEnds[MUZZLES] = {"muzzle", "barrel_01_muzzle", "barrel
 
 const char* FireJoint(const Item* it)
 {
+    if (it->beam_from[0]) return it->beam_from;
     for (int i = 0; i < it->edits_n; i++) if (it->edits[i].joint[0] && !strcmp(it->edits[i].name, "ProjectileWeapon.fire_node")) return it->edits[i].joint;
     return it->has_reach ? "muzzle" : NULL;
 }

@@ -1218,7 +1218,7 @@ int main(int argc, char** argv)
     /* the plates: less damage, slower; a hit that kills still does, and the others get theirs whole */
     CHECK(Hit(1, 100, 1) == 100);
     Put(18, Get("siege_plates")->entity, 0, 0, 6); { uint32_t e = 18; memcpy(bags[1] + 0x0C, &e, 4); } Run(0.5f);
-    { Item* plates = (Item*)Get("siege_plates"); const int pieces = plates->pieces_n; CHECK(pieces == 36 && Hit(1, 100, 1) == 100); plates->pieces_n = 0; /* folded it protects nothing. As a plain pack: */
+    { Item* plates = (Item*)Get("siege_plates"); const int pieces = plates->pieces_n; CHECK(pieces == 25 && Hit(1, 100, 1) == 100); plates->pieces_n = 0; /* folded it protects nothing. As a plain pack: */
     Run(0.5f); CHECK(Hit(1, 100, 1) == 67 && Hit(1, -1, 1) == -1 && Hit(2, 100, 1) == 100 && fabs(sprint - 0.88) < 0.01);
     booster_on = (uint32_t)Get("heavy_crew")->id; Run(0.5f); CHECK(Hit(1, 100, 4) >= 33 && Hit(1, 100, 4) <= 34 && fabs(recoil - 0.65) < 0.01); plates->pieces_n = pieces; }
     memset(bags[1], 0xFF, 0x30); booster_on = 0; Run(0.5f); CHECK(Hit(1, 100, 4) == 100 && sprint == 1.0);

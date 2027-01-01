@@ -123,7 +123,7 @@ def check(game, gear):
     for patch in gear.data["patches"]:
         loaded |= {int(a, 16) for a in patch.get("archives", [])}
         for r in patch["resources"]:
-            if r.get("type") == "unit":
+            if r.get("type") == "unit" and "copy" in r: # an include only has the game load its own
                 units[r["name"]] = (int(r["copy"], 0), bool(patch.get("archives") or patch.get("load") == "session" and patch.get("package") == r["name"]))
             elif "model" in r and "physics" in r:
                 models[r["name"]] = int(r["physics"], 0)

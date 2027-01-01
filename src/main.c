@@ -109,7 +109,7 @@ static void FindGear(const HfApi* hf, HfMod* mod)
 HF_MOD_EXPORT int hellforge_mod_init(const HfApi* hf, HfMod* mod)
 {
     if (hf->version < 23 || hf->size < offsetof(HfApi, find_entities) + sizeof hf->find_entities) return 1;
-    hf->log(mod, "Siegeworks, Pre-Release Build %d", WORKS_BUILD);
+    hf->log(mod, "Siegeworks Framework, Pre-Release Build %d", WORKS_BUILD);
     FindGear(hf, mod);
     if (g_gear_count == 0) { hf->log(mod, "no gear is installed, so there is nothing to do"); return 0; }
     ContentAdd(hf, mod);

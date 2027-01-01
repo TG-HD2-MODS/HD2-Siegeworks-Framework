@@ -1,4 +1,4 @@
-/* Runs Siegeworks and the real gear files against a stand-in for HellForge and the game: everything is added, called down, driven,
+/* Runs Siegeworks Framework and the real gear files against a stand-in for HellForge and the game: everything is added, called down, driven,
  * swapped, jumped with, thrown and worn. It shows the mod's own logic is right, not that the game does what the stand-in does. */
 #include <stdarg.h>
 #include "works.h"

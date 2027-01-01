@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a Siegeworks mod from weapon folders."""
+"""Build a Siegeworks Framework mod from weapon folders."""
 import argparse
 import io
 import json

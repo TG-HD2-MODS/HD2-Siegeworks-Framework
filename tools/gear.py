@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checks gear mods for Siegeworks before they are built. Usage: gear.py <HellForge> <gear folder>...
+"""Checks gear mods for Siegeworks Framework before they are built. Usage: gear.py <HellForge> <gear folder>...
 
 siegeworks itself checks the words of a gear.txt; this checks what only HellForge's own lists can tell: that nothing copies
 a premium item, that every arm fits its mount and every seat an empty one, that what a round or blast sounds and looks like is loaded, that every new

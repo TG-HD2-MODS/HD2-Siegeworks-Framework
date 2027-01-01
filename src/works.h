@@ -1,4 +1,4 @@
-/* Siegeworks: heavy gear from text files. Every mod with a gear.txt gets its weapons, vehicles, stratagems and strikes added
+/* Siegeworks Framework: heavy gear from text files. Every mod with a gear.txt gets its weapons, vehicles, stratagems and strikes added
  * through HellForge, and what HellForge has no call for (arms that swap rounds, jump jets, bracing, timed strikes, bombs that
  * stick, solid walls, worn armor, extra seats) runs here. MAKING-GEAR.md explains the file. */
 #ifndef WORKS_H

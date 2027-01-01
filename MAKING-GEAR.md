@@ -1,4 +1,4 @@
-# Making gear for Siegeworks
+# Making gear for Siegeworks Framework
 
 A set of gear is a HellForge mod of three files and no code:
 
@@ -8,9 +8,9 @@ A set of gear is a HellForge mod of three files and no code:
 | `gear.txt` | the gear, explained below |
 | `hellforge-data.json` | a package of the mod's own, and a copy of the model of each gun it adds |
 
-**The package is needed even if it holds nothing useful.** HellForge only shows a mod to other mods when it has code, stats or a package of its own. [Siege Burner](https://github.com/TG-HD2-MODS/HD2-Super-Heavy-Weaponry-Overhaul-Mod/blob/main/gear/siege-burner/hellforge-data.json) is the smallest example.
+**The package is needed even if it holds nothing useful.** HellForge only shows a mod to other mods when it has code, stats or a package of its own. [Siege Burner](https://github.com/TG-HD2-MODS/HD2-Siegeworks-Mod/blob/main/gear/siege-burner/hellforge-data.json) is the smallest example.
 
-Check it with `python3 tools/gear.py <HellForge source folder> <your folder>`. Siegeworks checks the words again when the game starts and refuses the whole file if one is wrong, naming the line.
+Check it with `python3 tools/gear.py <HellForge source folder> <your folder>`. Siegeworks Framework checks the words again when the game starts and refuses the whole file if one is wrong, naming the line.
 
 ## How gear.txt reads
 
@@ -134,7 +134,7 @@ The bones: `head`, `chest`, `spine1`, `spine2`, `boss` (the hips), and with `l_`
 
 A watch gun gives its round 30 loading attempts, half a second apart. If the package is still loading, that gun stops and logs the answer code.
 
-SDK 23 exposes the beam's damage, radius and length, plus the weapon's heat settings. The projectile fire hook cannot time a continuous beam or locate its endpoint, so a beam weapon uses `builds` for a rising power bar instead of `heat`. Its last value names a strike for the place where the beam ends: the Heavy Laser of Super Heavy Gear sets the ground on fire with it.
+SDK 23 exposes the beam's damage, radius and length, plus the weapon's heat settings. The projectile fire hook cannot time a continuous beam or locate its endpoint, so a beam weapon uses `builds` for a rising power bar instead of `heat`. Its last value names a strike for the place where the beam ends: the Heavy Laser of Siegeworks sets the ground on fire with it.
 
 ## Moving parts
 
@@ -158,7 +158,7 @@ Turn about the joint's own x, y or z axis. A minus sign reverses the turn. A bar
 
 ## A weapon of your own, with its own model
 
-`tools/pack.py` turns a 3D model and its textures into a Siegeworks mod. It needs Python with NumPy and Pillow.
+`tools/pack.py` turns a 3D model and its textures into a Siegeworks Framework mod. It needs Python with NumPy and Pillow.
 
 Put each weapon or part in `weapons/KEY/` inside your mod folder, where `KEY` is a `gun` or `part` item:
 
@@ -235,13 +235,13 @@ In `look.txt`, leave `X Y Z` out (`copies NEW OLD none|x|y|z SCALE`). `pack.py` 
 
 ### Naming a joint in set
 
-Fields that hold a 32-bit joint ID take `joint:NAME` (`NAME` up to 63 characters, or `0x...`). Siegeworks hashes `NAME` to the joint ID:
+Fields that hold a 32-bit joint ID take `joint:NAME` (`NAME` up to 63 characters, or `0x...`). Siegeworks Framework hashes `NAME` to the joint ID:
 
 ```
 set ProjectileWeapon.fire_node joint:muzzle2
 ```
 
-A base with several barrels has a list of barrel ends. Siegeworks puts your joint in their place, and keeps the ends of the base's barrels on it, so shots, flash and smoke all leave from the barrel you see.
+A base with several barrels has a list of barrel ends. Siegeworks Framework puts your joint in their place, and keeps the ends of the base's barrels on it, so shots, flash and smoke all leave from the barrel you see.
 
 ## Extra seats
 
@@ -292,4 +292,4 @@ part my_tank TD220_BASTION_MK_XVI
 
 WHAT is `blast`, `shell` (a round that falls from above) or `burn`, which sets a status on everyone within A metres, B strong.
 
-A bomb that sticks is a grenade with a tiny blast of its own, and a strike `after` that blast that `sticks`. `bunker_buster` in [Super Heavy Gear](https://github.com/TG-HD2-MODS/HD2-Super-Heavy-Weaponry-Overhaul-Mod/blob/main/gear/super-heavy/gear.txt) does this.
+A bomb that sticks is a grenade with a tiny blast of its own, and a strike `after` that blast that `sticks`. `bunker_buster` in [Siegeworks](https://github.com/TG-HD2-MODS/HD2-Siegeworks-Mod/blob/main/gear/super-heavy/gear.txt) does this.

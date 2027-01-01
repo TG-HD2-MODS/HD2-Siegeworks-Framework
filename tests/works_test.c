@@ -1136,12 +1136,12 @@ int main(int argc, char** argv)
     CHECK(((HfWeaponData*)held_row(descriptor[26]))->recoil_multiplier_vertical == .4f); Hold(15,belt->entity); Run(.1f);
     CHECK(held_row(descriptor[26]) == &base_hand); Remove(26); Run(.4f);
 
-    /* the shield wall: three boxes once it stands, ammo to who is near, all gone with it */
+    /* the shield wall: the game's own cover wears two ammo boxes (no boxes of ours), hands out ammo, all gone with it */
     boxes = gone = refills = 0; packages = HF_PACKAGE_LOADING;
-    Put(17, Get("shield_wall")->entity, 0, 2, 5); Run(3); CHECK(boxes == 0); packages = HF_PACKAGE_RESIDENT; Run(0.1f); CHECK(boxes == 3);
+    Put(17, Get("shield_wall")->entity, 0, 2, 5); Run(3); CHECK(boxes == 0); packages = HF_PACKAGE_RESIDENT; Run(0.1f); CHECK(boxes == 2 && TrackOf(17)->looks_up == 2);
     Run(30); CHECK(refills == 1); memcpy(places[1], (float[3]){50, 0, 5}, 12); Run(30); CHECK(refills == 1); memcpy(places[1], (float[3]){0, 0, 5}, 12); Run(200); CHECK(refills == 6);
     TrackOf(17)->fed = 0; Hold(700, 0x700); heatsinks = 3; Run(30); CHECK(refills > 6 && TrackOf(17)->fed == 0); heatsinks = 2; Run(30); CHECK(heatsinks == 3 && TrackOf(17)->fed == 1); Hold(15, belt->entity); /* full costs nothing, also without magazines */
-    Remove(17); Run(0.5f); CHECK(gone == 3 && TrackOf(17) == NULL);
+    Remove(17); Run(0.5f); CHECK(gone == 2 && TrackOf(17) == NULL);
 
     /* strikes: the lance's line lies straight ahead of the throw, and the final protocol warns first */
     booms_n = 0; Throw("spinal_call", 0, 40); Run(0.1f); CHECK(Sees("SPINAL LANCE")); Run(10);

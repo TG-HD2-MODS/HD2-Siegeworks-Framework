@@ -18,7 +18,7 @@
 #define MAX_STAGES 10
 #define MAX_SWAPS 5
 #define MAX_MOTIONS 20
-#define MAX_BURNS 4
+#define MAX_BURNS 8
 #define MAX_LOCKS 8
 #define MAX_COPIES 192
 #define MAX_LOOKS 4

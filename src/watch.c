@@ -172,6 +172,8 @@ static void Seek(HfMod* mod, Track* t, const Watch* w, const float world[16])
         t->aim.root[k] = e->position[k];
         t->aim.at[k] = now[k];
     }
+    if (w->worn && had != e->entity && t->item->watch_logged < 25 && t->item->watch_logged++)
+        hf->log(mod, "%s: aims at %016llx, %d health, %.0f m away, %.1f m above its feet", t->item->key, (unsigned long long)e->resource, (int)e->health, (double)e->distance, (double)(now[2] - e->position[2]));
     t->aim.target = e->entity; t->aim.age = 0.0f;
 }
 

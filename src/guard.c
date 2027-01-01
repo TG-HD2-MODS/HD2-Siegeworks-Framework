@@ -127,5 +127,9 @@ void GuardDamage(HfMod* mod, HfDamagePreEvent* e)
     }
     if (g_body == 0 || e->damage.target != g_body || e->damage.amount <= 0) return; /* -1 kills, and still does */
     float share = g_share * (e->damage.kind == 4 ? g_blast : 1.0f);
-    if (share < 1.0f) e->damage.amount = (int32_t)ceilf((float)e->damage.amount * share);
+    if (share >= 1.0f) return;
+    static int told;
+    const int32_t was = e->damage.amount;
+    e->damage.amount = (int32_t)ceilf((float)was * share);
+    if (told < 12 && was >= 10) { told++; HF_API(mod)->log(mod, "worn: took %d of %d", (int)e->damage.amount, (int)was); }
 }

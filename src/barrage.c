@@ -7,6 +7,7 @@
 #define CHECKS 12        /* sight checks a look */
 #define FAR 400.0f
 #define AHEAD 30.0f
+#define LOOSE 7.0f       /* metres around where it points, for a gun that marks and has nothing marked */
 #define MARK_RANGE 160.0f
 #define AUTO_RANGE 110.0f
 #define TOGETHER 12.0f   /* metres apart at most, for a gun without a gunner to think two enemies worth it */
@@ -73,8 +74,9 @@ static void Aimed(HfMod* mod, const Track* t, float at[3])
     const int i = t->barrage_i;
     const float hx = t->barrage_way[0], hy = t->barrage_way[1];
     float along = 0.0f, side = 0.0f;
-    memcpy(at, t->locks[y->pattern == AT_MARKS ? i % t->barrage_n : 0], 12);
-    if (y->pattern == AT_SPOT) { const float r = y->size * sqrtf((float)i / (float)y->shots), a = 2.4f * (float)i; along = r * cosf(a); side = r * sinf(a); }
+    const int loose = y->pattern == AT_MARKS && t->barrage_n == 0;
+    memcpy(at, t->locks[y->pattern == AT_MARKS && !loose ? i % t->barrage_n : 0], 12);
+    if (y->pattern == AT_SPOT || loose) { const float r = (loose ? LOOSE : y->size) * sqrtf((float)i / (float)y->shots), a = 2.4f * (float)i; along = r * cosf(a); side = r * sinf(a); }
     if (y->pattern == AT_WALK) along = y->size * (float)i;
     if (y->pattern == AT_ACROSS) side = y->size * ((float)i - 0.5f * (float)(y->shots - 1));
     if (y->pattern == AT_RING) { const float a = 6.2831853f * (float)i / (float)y->shots; along = y->size * cosf(a); side = y->size * sinf(a); }
@@ -208,18 +210,18 @@ static void One(HfMod* mod, Track* t, float dt)
     if (y->pattern == AT_MARKS) ViewMarks(ready ? t->locks_n : 0, t->locks);
     if (Pressed(mod, y->key, &t->barrage_down))
     {
-        if (!ready || (y->pattern == AT_MARKS && t->locks_n == 0))
-            HF_API(mod)->log(mod, "%s: %s not now, %.1f s left%s%s%s", t->item->key, y->name, (double)t->barrage_wait, up ? ", dig in first" : "", loaded ? "" : ", no rounds",
-                ready ? ", no enemy marked" : "");
+        if (!ready)
+            HF_API(mod)->log(mod, "%s: %s not now, %.1f s left%s%s", t->item->key, y->name, (double)t->barrage_wait, up ? ", dig in first" : "", loaded ? "" : ", no rounds");
         else
         {
-            if (y->pattern != AT_MARKS) Pointed(mod, from, dir, t->locks);
-            Start(mod, t, dir, y->pattern == AT_MARKS ? t->locks_n : 1);
+            const int marks = y->pattern == AT_MARKS ? t->locks_n : 1;
+            if (y->pattern != AT_MARKS || marks == 0) Pointed(mod, from, dir, t->locks);
+            Start(mod, t, dir, marks);
         }
     }
     if (up) snprintf(text, sizeof text, "%s: DIG IN FIRST", y->name);
     else if (!loaded) snprintf(text, sizeof text, "%s: EMPTY", y->name);
-    else if (y->pattern == AT_MARKS && ready && t->locks_n == 0) snprintf(text, sizeof text, "%s: AIM AT AN ENEMY", y->name);
+    else if (y->pattern == AT_MARKS && ready && t->locks_n == 0) snprintf(text, sizeof text, "[%c] %s  WHERE YOU AIM", y->key, y->name);
     else if (y->pattern == AT_MARKS) snprintf(text, sizeof text, "[%c] %s  %d MARKED", y->key, y->name, t->locks_n);
     else snprintf(text, sizeof text, "[%c] %s", y->key, y->name);
     HudKey(1, text, 1.0f - t->barrage_wait / y->wait, ready);

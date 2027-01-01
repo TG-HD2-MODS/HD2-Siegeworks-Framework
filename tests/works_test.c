@@ -209,6 +209,11 @@ static HfFn_MoveObject move_hook; static HfFn_RotationSettings turn_hook;
 static HfRotation own_turn = {.rotation_turn_speed = 39};
 static void* OwnTurn(void* d) { return d ? &own_turn : NULL; }
 static float walk_speed;
+static HfFn_UnitSetLocalRotation root_turn; static HfFn_UnitSetLocalPose root_pose; static HfFn_UnitTeleportLocalRotation root_jump; static HfFn_UnitTeleportLocalPose root_jump_pose;
+static float root_yaw;
+static void OwnJump(uint32_t u, int32_t n, const float* q) { root_yaw = 2 * atan2f(q[2], q[3]); }
+static void OwnPose(uint32_t u, int32_t n, const float* p) { root_yaw = atan2f(p[1], p[0]); }
+static void OwnJumpPose(void* u, int32_t n, const float* p) { root_yaw = atan2f(p[1], p[0]); }
 static void OwnMove(void* m, uint32_t i, float dt, uint64_t a, uint64_t b, uint64_t c)
 {
     float* p = (float*)places[i]; p[0] += walk_speed * dt + ((float*)motions[i])[0] * dt; p[2] -= 0.1f; if (p[2] < 0) p[2] = 0;
@@ -224,6 +229,10 @@ static int Hook(HfMod* m, const char* n, void* d, void** o, int32_t p)
     else if (!strcmp(n, "ProjectileWeaponRecord")) { proj_rec = (HfFn_ProjectileWeaponRecord)d; *o = (void*)ProjData; }
     else if (!strcmp(n, "MoveObject")) { move_hook = (HfFn_MoveObject)d; *o = (void*)OwnMove; }
     else if (!strcmp(n, "RotationSettings")) { turn_hook = (HfFn_RotationSettings)d; *o = (void*)OwnTurn; }
+    else if (!strcmp(n, "UnitSetLocalRotation")) { root_turn = (HfFn_UnitSetLocalRotation)d; *o = (void*)LocalRotation; }
+    else if (!strcmp(n, "UnitTeleportLocalRotation")) { root_jump = (HfFn_UnitTeleportLocalRotation)d; *o = (void*)OwnJump; }
+    else if (!strcmp(n, "UnitSetLocalPose")) { root_pose = (HfFn_UnitSetLocalPose)d; *o = (void*)OwnPose; }
+    else if (!strcmp(n, "UnitTeleportLocalPose")) { root_jump_pose = (HfFn_UnitTeleportLocalPose)d; *o = (void*)OwnJumpPose; }
     else CHECK(!strcmp(n, "CameraWorldToScreen"));
     return 0;
 }
@@ -617,7 +626,11 @@ static void Driving(void)
 
     t->flying = 1; FlamesTick(MOD, 0.1f); FlamesTick(MOD, 0.1f); CHECK(flames_on == 1);
     t->flying = 0; FlamesTick(MOD, 0.1f); CHECK(flames_on == 0 && flames_seen == 1);
-    t->flying = 1; FlamesTick(MOD, 0.1f); FlamesOff(MOD, t); CHECK(flames_on == 0); t->flying = 0;
+    t->flying = 1; FlamesTick(MOD, 0.1f); FlamesTick(MOD, 0.1f); CHECK(flames_on == 1 && flames_seen == 2); /* same direction: the same flame */
+    t->flame_dir[0][0] = 0; t->flame_dir[0][1] = 0.9f; t->flame_dir[0][2] = 0.436f; /* its joint has turned 26 degrees since */
+    t->flame_age[0] = 0; FlamesTick(MOD, 0.05f); CHECK(flames_seen == 2); FlamesTick(MOD, 0.05f); CHECK(flames_on == 1 && flames_seen == 3);
+    FlamesTick(MOD, 0.1f); CHECK(flames_on == 1 && flames_seen == 3);
+    FlamesOff(MOD, t); CHECK(flames_on == 0); t->flying = 0;
 
     CHECK(!Landed(t, 0, 0, -20) && !Landed(t, 1, 1, 9) && !Landed(t, 1, 5, 0) && !Landed(t, 0, 0, -3)); /* a hop */
     CHECK(!Landed(t, 1, 7, 0) && Landed(t, 0, 0, 0) && !Landed(t, 0, 0, 0));                           /* high */
@@ -849,6 +862,18 @@ int main(int argc, char** argv)
             CHECK(((HfRotation*)turn_hook(descriptor[13]))->rotation_turn_speed < .1f && turn_hook(descriptor[20]) == &own_turn && turn_hook(NULL) == NULL);
             const int writes = nodes_of(1013)->writes; poses[13][0] = cosf(.3f); poses[13][1] = sinf(.3f); Run(.05f);
             CHECK(nodes_of(1013)->writes > writes && fabsf(nodes_of(1013)->rotation[2]) < .001f && nodes_of(1013)->rotation[0] == .1f); poses[13][0] = 1; poses[13][1] = 0;
+            { /* whatever way the game writes its facing, it stays; its tilt is the game's; another unit's facing goes through */
+                const float q[4] = {0, 0, sinf(.6f), cosf(.6f)}, p[16] = {cosf(1.2f), sinf(1.2f), 0, -sinf(1.2f), cosf(1.2f), 0, 0, 0, 1, 4, 5, 6, 1, 1, 1, 0};
+                root_turn(1013, 0, q); CHECK(fabsf(nodes_of(1013)->rotation[2]) < .001f && fabsf(nodes_of(1013)->rotation[3] - 1) < .001f);
+                root_yaw = 9; root_jump(1013, 0, q); CHECK(fabsf(root_yaw) < .001f); root_yaw = 9; root_pose(1013, 0, p); CHECK(fabsf(root_yaw) < .001f);
+                root_yaw = 9; root_jump_pose(Unit(1013), 0, p); CHECK(fabsf(root_yaw) < .001f);
+                root_jump(1020, 0, q); CHECK(fabsf(root_yaw - 1.2f) < .001f); root_jump(1013, 1, q); CHECK(fabsf(root_yaw - 1.2f) < .001f);
+                float wants = 0; CHECK(RootWrites(1013, &wants) == 15 && fabsf(wants - 1.2f) < .001f && RootWrites(1020, NULL) == 0);
+                /* let go, it turns to where the game has it, without a jump */
+                RootClear(); RootHold(MOD, 1013, 0); root_jump(1013, 0, q); RootTick(MOD, .1f); RootTick(MOD, .1f); root_jump(1013, 0, q); CHECK(root_yaw > .1f && root_yaw < .2f);
+                for (int k = 0; k < 20; k++) RootTick(MOD, .1f);
+                CHECK(RootWrites(1013, NULL) == 0); root_jump(1013, 0, q); CHECK(fabsf(root_yaw - 1.2f) < .001f);
+            }
             motions[13][0x0D] = 1; Walk(13, .1f); CHECK(((float*)places[13])[0] != x); motions[13][0x0D] = 0; /* falling */
             ((float*)places[13])[0] = x; walk_speed = 0; Run(.05f);
         }

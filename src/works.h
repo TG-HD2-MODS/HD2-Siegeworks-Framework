@@ -11,7 +11,7 @@
 #include "hellforge_mod.h"
 #include "hellforge_content.h"
 
-#define WORKS_BUILD 14
+#define WORKS_BUILD 15
 #define MAX_ITEMS 1024
 #define MAX_EDITS 28
 #define MAX_MOUNTS 6
@@ -196,7 +196,7 @@ typedef struct Track
     int aboard, seat_told; float seat_wait; /* world.c */
     int side; float side_wait; volatile _Atomic int side_shots; uint32_t twin_type; /* muzzles.c: the barrel of a pair the game fires from, the other one is ours */
     float fire_rest[3]; int twin_told;
-    uint32_t flame_unit, flames[MAX_BURNS]; float flame_wait[MAX_BURNS];
+    uint32_t flame_unit, flames[MAX_BURNS]; float flame_wait[MAX_BURNS], flame_age[MAX_BURNS], flame_dir[MAX_BURNS][3];
     int air; float air_top, air_down; /* moves.c: the fall before a landing */
     float feed_clock; int fed;
     int moved;                      /* a joint of its unit was set in this update */
@@ -270,6 +270,12 @@ void MovesTick(HfMod* mod, float dt);
 void PlantHook(HfMod* mod); /* plant.c */
 void PlantTick(HfMod* mod, float dt);
 void PlantClear(void);
+void RootHook(HfMod* mod); /* root.c */
+void RootHold(HfMod* mod, uint32_t unit, float yaw);
+void RootPut(HfMod* mod, uint32_t unit, const float q[4]);
+unsigned RootWrites(uint32_t unit, float* wants);
+void RootTick(HfMod* mod, float dt);
+void RootClear(void);
 void WearsTick(HfMod* mod, float dt);
 void WearsOff(HfMod* mod, Track* t, int world_gone);
 void GuardTick(HfMod* mod, float dt);

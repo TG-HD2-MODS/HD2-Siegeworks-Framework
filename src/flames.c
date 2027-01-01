@@ -126,6 +126,19 @@ static uint32_t ShotSound(HfMod* mod, const Track* t, uint64_t donor)
     return playing;
 }
 
+/* An effect that plays follows its joint's place, but keeps the direction it was started in: the stream of a flamethrower that turns
+ * stays behind. So one that points the wrong way stops, what it threw burns out, and the next goes on in the new direction. */
+#define ASTRAY 0.9976f    /* cosine of 4 degrees */
+#define TURN_WAIT 0.08f   /* seconds between two of them */
+static int Astray(HfMod* mod, const Track* t, int n, const char* joint)
+{
+    float now[16];
+    const float* was = t->flame_dir[n];
+    if (t->flame_age[n] < TURN_WAIT || !JointPose(mod, t->unit, joint, now)) return 0;
+    const float *y = now + 4, size = sqrtf((y[0] * y[0] + y[1] * y[1] + y[2] * y[2]) * (was[0] * was[0] + was[1] * was[1] + was[2] * was[2]));
+    return size > 1e-6f && (y[0] * was[0] + y[1] * was[1] + y[2] * was[2]) / size < ASTRAY;
+}
+
 void FlamesTick(HfMod* mod, float dt)
 {
     const HfApi* hf = HF_API(mod);
@@ -173,10 +186,19 @@ void FlamesTick(HfMod* mod, float dt)
                 t->flames[n] = 0;
                 continue;
             }
+            t->flame_age[n] += dt;
+            if (t->flames[n] != 0 && Astray(mod, t, n, f->joint)) { hf->stop_effect(mod, t->flames[n], HF_EFFECT_STOP); t->flames[n] = 0; }
             if (t->flames[n] != 0 || t->flame_wait[n] > 0.0f) continue;
             const HfEffect fx = {.size = sizeof fx, .particles = f->effect, .entity = t->entity, .node = f->joint, .position = {0.0f, f->ahead, 0.0f}};
             t->flames[n] = hf->play_effect(mod, &fx);
-            if (t->flames[n] != 0) continue;
+            if (t->flames[n] != 0)
+            {
+                float pose[16] = {0};
+                JointPose(mod, t->unit, f->joint, pose);
+                memcpy(t->flame_dir[n], pose + 4, sizeof t->flame_dir[n]);
+                t->flame_age[n] = 0.0f;
+                continue;
+            }
             t->flame_wait[n] = 1.0f;
             if (!f->warned++) hf->log(mod, "%s: effect %016llx on %s was refused: %s", t->item->key, (unsigned long long)f->effect, f->joint, hf->last_log(mod));
         }

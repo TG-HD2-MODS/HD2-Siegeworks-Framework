@@ -36,7 +36,7 @@ static uintptr_t Function(HfMod* m, const char* n)
     return 0;
 }
 static void Log(HfMod* m, const char* f, ...) { va_list a; char t[300]; va_start(a, f); vsnprintf(t, sizeof t, f, a); va_end(a); if (strstr(t, "NOT")) { bad++; puts(t); } }
-static int Live(HfMod* m, uint64_t e, const HfField* f, HfLiveValue* v) { memset(v, 0, sizeof *v); v->now = (HfValue)HF_U32(5); return 0; }
+static int Live(HfMod* m, uint64_t e, const HfField* f, HfLiveValue* v) { memset(v, 0, sizeof *v); v->now = (HfValue)HF_U32(5); return 1; } /* not 0: it could be read */
 static float foe[3], when[400]; static int foe_there, shots, airborne; static float mate[3], now_is;
 static uint32_t Query(HfMod* m, const HfEntityQuery* q, HfFoundEntity* out, uint32_t room)
 {

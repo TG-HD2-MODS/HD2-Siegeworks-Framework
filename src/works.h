@@ -77,6 +77,7 @@ typedef struct Item
     char key[KEY_SIZE], name[144];      /* name: the mod's id and the key, what HellForge knows it by */
     int line;
     Ref base;
+    int has_row;                        /* a round: the game has its row, so it can be fired */
     float scale;                        /* a hurt's */
     char title[64], about[320], named[24], code[12];
     Ref hurt, hits, ends, looks_like, fires, sounds, flies, needs, runs, drops[8];
@@ -142,6 +143,7 @@ void TablesAdd(const HfApi* hf, HfMod* mod);
 void ContentRows(HfMod* mod);       /* rounds, blasts and damage are in their tables */
 void ContentEntities(HfMod* mod);   /* entity records can be written */
 void ContentIcons(HfMod* mod);      /* every update: the calls' icons, once the game has loaded its stratagems */
+uint32_t RoundId(Ref ref);          /* as RefId, but 0 also for a round of ours without a row: firing that is not safe */
 uint64_t RefId(Ref ref);            /* 0: none, or that item was not added */
 int RefGood(Ref ref);               /* 0: it names an item that was not added */
 

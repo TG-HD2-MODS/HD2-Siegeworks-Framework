@@ -11,11 +11,19 @@
 #define PI 3.14159265f
 #define CREEP 0.01f /* degrees a second */
 
-typedef struct Hold { uint32_t entity; Item* item; float at[3], yaw, time; int pinned; } Hold;
+typedef struct Hold { uint32_t entity; Item* item; float at[3], yaw, time, turn[4]; int pinned; } Hold;
 static Hold g_hold[MAX_TRACKS];
 static _Atomic uint64_t g_still[HOLDS];          /* entity << 32 | motion index */
 static _Atomic int g_still_n;
 static struct { _Atomic(void*) desc; HfRotation row; } g_slow[HOLDS];
+/* How it stands, with the tilt of the ground. */
+static void Stands(HfMod* mod, const Track* t, Hold* h)
+{
+    HfFn_UnitLocalRotation now = hf_fn_UnitLocalRotation(mod);
+    const float flat[4] = {0.0f, 0.0f, sinf(h->yaw * 0.5f), cosf(h->yaw * 0.5f)};
+    memcpy(h->turn, flat, sizeof flat);
+    if (now != NULL) now(h->turn, t->unit, 0);
+}
 static HfFn_MoveObject g_move;
 static HfFn_RotationSettings g_rotation;
 
@@ -108,16 +116,16 @@ void PlantTick(HfMod* mod, float dt)
         {
             *h = (Hold){.entity = t->entity, .item = t->item};
             if (!Facing(mod, t->unit, h->at, &h->yaw)) { h->entity = 0; continue; }
+            Stands(mod, t, h);
             if (!body) HF_API(mod)->log(mod, "%s: it has no motion record, so the game still drives it", t->item->key);
         }
         h->time += dt;
         if (body && still < HOLDS) atomic_store_explicit(&g_still[still++], (uint64_t)t->entity << 32 | b.index, memory_order_relaxed);
-        if (!dug || slow == HOLDS) { if (!dug) Facing(mod, t->unit, NULL, &h->yaw); continue; }
+        if (!dug || slow == HOLDS) { if (!dug && Facing(mod, t->unit, NULL, &h->yaw)) Stands(mod, t, h); continue; }
         Slow(mod, slow++, t->entity);
         if (turn != NULL && Facing(mod, t->unit, NULL, &yaw) && fabsf(Turned(yaw, h->yaw)) > 0.01f) /* it turns by another way: back it goes */
         {
-            const float q[4] = {0.0f, 0.0f, sinf(h->yaw * 0.5f), cosf(h->yaw * 0.5f)};
-            turn(t->unit, 0, q);
+            turn(t->unit, 0, h->turn);
             t->moved = 1;
             if (!h->pinned) HF_API(mod)->log(mod, "%s: still turns while dug in, so it is turned back", t->item->key);
             h->pinned = 1;

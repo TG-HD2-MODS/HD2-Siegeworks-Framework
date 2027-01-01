@@ -167,7 +167,7 @@ static void Seek(HfMod* mod, Track* t, const Watch* w, const float world[16])
     for (int k = 0; k < 3; k++)
     {
         /* how fast its root moves: the joints also sway */
-        const float speed = had == e->entity ? Limit((e->position[k] - t->aim.root[k]) / LOOK_EVERY, -20.0f, 20.0f) : 0.0f;
+        const float speed = had == e->entity ? Limit((e->position[k] - t->aim.root[k]) / fmaxf(t->aim.age, LOOK_EVERY), -20.0f, 20.0f) : 0.0f;
         t->aim.speed[k] = had == e->entity ? 0.6f * t->aim.speed[k] + 0.4f * speed : 0.0f;
         t->aim.root[k] = e->position[k];
         t->aim.at[k] = now[k];

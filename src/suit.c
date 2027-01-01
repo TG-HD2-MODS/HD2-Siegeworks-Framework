@@ -309,7 +309,7 @@ static void Clank(HfMod* mod, const Slot* s, int away)
 {
     const HfField field[2] = {HF_FIELD(Equipment, switch_wield_audio_event), HF_FIELD(Equipment, switch_holster_audio_event)};
     HfLiveValue v;
-    if (s->item->suit_sound == 0 || HF_API(mod)->get_live(mod, s->item->suit_sound, &field[away], &v) || v.now.type != HF_TYPE_U32 || !(v.now.number >= 1)) return;
+    if (s->item->suit_sound == 0 || !HF_API(mod)->get_live(mod, s->item->suit_sound, &field[away], &v) || v.now.type != HF_TYPE_U32 || !(v.now.number >= 1)) return;
     UnitSound(mod, s->unit, (uint32_t)v.now.number);
 }
 

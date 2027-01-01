@@ -77,7 +77,7 @@ int FlashShot(HfMod* mod, const Track* t, int n, uint64_t weapon, const float po
     const HfProjectileWeapon* gun = world != 0 ? hf_record(mod, weapon, HfProjectileWeapon) : NULL; /* get_live reads no field of eight bytes */
     const uint64_t effect = gun != NULL ? gun->muzzle_flash : 0;
     const int slot = (int)(t - g_tracks);
-    if (effect == 0) { Why(mod, t, world == 0 ? "the effects' world is not there or full" : "that weapon has no flash"); return 0; }
+    if (effect == 0) { Why(mod, t, world == 0 ? "the effects' world is not there or full" : gun == NULL ? "that weapon's record could not be read" : "that weapon has no flash"); return 0; }
     if (g_flash[slot][n].world != world) g_flash[slot][n].id = 0;
     if (g_flash[slot][n].id == 0 || (g_flash[slot][n].age > YOUNG && !g_fx.alive(world, g_flash[slot][n].id)))
     {

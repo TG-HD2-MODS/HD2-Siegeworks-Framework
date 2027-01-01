@@ -159,6 +159,7 @@ static int Arc(HfMod* mod, Track* t, float from[3], float dir[3])
         t->motion_shots++; t->brace = t->item->brace;
         return 1;
     }
+    GunPitch(mod,t,NULL); /* a try that failed may have raised the barrel */
     State(mod,t,reached ? 8 : 4,reached ? "arc refused: path blocked" : "arc refused: no flight to aim point"); return 0;
 }
 

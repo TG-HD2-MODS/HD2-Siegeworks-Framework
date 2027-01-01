@@ -136,13 +136,15 @@ static void Dispose(Load *load)
     free(load);
 }
 
-/* Returned records have the same load lifetime as the vanilla record they replace. */
+/* The game may still hold a record from the load before, so the last one is kept until the next load. */
 static void Publish(Load *load)
 {
+    static Load *last;
     WriteLock();
     Load *old = atomic_exchange_explicit(&current, load, memory_order_acq_rel);
     WriteUnlock();
-    Dispose(old);
+    Dispose(last);
+    last = old;
 }
 
 /* Map and donor reads at the loader point may be too early. An unreadable row refuses the pass. */

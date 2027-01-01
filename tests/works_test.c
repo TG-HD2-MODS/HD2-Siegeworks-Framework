@@ -231,11 +231,13 @@ static int updates; static void Update(void* w, void* u) { CHECK(w == world && u
 static uint8_t* DescriptorOf(uint32_t e) { return e < ROOM && map_rows[e][0] == e ? descriptor[e] : NULL; }
 static int reloading;
 static uint8_t Busy(uint64_t unused, uint32_t weapon) { return weapon == 50 && reloading; }
+/* Every unit stands on a slope. */
+static float* Tilt(float* out, uint32_t unit, int32_t node) { memcpy(out, (float[4]){.1f, 0, 0, .995f}, 16); return out; }
 static uintptr_t Function(HfMod* m, const char* n)
 {
     static const struct { const char* name; void* fn; } all[] = {{"EntityDescriptor", (void*)DescriptorOf}, {"UpdateUnit", (void*)Update}, {"WeaponReloadBusy", (void*)Busy}, {"MainWorld", (void*)World}, {"CanGetResource", (void*)Can}, {"WorldSpawnUnit", (void*)SpawnUnit}, {"UnitFromHandle", (void*)Unit}, {"UnitWorldPose", (void*)Pose}, {"UnitNumSceneGraphItems", (void*)Joints},
         {"WorldQueueUnitsDestroy", (void*)Destroy}, {"WorldLinkUnitHandles", (void*)Link}, {"UnitSetLocalPose", (void*)SetPose}, {"UnitHasNode", (void*)HasNode}, {"UnitNode", (void*)Node}, {"UnitSetUnitVisibility", (void*)Show},
-        {"UnitLocalPose", (void*)LocalPose}, {"UnitSetLocalPosition", (void*)LocalPosition}, {"UnitSetLocalRotation", (void*)LocalRotation}, {"UnitSetLocalScale", (void*)LocalScale},
+        {"UnitLocalPose", (void*)LocalPose}, {"UnitSetLocalPosition", (void*)LocalPosition}, {"UnitSetLocalRotation", (void*)LocalRotation}, {"UnitLocalRotation", (void*)Tilt}, {"UnitSetLocalScale", (void*)LocalScale},
         {"WeaponRefill", (void*)Refill}, {"OwnSpareAmmo", (void*)OwnSpare}, {"BeamInfoOf", (void*)BeamInfoOf}};
     for (size_t i = 0; i < sizeof all / sizeof all[0]; i++) if (!strcmp(all[i].name, n)) return (uintptr_t)all[i].fn;
     printf("no function %s\n", n); bad++;
@@ -846,9 +848,14 @@ int main(int argc, char** argv)
             CHECK(((float*)places[13])[0] == x && Speed(13)[0] == 0 && ((float*)starts[13])[0] == x && ((float*)places[13])[2] == 2.9f && ((float*)places[20])[0] != other);
             CHECK(((HfRotation*)turn_hook(descriptor[13]))->rotation_turn_speed < .1f && turn_hook(descriptor[20]) == &own_turn && turn_hook(NULL) == NULL);
             const int writes = nodes_of(1013)->writes; poses[13][0] = cosf(.3f); poses[13][1] = sinf(.3f); Run(.05f);
-            CHECK(nodes_of(1013)->writes > writes && fabsf(nodes_of(1013)->rotation[2]) < .001f); poses[13][0] = 1; poses[13][1] = 0;
+            CHECK(nodes_of(1013)->writes > writes && fabsf(nodes_of(1013)->rotation[2]) < .001f && nodes_of(1013)->rotation[0] == .1f); poses[13][0] = 1; poses[13][1] = 0;
             motions[13][0x0D] = 1; Walk(13, .1f); CHECK(((float*)places[13])[0] != x); motions[13][0x0D] = 0; /* falling */
             ((float*)places[13])[0] = x; walk_speed = 0; Run(.05f);
+        }
+        { /* rounds the game has no row for are never handed to it: the gun's own shot leaves */
+            Get("blank")->has_row = Get("siege155")->has_row = 0; Track* gun = (Track*)TrackOf(14); const Track before = *gun; const int32_t left = live[14][1]; Shoot(14); live[14][1] = left; *gun = before;
+            CHECK(left_n == native+1 && left_type != Get("blank")->id && left_type != Get("siege155")->id);
+            Get("blank")->has_row = Get("siege155")->has_row = 1; native = left_n;
         }
         g_test_key = 2; Shoot(14); Run(.08f); CHECK(left_n == native+1 && left_type == Get("blank")->id && falls == fired+1 && live[14][1] == 17 && velocity_dir[2] > .9f); /* remembers right click too, and fires immediately */
         Run(1.6f); CHECK(falls == fired+2 && live[14][1] == 16); /* keeps firing at arc_every while button 2 stays down */

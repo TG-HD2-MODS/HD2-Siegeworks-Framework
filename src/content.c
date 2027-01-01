@@ -8,6 +8,7 @@ uint64_t RefId(Ref ref)
     if (ref.item == NULL) return ref.value;
     return ref.item->kind == K_GUN || ref.item->kind == K_PART ? ref.item->entity : ref.item->id;
 }
+uint32_t RoundId(Ref ref) { return ref.item != NULL && !ref.item->has_row ? 0 : (uint32_t)RefId(ref); }
 /* An item of the armory by its type, also when it is a gun of the file. */
 static uint32_t ItemId(Ref ref) { return (uint32_t)(ref.item != NULL ? ref.item->id : ref.value); }
 static const char* Said(const char* text) { return text[0] != 0 ? text : NULL; }
@@ -389,6 +390,11 @@ void ContentRows(HfMod* mod)
     for (int i = 0; i < g_item_count; i++)
     {
         Item* it = g_items[i];
+        if (it->kind == K_ROUND && it->id != 0)
+        {
+            it->has_row = hf->projectile_row((uint32_t)it->id) != 0;
+            if (!it->has_row) hf->log(mod, "%s: its row is NOT there, so nothing fires it", it->key);
+        }
         if (it->id == 0 || it->edits_n == 0 || it->kind < K_HURT || it->kind > K_BEAM) continue;
         uint32_t id = (uint32_t)it->id;
         uint8_t* row = (uint8_t*)(it->kind == K_HURT ? hf->damage_row(id) : it->kind == K_BLAST ? hf->explosion_row(id) : it->kind == K_ROUND ? hf->projectile_row(id) : hf->beam_row(id));

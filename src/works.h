@@ -11,7 +11,7 @@
 #include "hellforge_mod.h"
 #include "hellforge_content.h"
 
-#define WORKS_BUILD 15
+#define WORKS_BUILD 16
 #define MAX_ITEMS 1024
 #define MAX_EDITS 28
 #define MAX_MOUNTS 6

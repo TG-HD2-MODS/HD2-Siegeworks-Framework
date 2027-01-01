@@ -330,7 +330,7 @@ static int Property(Line* l, Item* it)
         if (l->n == 6 && (strcmp(l->word[4], "worn") || !Floats(l, 5, 1, 0.3, 1, &it->worn_sprint))) return Refuse(l, "a worn stance ends in worn SPRINT, not", w);
         return Key(l, 1, &it->stance_key) && Text(l, 2, it->stance, sizeof it->stance) && Floats(l, 3, 1, 0.1, 10, &it->stance_time);
     }
-    if (IS("dug_arc", OF(K_PART))) return !WRONG && l->n == 3 && Floats(l, 1, 1, 0.05, 60, &it->arc_every) && Floats(l, 2, 1, 1, 1000, &it->arc_speed);
+    if (IS("dug_arc", OF(K_PART))) return !WRONG && l->n == 4 && Floats(l, 1, 1, 0.05, 60, &it->arc_every) && Floats(l, 2, 1, 1, 1000, &it->arc_speed) && Reference(l, 3, "PROJECTILE", &it->arc_blank);
     if (IS("dug_swap", OF(K_PART))) return !WRONG && Text(l, 1, it->dug_name, sizeof it->dug_name) && Reference(l, 2, "PROJECTILE", &it->dug_round);
     if (IS("slam", OF(K_PART)))
     {
@@ -679,6 +679,7 @@ static int Complete(Line* l, const Item* it)
     if (it->slam.item != NULL && it->jump[0] == 0) return Refuse(l, "slam needs jump on", it->key);
     if (it->view_dug[2] > 0.0f && (it->stance_key == 0 || it->view[2] == 0.0f)) return Refuse(l, "view_dug needs stance and view on", it->key);
     if (it->arc_every && (!it->dug_round.item || it->dug_round.item->kind != K_ROUND)) return Refuse(l, "dug_arc needs a dug_swap round of this file on", it->key);
+    if (it->arc_every && (!it->arc_blank.item || it->arc_blank.item->kind != K_ROUND)) return Refuse(l, "dug_arc ends in a round of this file that does nothing, on", it->key);
     if (it->build_time && (!it->beams.item || it->heat.shots)) return Refuse(l,"builds needs beams and its own heat gauge on",it->key);
     if (!Seats(l, it)) return 0;
     if (it->kind == K_CALL && it->runs.item == NULL && it->drops_n == 0) return Refuse(l, "this call neither drops nor runs anything:", it->key);

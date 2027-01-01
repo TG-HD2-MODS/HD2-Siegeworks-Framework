@@ -1,0 +1,135 @@
+/* Feet that stay where they are. A vehicle that digs in, or braces for a shot, is driven by the game all the same: its legs walk and turn
+ * it after anything a mod wrote in its update. So its step is undone where the game takes it (MoveObject, on the motion jobs, as
+ * HellForge's shield wall does), and its turning speed is answered as next to nothing where the game asks for it (RotationSettings). */
+#include "works.h"
+#include <stdatomic.h>
+
+#define HOLDS 8
+#define ALIVE 0x14
+#define AIRBORNE 0x0D
+#define PARENT 0x3C
+#define PI 3.14159265f
+#define CREEP 0.01f /* degrees a second */
+
+typedef struct Hold { uint32_t entity; Item* item; float at[3], yaw, time; int pinned; } Hold;
+static Hold g_hold[MAX_TRACKS];
+static _Atomic uint64_t g_still[HOLDS];          /* entity << 32 | motion index */
+static _Atomic int g_still_n;
+static struct { _Atomic(void*) desc; HfRotation row; } g_slow[HOLDS];
+static HfFn_MoveObject g_move;
+static HfFn_RotationSettings g_rotation;
+
+static void MoveHook(void* motion, uint32_t index, float dt, uint64_t r9, uint64_t s5, uint64_t s6)
+{
+    const int n = atomic_load_explicit(&g_still_n, memory_order_acquire);
+    for (int k = 0; k < n; k++)
+    {
+        const uint64_t is = atomic_load_explicit(&g_still[k], memory_order_relaxed);
+        if ((uint32_t)is != index) continue;
+        const HfMotionManager* m = (const HfMotionManager*)motion;
+        const uint8_t* d = ((uint8_t* const*)m->descriptors)[index];
+        uint8_t* record = (uint8_t*)m->records + (size_t)index * 0x84u;
+        if (d == NULL || !(d[ALIVE] & 1) || *(const uint32_t*)(d + 8) != (uint32_t)(is >> 32) || record[AIRBORNE] != 0) break;
+        float* at = (float*)((uint8_t*)m->positions + (size_t)index * 0xA4u);
+        const float x = at[0], y = at[1];
+        ((float*)record)[0] = ((float*)record)[1] = 0.0f;
+        g_move(motion, index, dt, r9, s5, s6);
+        at[0] = x; at[1] = y; /* its height stays the game's: it still falls and stands on the ground */
+        if (*(const int32_t*)(record + PARENT) == -1)
+        {
+            float* from = (float*)((uint8_t*)m->sources + (size_t)index * 0x2Cu);
+            from[0] = x; from[1] = y;
+        }
+        return;
+    }
+    g_move(motion, index, dt, r9, s5, s6);
+}
+
+static void* TurnHook(void* desc)
+{
+    for (int k = 0; desc != NULL && k < HOLDS; k++) if (atomic_load_explicit(&g_slow[k].desc, memory_order_acquire) == desc) return &g_slow[k].row;
+    return g_rotation(desc);
+}
+
+static int Walks(const Item* it) { return it->mounts_n > 0 && ((it->stance_key != 0 && it->worn_sprint == 0.0f && !it->hand_stance) || it->brace > 0.0f); }
+
+void PlantHook(HfMod* mod)
+{
+    int any = 0;
+    for (int i = 0; i < g_item_count; i++)
+    {
+        const Item* it = g_items[i];
+        any |= it->id != 0 && Walks(it);
+        for (int k = 0; it->id != 0 && k < it->mounts_n; k++) any |= it->mounts[k].ref.item != NULL && it->mounts[k].ref.item->brace > 0.0f;
+    }
+    if (!any) return;
+    if (hf_hook_MoveObject(mod, MoveHook, &g_move, 0) != 0) HF_API(mod)->log(mod, "plant: what digs in can still be walked: %s", HF_API(mod)->last_log(mod));
+    if (hf_hook_RotationSettings(mod, TurnHook, &g_rotation, 0) != 0) HF_API(mod)->log(mod, "plant: what digs in can still be turned: %s", HF_API(mod)->last_log(mod));
+}
+
+static float Turned(float a, float b) { return remainderf(a - b, 2.0f * PI); }
+
+/* The turning speed answered for this one while it is dug in. */
+static void Slow(HfMod* mod, int k, uint32_t entity)
+{
+    HfFn_EntityDescriptor lookup = hf_fn_EntityDescriptor(mod);
+    void* desc = lookup != NULL && g_rotation != NULL ? lookup(entity) : NULL;
+    if (desc == atomic_load_explicit(&g_slow[k].desc, memory_order_relaxed)) return;
+    atomic_store_explicit(&g_slow[k].desc, NULL, memory_order_release);
+    const void* row = desc != NULL ? g_rotation(desc) : NULL;
+    if (row == NULL || HF_API(mod)->read((uintptr_t)row, &g_slow[k].row, sizeof g_slow[k].row) != 0) return;
+    g_slow[k].row.rotation_turn_speed = CREEP;
+    atomic_store_explicit(&g_slow[k].desc, desc, memory_order_release);
+}
+
+void PlantTick(HfMod* mod, float dt)
+{
+    HfFn_UnitSetLocalRotation turn = hf_fn_UnitSetLocalRotation(mod);
+    int still = 0, slow = 0;
+    for (int i = 0; i < MAX_TRACKS; i++)
+    {
+        Track* t = &g_tracks[i];
+        Hold* h = &g_hold[i];
+        const int ours = t->entity != 0 && t->mine && t->item->mounts_n > 0;
+        const int dug = ours && t->dig > 0.0f && !t->item->worn_sprint && !t->item->hand_stance, feet = dug || (ours && t->brace > 0.0f);
+        Body b;
+        float yaw;
+        if (!feet || h->entity != t->entity)
+        {
+            float at[3];
+            if (h->entity != 0 && h->entity == t->entity && h->time > 1.0f && Facing(mod, t->unit, at, &yaw) && t->item->stance_key != 0)
+                HF_API(mod)->log(mod, "%s: stood for %.1f s, moved %.2f m and turned %.1f degrees%s", t->item->key, (double)h->time, (double)hypotf(at[0] - h->at[0], at[1] - h->at[1]), (double)fabsf(Turned(yaw, h->yaw)) * 180.0 / (double)PI, h->pinned ? ", turned back" : "");
+            h->entity = 0;
+        }
+        if (!feet) continue;
+        const int body = BodyOf(mod, t->entity, &b);
+        if (body && b.record[AIRBORNE] != 0) { h->entity = 0; continue; }
+        if (h->entity == 0)
+        {
+            *h = (Hold){.entity = t->entity, .item = t->item};
+            if (!Facing(mod, t->unit, h->at, &h->yaw)) { h->entity = 0; continue; }
+            if (!body) HF_API(mod)->log(mod, "%s: it has no motion record, so the game still drives it", t->item->key);
+        }
+        h->time += dt;
+        if (body && still < HOLDS) atomic_store_explicit(&g_still[still++], (uint64_t)t->entity << 32 | b.index, memory_order_relaxed);
+        if (!dug || slow == HOLDS) { if (!dug) Facing(mod, t->unit, NULL, &h->yaw); continue; }
+        Slow(mod, slow++, t->entity);
+        if (turn != NULL && Facing(mod, t->unit, NULL, &yaw) && fabsf(Turned(yaw, h->yaw)) > 0.01f) /* it turns by another way: back it goes */
+        {
+            const float q[4] = {0.0f, 0.0f, sinf(h->yaw * 0.5f), cosf(h->yaw * 0.5f)};
+            turn(t->unit, 0, q);
+            t->moved = 1;
+            if (!h->pinned) HF_API(mod)->log(mod, "%s: still turns while dug in, so it is turned back", t->item->key);
+            h->pinned = 1;
+        }
+    }
+    atomic_store_explicit(&g_still_n, still, memory_order_release);
+    for (; slow < HOLDS; slow++) atomic_store_explicit(&g_slow[slow].desc, NULL, memory_order_release);
+}
+
+void PlantClear(void)
+{
+    atomic_store(&g_still_n, 0);
+    for (int k = 0; k < HOLDS; k++) atomic_store(&g_slow[k].desc, NULL);
+    memset(g_hold, 0, sizeof g_hold);
+}

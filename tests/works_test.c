@@ -113,7 +113,7 @@ static uint32_t map_rows[ROOM][2];
 static uint8_t mounts_blob[0x100], bags_blob[0x100]; static uint32_t mounted[ROOM][6]; static uint8_t bags[ROOM][0x30];
 static HfWeaponMagazines magazines; static int32_t live[ROOM][3];
 static HfDepositManager deposits; static uint32_t supplies[ROOM][2]; /* what a supply pack holds */
-static HfMotionManager motion; static uint8_t descriptor[ROOM][0x20]; static void* descriptors[ROOM]; static uint8_t motions[ROOM][0x84]; static uint8_t places[ROOM][0xA4];
+static HfMotionManager motion; static uint8_t descriptor[ROOM][0x20]; static void* descriptors[ROOM]; static uint8_t motions[ROOM][0x84]; static uint8_t places[ROOM][0xA4], starts[ROOM][0x2C];
 static float poses[ROOM][16];
 static HfMenuStates menu; static HfLocalUser me;
 static int others, cannot_tell; /* whose they are: entities from this number on belong to another machine */
@@ -157,6 +157,7 @@ static TestNode* TestJoint(uint32_t u, int n)
     CHECK(Unit(u) && u >= 1000 && u < 1000 + ROOM && n >= 0 && n < 4);
     return &all_nodes[u-1000][n];
 }
+static TestNode* nodes_of(uint32_t u) { return TestJoint(u, 0); }
 static float worn_pose[15];
 static void SetPose(uint32_t u, int32_t n, const float* p)
 {
@@ -197,6 +198,16 @@ static uint32_t OwnType(uint64_t x, uint32_t w) { return own_type; }
 static void OwnFire(void* p, uint32_t w, uint8_t a, uint64_t b, uint32_t c, uint32_t type, uint64_t d, uint32_t e, float f, float g, float h) { left_type = type; left_n++; }
 static void Shoot(uint32_t w) { fire_hook(NULL, w, 0, 0, 0, type_hook(0, w), 0, 0, 0, 0, 0); live[w][1]--; }
 static HfFn_WeaponDataRecord held_row;
+/* the game walks a vehicle on a job of its own, after what a mod wrote: 2 m/s ahead whatever its record says, and its ground is at 0 */
+static HfFn_MoveObject move_hook; static HfFn_RotationSettings turn_hook;
+static HfRotation own_turn = {.rotation_turn_speed = 39};
+static void* OwnTurn(void* d) { return d ? &own_turn : NULL; }
+static float walk_speed;
+static void OwnMove(void* m, uint32_t i, float dt, uint64_t a, uint64_t b, uint64_t c)
+{
+    float* p = (float*)places[i]; p[0] += walk_speed * dt + ((float*)motions[i])[0] * dt; p[2] -= 0.1f; if (p[2] < 0) p[2] = 0;
+}
+static void Walk(uint32_t i, float dt) { move_hook(&motion, i, dt, 1, 2, 3); }
 static HfWeaponData base_hand = {.horizontal_spread=1,.vertical_spread=1,.recoil_multiplier_horizontal=1,.recoil_multiplier_vertical=1};
 static void* HandData(void* d) { return d ? &base_hand : NULL; }
 static int Hook(HfMod* m, const char* n, void* d, void** o, int32_t p)
@@ -205,6 +216,8 @@ static int Hook(HfMod* m, const char* n, void* d, void** o, int32_t p)
     else if (!strcmp(n, "ProjectileFire")) { fire_hook = (HfFn_ProjectileFire)d; *o = (void*)OwnFire; }
     else if (!strcmp(n,"WeaponDataRecord")) { held_row = (HfFn_WeaponDataRecord)d; *o = (void*)HandData; }
     else if (!strcmp(n, "ProjectileWeaponRecord")) { proj_rec = (HfFn_ProjectileWeaponRecord)d; *o = (void*)ProjData; }
+    else if (!strcmp(n, "MoveObject")) { move_hook = (HfFn_MoveObject)d; *o = (void*)OwnMove; }
+    else if (!strcmp(n, "RotationSettings")) { turn_hook = (HfFn_RotationSettings)d; *o = (void*)OwnTurn; }
     else CHECK(!strcmp(n, "CameraWorldToScreen"));
     return 0;
 }
@@ -295,7 +308,7 @@ static int Send(HfMod* m, uint64_t to, const void* d, uint32_t n) { CHECK(role !
 static void Deliver(void) { HfMessageEvent e = {.info = {sizeof e, HF_ON_MESSAGE}, .bytes = sent_n}; memcpy(e.data, sent, sent_n); listeners[HF_ON_MESSAGE](MOD, &e.info, NULL); }
 static uint32_t booster_on; static int BoosterActive(HfMod* m, uint32_t b) { return b == booster_on && b != 0; }
 static double sprint = 1.0, recoil = 1.0;
-static int GetLive(HfMod* m, uint64_t e, const HfField* f, HfLiveValue* v) { memset(v, 0, sizeof *v); v->now = e == 0x1FA1F596769225C2ull || e == 0xE5F64DCC3BFE9DD1ull ? (HfValue)HF_U32(123) : (HfValue)HF_F32(1.0); return 1; }
+static int GetLive(HfMod* m, uint64_t e, const HfField* f, HfLiveValue* v) { memset(v, 0, sizeof *v); if (f->size != 4 && f->size != 1) return 0; /* as HellForge */ v->now = e == 0x1FA1F596769225C2ull || e == 0xE5F64DCC3BFE9DD1ull ? (HfValue)HF_U32(123) : (HfValue)HF_F32(1.0); return 1; }
 static int SetLive(HfMod* m, uint64_t e, const HfField* f, const HfValue* v, uint32_t flags) { double n = v != NULL ? v->number : 1.0; if (e == HELLDIVER) sprint = n; else recoil = n; return 1; }
 
 static HfScreen screen; static int shown;
@@ -696,7 +709,7 @@ static void Breech(void)
 }
 
 int main(int argc, char** argv)
-{
+{ setvbuf(stdout, NULL, _IOLBF, 0);
     if (getenv("VERBOSE")) quiet = 0;
     manager = calloc(1, 0xF32F18 + 24 * ROOM + 64);
     map.rows = (uint64_t)(uintptr_t)map_rows; map.capacity = ROOM; map.empty = 0xFFFFFFFF; map.multiplier = 1;
@@ -704,7 +717,7 @@ int main(int argc, char** argv)
     memcpy(manager + 0xF1AEB0, &map, sizeof map); memcpy(mounts_blob + 0x20, &map, sizeof map); memcpy(bags_blob + 0x28, &map, sizeof map); memcpy((uint8_t*)&magazines + 0x20, &map, sizeof map); memcpy((uint8_t*)&deposits + 0x20, &map, sizeof map);
     void* p = mounted; memcpy(mounts_blob + 0x48, &p, 8); p = bags; memcpy(bags_blob + 0x50, &p, 8); magazines.live = live;
     heat_manager.m.count = ROOM; heat_manager.m.descriptors = descriptors; heat_manager.rows = heat_live;
-    motion.count = ROOM; motion.descriptors = descriptors; motion.records = motions; motion.positions = places;
+    motion.count = ROOM; motion.descriptors = descriptors; motion.records = motions; motion.positions = places; motion.sources = starts;
     menu.depth = 1; /* as it is with no menu open: 1 to 5 */
     me.peer = 77; others = ROOM; game_beam.length = 200; game_beam.radius = 0.05f; game_beam.damage = 1;
     for (int i = 0; i < 128; i++) for (int k = 0; k < 64; k++) { ((float*)hurts[i])[k] = 10; ((float*)blasts[i])[k] = 10; ((float*)shots[i])[k] = 10; }
@@ -809,7 +822,17 @@ int main(int argc, char** argv)
         Press('T'); Run(2); CHECK(TrackOf(13)->dug);
         ShotCast real_cast = GunCast; GunCast = TraceShot;
         int native = left_n, fired = falls;
-        g_test_key = 2; Shoot(14); Run(.08f); CHECK(left_n == native && falls == fired+1 && live[14][1] == 17 && velocity_dir[2] > .9f); /* remembers right click too, and fires immediately */
+        { /* dug in, neither the walk nor the turning of the game gets through; a mech that is not dug in, and every other thing, goes on */
+            const float x = ((float*)places[13])[0], other = ((float*)places[20])[0]; ((float*)places[13])[2] = 3;
+            walk_speed = 2; Speed(13)[0] = 5; Walk(13, .1f); Walk(20, .1f);
+            CHECK(((float*)places[13])[0] == x && Speed(13)[0] == 0 && ((float*)starts[13])[0] == x && ((float*)places[13])[2] == 2.9f && ((float*)places[20])[0] != other);
+            CHECK(((HfRotation*)turn_hook(descriptor[13]))->rotation_turn_speed < .1f && turn_hook(descriptor[20]) == &own_turn && turn_hook(NULL) == NULL);
+            const int writes = nodes_of(1013)->writes; poses[13][0] = cosf(.3f); poses[13][1] = sinf(.3f); Run(.05f);
+            CHECK(nodes_of(1013)->writes > writes && fabsf(nodes_of(1013)->rotation[2]) < .001f); poses[13][0] = 1; poses[13][1] = 0;
+            motions[13][0x0D] = 1; Walk(13, .1f); CHECK(((float*)places[13])[0] != x); motions[13][0x0D] = 0; /* falling */
+            ((float*)places[13])[0] = x; walk_speed = 0; Run(.05f);
+        }
+        g_test_key = 2; Shoot(14); Run(.08f); CHECK(left_n == native+1 && left_type == Get("blank")->id && falls == fired+1 && live[14][1] == 17 && velocity_dir[2] > .9f); /* remembers right click too, and fires immediately */
         Run(1.6f); CHECK(falls == fired+2 && live[14][1] == 16); /* keeps firing at arc_every while button 2 stays down */
         g_test_key = 0; Run(.1f);
         HfProjectileSettings* shell = (HfProjectileSettings*)ShotRow((uint32_t)Get("siege155")->id);

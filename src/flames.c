@@ -109,12 +109,19 @@ uint32_t UnitSound(HfMod* mod, uint32_t unit, uint32_t event)
     return ((uint32_t (*)(void*, uint32_t, void*, uint32_t))api->post)(game->wwise_world, event, object, 0);
 }
 
-static uint32_t ShotSound(HfMod* mod, uint32_t unit, uint64_t donor)
+static uint32_t SoundOf(HfMod* mod, uint32_t unit, uint64_t donor)
 {
     HfField field = HF_FIELD(ProjectileWeapon, fire_single_audio_event);
     HfLiveValue value;
     if (!HF_API(mod)->get_live(mod,donor,&field,&value) || value.now.type != HF_TYPE_U32 || !(value.now.number >= 1 && value.now.number <= UINT32_MAX)) return 0;
     return UnitSound(mod,unit,(uint32_t)value.now.number);
+}
+
+/* The donor's shot. Where its sounds are not loaded: the gun's own, which always are. */
+static uint32_t ShotSound(HfMod* mod, const Track* t, uint64_t donor)
+{
+    const uint32_t playing = SoundOf(mod, t->unit, donor);
+    return playing != 0 ? playing : SoundOf(mod, t->unit, t->item->entity);
 }
 
 void FlamesTick(HfMod* mod, float dt)
@@ -134,13 +141,13 @@ void FlamesTick(HfMod* mod, float dt)
             {
                 const int start = (t->cues & (1u << f->when)) != 0;
                 uint32_t playing = 1;
-                if (start && !(heard & (1u << f->when))) { playing = ShotSound(mod, t->unit, f->sound_from); heard |= 1u << f->when; }
+                if (start && !(heard & (1u << f->when))) { playing = ShotSound(mod, t, f->sound_from); heard |= 1u << f->when; }
                 if (f->flash)
                 {
                     float muzzle[16];
                     FlashAge(t, n, dt);
                     if (!start) continue;
-                    const int shown = MuzzleIn(mod, t, f->joint, muzzle) && FlashShot(mod, t, n, f->sound_from, muzzle);
+                    const int shown = MuzzleIn(mod, t, f->joint, muzzle) && (FlashShot(mod, t, n, f->sound_from, muzzle) || FlashShot(mod, t, n, t->item->entity, muzzle)); /* the donor's, else its own */
                     if (f->warned++ < 5) hf->log(mod, "%s: flash on %s %s, sound %u", t->item->key, f->joint, shown ? "shown" : "NOT shown", playing);
                     continue;
                 }

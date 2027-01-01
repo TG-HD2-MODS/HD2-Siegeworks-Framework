@@ -168,7 +168,10 @@ static void FireHook(void* projectiles, uint32_t weapon, uint8_t r8, uint64_t r9
 {
     Track* t = TrackOf(weapon);
     Track* vehicle = t && t->item->arc_every ? TrackOf(t->carrier) : NULL;
-    if (t && t->mine && vehicle && vehicle->dug && !t->arc_no_host) { t->suppressed++; return; }
+    /* The game's own shot must leave: its update goes on with a shot until it is fired, so one that is swallowed here hangs the game
+     * (2027-01-01). Dug in it fires a round that does nothing, and the shell that counts is thrown by custom.c. */
+    const uint32_t blank = t && t->mine && vehicle && vehicle->dug && !t->arc_no_host ? (uint32_t)RefId(t->item->arc_blank) : 0;
+    if (blank != 0) { t->suppressed++; g_fire(projectiles, weapon, r8, r9, s5, blank, s7, s8, s9, s10, s11); return; }
     if (t != NULL && (t->item->swaps_n > 0 || t->item->brace > 0.0f))
     {
         t->shots++;

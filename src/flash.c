@@ -62,25 +62,29 @@ static uintptr_t FxWorld(HfMod* mod)
     return Read(mod, (uintptr_t)w + FX_QUEUE, &queued, 4) && queued < QUEUE_ROOM ? (uintptr_t)w : 0;
 }
 
+static void Why(HfMod* mod, const Track* t, const char* why)
+{
+    static int told;
+    if (told++ < 20) HF_API(mod)->log(mod, "%s: no flash: %s", t->item->key, why);
+}
+
 /* One shot of track t, for its line n. weapon: whose flash. pose: the muzzle in the world, 4x4. 0: it could not be shown. */
 int FlashShot(HfMod* mod, const Track* t, int n, uint64_t weapon, const float pose[16])
 {
     static const float still[3] = {0.0f, 0.0f, 0.0f};
-    const HfField field = HF_FIELD(ProjectileWeapon, muzzle_flash);
-    HfLiveValue v;
     if (!Ready(mod)) return 0;
     const uintptr_t world = FxWorld(mod);
-    if (world == 0 || !HF_API(mod)->get_live(mod, weapon, &field, &v) || v.now.type != HF_TYPE_U64) return 0;
-    const uint64_t effect = v.now.u64;
+    const HfProjectileWeapon* gun = world != 0 ? hf_record(mod, weapon, HfProjectileWeapon) : NULL; /* get_live reads no field of eight bytes */
+    const uint64_t effect = gun != NULL ? gun->muzzle_flash : 0;
     const int slot = (int)(t - g_tracks);
-    if (effect == 0) return 0;
+    if (effect == 0) { Why(mod, t, world == 0 ? "the effects' world is not there or full" : "that weapon has no flash"); return 0; }
     if (g_flash[slot][n].world != world) g_flash[slot][n].id = 0;
     if (g_flash[slot][n].id == 0 || (g_flash[slot][n].age > YOUNG && !g_fx.alive(world, g_flash[slot][n].id)))
     {
         g_flash[slot][n].id = 0;
-        if (!g_fx.knows(world, effect, FX_EVENT)) return 0;
+        if (!g_fx.knows(world, effect, FX_EVENT)) { Why(mod, t, "the engine does not know its flash, its package may not be held"); return 0; }
         const uint32_t id = g_fx.make(world, effect, pose);
-        if (id == 0 || id == UINT32_MAX) return 0;
+        if (id == 0 || id == UINT32_MAX) { Why(mod, t, "the engine refused it"); return 0; }
         g_flash[slot][n].id = id; g_flash[slot][n].age = 0.0f; g_flash[slot][n].world = world;
     }
     g_fx.place(world, g_flash[slot][n].id, pose);

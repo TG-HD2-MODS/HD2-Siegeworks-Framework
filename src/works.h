@@ -95,7 +95,7 @@ typedef struct Item
     Mounted mounts[MAX_MOUNTS]; int mounts_n;
     int crewed;                         /* a part of a vehicle with seats of ours */
     /* what runs here */
-    float build_time, build_most; Heat build; float arc_every, arc_speed; int has_reach; Swap swaps[MAX_SWAPS]; float twin; int twin_turns; /* half the distance between a pair of barrels; 1: they take turns instead of both */
+    float build_time, build_most; Heat build; float arc_every, arc_speed; Ref arc_blank; int has_reach; Swap swaps[MAX_SWAPS]; float twin; int twin_turns; /* half the distance between a pair of barrels; 1: they take turns instead of both */
     int swaps_n, paced; int swap_key; float swap_time;
     float jump[4];                      /* up and forward speed (m/s), seconds of fuel, seconds to fill it */
     int clip, spare;                    /* the most rounds in its magazine and the most spare ones. -1: as many as the game gives it */
@@ -263,6 +263,9 @@ void ArmsTick(HfMod* mod, float dt);
 void ArmsTell(HfMod* mod, const Track* t, int picked);
 void ArmsPicked(HfMod* mod, uint32_t network, int picked); /* another machine's */
 void MovesTick(HfMod* mod, float dt);
+void PlantHook(HfMod* mod); /* plant.c */
+void PlantTick(HfMod* mod, float dt);
+void PlantClear(void);
 void WearsTick(HfMod* mod, float dt);
 void WearsOff(HfMod* mod, Track* t, int world_gone);
 void GuardTick(HfMod* mod, float dt);

@@ -95,9 +95,11 @@ void GuardTick(HfMod* mod, float dt)
     }
     const Track* held = TrackOf(g_held);
     if (held && held->item->hand_stance && held->dug) slow = 0;
-    if (slow != g_slow)
+    static float told = 1.0f;
+    if (slow != g_slow) Live(mod, HELLDIVER, (HfField)HF_FIELD(Avatar, sprint), slow, "sprint");
+    if (slow != g_slow || (share != told && share == g_share)) /* a suit's share moves while it closes: told once it rests */
     {
-        Live(mod, HELLDIVER, (HfField)HF_FIELD(Avatar, sprint), slow, "sprint");
+        told = share;
         HF_API(mod)->log(mod, "worn: %.0f%% of the damage gets through, %.0f%% of the sprint is left", (double)share * 100.0, (double)slow * 100.0);
     }
     g_share = share;

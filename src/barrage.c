@@ -209,7 +209,8 @@ static void One(HfMod* mod, Track* t, float dt)
     if (Pressed(mod, y->key, &t->barrage_down))
     {
         if (!ready || (y->pattern == AT_MARKS && t->locks_n == 0))
-            HF_API(mod)->log(mod, "%s: %s not now, %.1f s left%s%s", t->item->key, y->name, (double)t->barrage_wait, up ? ", dig in first" : "", loaded ? "" : ", no rounds");
+            HF_API(mod)->log(mod, "%s: %s not now, %.1f s left%s%s%s", t->item->key, y->name, (double)t->barrage_wait, up ? ", dig in first" : "", loaded ? "" : ", no rounds",
+                ready ? ", no enemy marked" : "");
         else
         {
             if (y->pattern != AT_MARKS) Pointed(mod, from, dir, t->locks);
@@ -218,6 +219,7 @@ static void One(HfMod* mod, Track* t, float dt)
     }
     if (up) snprintf(text, sizeof text, "%s: DIG IN FIRST", y->name);
     else if (!loaded) snprintf(text, sizeof text, "%s: EMPTY", y->name);
+    else if (y->pattern == AT_MARKS && ready && t->locks_n == 0) snprintf(text, sizeof text, "%s: AIM AT AN ENEMY", y->name);
     else if (y->pattern == AT_MARKS) snprintf(text, sizeof text, "[%c] %s  %d MARKED", y->key, y->name, t->locks_n);
     else snprintf(text, sizeof text, "[%c] %s", y->key, y->name);
     HudKey(1, text, 1.0f - t->barrage_wait / y->wait, ready);

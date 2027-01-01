@@ -54,6 +54,8 @@ typedef struct Drawn
 {
     uint32_t entity, unit, body, clock;
     int bound, node[MAX_PIECES], from[MAX_PIECES], up[MAX_PIECES], bone[BONES], have[MAX_PIECES], worn, still, tries;
+    Xf last_bone[BONES]; /* joints relative to the pack while a wrapping suit folds off the body */
+    int saved[BONES];
     Xf fold[MAX_PIECES], bind[MAX_PIECES], last[MAX_PIECES];
     float blend[MAX_PIECES], turn[MAX_PIECES][4], since;
 } Drawn;
@@ -177,6 +179,7 @@ static int Bind(HfMod* mod, Drawn* d, const Item* it)
         if (!Sound(&d->bind[i])) return 0;
         d->node[i] = a; d->from[i] = b;
     }
+    if (it->suit_wraps) return d->bound = 1;
     /* each piece opens from the nearest one that unfolds before it */
     for (int i = 0; i < it->pieces_n; i++)
     {
@@ -240,6 +243,49 @@ void SuitOpen(const float place[12], const float from[3], const float middle[3],
     memcpy(out, &o, sizeof o);
 }
 
+/* Chest up and forward are unit vectors. side is -1 for a left limb, +1 for a right limb, 0 for the torso. */
+void SuitWrap(const float fold[12], const float place[12], const float joint[3], const float up[3], const float forward[3], int side, float s, float out[12])
+{
+    const float slide = 0.55f, pi = 3.14159265f;
+    if (s <= 0.0f) { memcpy(out, fold, sizeof(Xf)); return; }
+    if (s >= 1.0f) { memcpy(out, place, sizeof(Xf)); return; }
+    Xf pose;
+    memcpy(&pose, place, sizeof pose);
+    float offset[3], x = 0.0f, y = 0.0f;
+    for (int i = 0; i < 3; i++)
+    {
+        const int j = (i + 1) % 3, k = (i + 2) % 3;
+        offset[i] = pose.t[i] - joint[i];
+        x += offset[i] * (forward[j] * up[k] - forward[k] * up[j]);
+        y += offset[i] * forward[i];
+    }
+    /* Undo the remaining swing. A front panel may need the longer arc to clear the other limb. */
+    float arc = hypotf(x, y) > 1e-6f ? atan2f(x, -y) : 0.0f;
+    if (y > 0.0f && side * arc < 0.0f) arc += side * 2.0f * pi;
+    const float angle = -arc * fminf(1.0f, (1.0f - s) / (1.0f - slide));
+    const float c = cosf(angle), n = sinf(angle);
+    Turn(up, c, n, offset);
+    for (int i = 0; i < 3; i++)
+    {
+        pose.t[i] = joint[i] + offset[i];
+        Turn(up, c, n, pose.r[i]);
+    }
+    if (s >= slide) { memcpy(out, &pose, sizeof pose); return; }
+
+    /* Bow the slide behind both endpoints. Use the slide fraction for the turn, but finish growing earlier. */
+    float past[3], turn[4] = {0};
+    for (int i = 0; i < 3; i++) past[i] = 0.5f * (fold[9 + i] + pose.t[i]) - 0.40f * forward[i];
+    const float t = s / slide, grow = fminf(1.0f, s / 0.15f);
+    if (!SuitBlend(fold, (const float*)&pose, past, t, turn, out)) { memcpy(out, fold, sizeof pose); return; }
+    for (int i = 0; i < 9; i += 3)
+    {
+        const float a = hypotf(hypotf(fold[i], fold[i + 1]), fold[i + 2]);
+        const float b = hypotf(hypotf(place[i], place[i + 1]), place[i + 2]);
+        const float size = hypotf(hypotf(out[i], out[i + 1]), out[i + 2]);
+        for (int j = i; j < i + 3; j++) out[j] *= (a + grow * (b - a)) / size;
+    }
+}
+
 static void Draw(HfMod* mod, Slot* s, Drawn* d)
 {
     const uint32_t entity = s->entity;
@@ -264,7 +310,7 @@ static void Draw(HfMod* mod, Slot* s, Drawn* d)
     d->clock = now;
 
     /* the bones, if someone wears it */
-    Xf root, unroot, moved[BONES];
+    Xf root, unroot, moved[BONES], joints[BONES];
     int ok[BONES] = {0}, live = 0;
     const float* p = world(unit, 0);
     if (p == NULL) return;
@@ -282,7 +328,21 @@ static void Draw(HfMod* mod, Slot* s, Drawn* d)
             Mul(&kBones[b].unbind, &bone, &moved[b]);
             ok[b] = Sound(&moved[b]);
             live += ok[b];
+            if (it->suit_wraps && ok[b])
+            {
+                joints[b] = bone;
+                Mul(&bone, &unroot, &d->last_bone[b]);
+                d->saved[b] = 1;
+            }
         }
+    if (it->suit_wraps)
+        for (int b = 0; b < BONES; b++)
+            if (!ok[b] && d->saved[b])
+            {
+                Mul(&d->last_bone[b], &root, &joints[b]);
+                Mul(&kBones[b].unbind, &joints[b], &moved[b]);
+                ok[b] = Sound(&moved[b]);
+            }
     d->body = body;
     const int worn = s->worn && live > 0;
     if (worn != d->worn) { d->worn = worn; d->since = 0.0f; d->still = 0; }
@@ -307,6 +367,13 @@ static void Draw(HfMod* mod, Slot* s, Drawn* d)
     if (ok[CHEST]) for (int k = 0; k < 3; k++) axis[k] = moved[CHEST].r[2][k];
     const float tall = sqrtf(axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]);
     for (int k = 0; k < 3 && tall > 1e-6f; k++) axis[k] /= tall;
+    float forward[3] = {0, 1, 0};
+    if (it->suit_wraps && ok[CHEST])
+    {
+        const float* f = moved[CHEST].r[1];
+        const float length = hypotf(hypotf(f[0], f[1]), f[2]);
+        if (length > 1e-6f) for (int k = 0; k < 3; k++) forward[k] = f[k] / length;
+    }
     if (ok[CHEST]) for (int k = 0; k < 3; k++) middle[k] = -0.029f * moved[CHEST].r[1][k] + 1.344f * moved[CHEST].r[2][k] + moved[CHEST].t[k];
     for (int i = 0; i < it->pieces_n; i++)
     {
@@ -332,6 +399,13 @@ static void Draw(HfMod* mod, Slot* s, Drawn* d)
         blend = blend * blend * (3.0f - 2.0f * blend);
         const int up = d->up[i];
         if (blend >= 1.0f) out = target;
+        else if (it->suit_wraps)
+        {
+            const char hand = kBones[piece->bone].name[0];
+            const int side = hand == 'l' ? -1 : hand == 'r' ? 1 : 0;
+            const float* joint = side && ok[piece->bone] ? joints[piece->bone].t : middle;
+            SuitWrap((const float*)&folded, (const float*)&target, joint, axis, forward, side, blend, (float*)&out);
+        }
         else if (up >= 0 && known[i] && known[up])
         {
             if (blend > 0.0f) SuitOpen((const float*)&target, place_of[up].t, middle, axis, blend, (float*)&out);

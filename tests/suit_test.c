@@ -94,8 +94,45 @@ static void Back(float x, float z) /* the pack on the back of a body at x, z */
 static void Tick(void) { now_is += 1 / 60.0f; SuitsTick(MOD, 1 / 60.0f); WatchTick(MOD, 1 / 60.0f); Work(&pack); SuitsDraw(MOD); }
 static float Off(int i, float x, float z) { const float* w = pack.world[Node(10, Hash(i == 0 ? "suit_chest" : i == 1 ? "suit_back" : i == 2 ? "suit_arm_r" : i == 3 ? "suit_shin_l" : "suit_helmet"))]; return hypotf(hypotf(w[12] - parts[i].at[0] - x, w[13] - parts[i].at[1]), w[14] - parts[i].at[2] - z); }
 
+static void TestWrap(void)
+{
+    const float up[3] = {0, 0, 1}, forward[3] = {0, 1, 0}, knee[3] = {-0.2f, 0.1f, 0.5f};
+    const float fold[12] = {1,0,0, 0,1,0, 0,0,1, 0,-0.3f,1.4f};
+    /* Slightly inboard of the left knee, so the shortest path would go between the legs. */
+    const float front[12] = {2,0,0, 0,2,0, 0,0,2, -0.17f,0.2f,0.3f};
+    const float radius = hypotf(0.03f, 0.1f);
+    float out[12];
+    SuitWrap(fold, front, knee, up, forward, -1, 0, out);
+    CHECK(!memcmp(out, fold, sizeof out));
+    SuitWrap(fold, front, knee, up, forward, -1, 0.15f, out);
+    CHECK(out[10] < fold[10] && fabsf(hypotf(out[0], out[1]) - 2) < 0.0001f);
+    SuitWrap(fold, front, knee, up, forward, -1, 0.55f, out);
+    CHECK(fabsf(out[9] - knee[0]) < 0.0001f && fabsf(out[10] - knee[1] + radius) < 0.0001f);
+    for (int i = 0; i <= 20; i++)
+    {
+        SuitWrap(fold, front, knee, up, forward, -1, 0.55f + 0.45f * i / 20, out);
+        const float x = out[9] - knee[0], y = out[10] - knee[1];
+        CHECK(fabsf(hypotf(x, y) - radius) < 0.0001f && fabsf(out[11] - front[11]) < 0.0001f);
+        CHECK(fabsf(0.03f * out[0] + 0.1f * out[3] - 2 * x) < 0.0001f);
+        if (i == 10) CHECK(x < -0.1f);
+    }
+    SuitWrap(fold, front, knee, up, forward, -1, 1, out);
+    CHECK(!memcmp(out, front, sizeof out));
+
+    /* Chest tipped forward, up along +y and facing -z. */
+    const float down[3] = {0, 0, -1};
+    SuitWrap(fold, front, knee, forward, down, 1, 0.55f, out);
+    CHECK(fabsf(out[9] - knee[0]) < 0.0001f && out[11] > knee[2] && fabsf(out[10] - front[10]) < 0.0001f);
+    SuitWrap(fold, front, knee, forward, down, 1, 0.775f, out);
+    CHECK(out[9] > knee[0] + 0.1f);
+    const float back[12] = {1,0,0, 0,1,0, 0,0,1, -0.2f,-0.1f,0.3f};
+    SuitWrap(fold, back, knee, up, forward, -1, 0.775f, out);
+    for (int i = 0; i < 12; i++) CHECK(fabsf(out[i] - back[i]) < 0.0001f);
+}
+
 int main(void)
 {
+    TestWrap();
     api.version = 23; api.size = sizeof api; api.function = Function; api.log = Log; api.get_live = Live; api.find_entities = Query; api.spawn_projectile = Fire; object.hf = &api;
     static Item it; it.key[0] = 's'; it.suit_on = 2.5f; it.suit_off = 1.2f; it.suit_sound = 9; it.suit_hides = 1;
     const float none[3] = {0, 0, 0}, boss[3] = {0, 0.03f, 0.109f};

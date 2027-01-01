@@ -101,7 +101,8 @@ A field is a record and its field, such as `WeaponMagazine.capacity`. The third 
 | `armor SHARE`, `slow SHARE` | for a backpack: what is left of the damage and of the sprint |
 | `suit SECONDS_ON SECONDS_OFF [SOUND_WEAPON]` | a backpack that unfolds into armor over the whole body when it is put on, and folds back when it comes off. See "A suit" below. SOUND_WEAPON: the weapon whose draw and holster sounds it makes |
 | `suit_hides` | With `suit_piece`, hide the wearer only while the suit is fully closed. The wearer reappears as soon as the suit starts folding back. |
-| `suit_piece NAME ORDER BONE` | after `suit`, up to 40 of them: a piece of it. Pieces unfold by ORDER, 0 first: each opens out from under the nearest piece of a lower ORDER (the first ones come out of the pack). BONE is what it moves with |
+| `suit_wraps` | Optional on a part with `suit_piece`. Takes no arguments. All pieces slide out of the pack and wrap around the wearer in the usual ORDER. |
+| `suit_piece NAME ORDER BONE` | after `suit`, up to 40 of them: a piece of it. Pieces unfold by ORDER, 0 first. By default, each opens out from under the nearest piece of a lower ORDER (the first ones come out of the pack). BONE is what it moves with |
 | `wears MODEL NODE X Y Z TURN SIZE` | a model that moves with a node of it (`-` for the whole). With `ground` as NODE it is put up where the part stands, once it has stood still for a second, and does not move with it: a unit of the game keeps its own collision there, as big as SIZE makes it |
 | `untag TAG` | takes a tag of its base off, such as `NO_KILL_CREDIT` |
 | `bare [magazine muzzle optic underbarrel]` | guns only. Remove the named attachments from the base gun. `bare` alone removes all four. |
@@ -132,7 +133,13 @@ A `suit` is a backpack part with a model of its own (`own_look`). For each `suit
 - `suit_NAME`: where the piece rests, folded in the pack, at size 1. The piece's mesh rides on it, small enough to fit in the pack.
 - `worn_NAME`: where the piece belongs on the body, as the body stands in its bind pose (feet on 0, facing +y, metres), with the size it has there. For a piece that is packed at 0.42 of its size that is 1/0.42.
 
-The bones: `head`, `chest`, `spine1`, `spine2`, `boss` (the hips), and with `l_` or `r_` in front `shoulder`, `elbow`, `hand`, `thigh`, `knee`, `foot`, `ball`. Pieces for the front of the chest and the head swing over the head, the others around their side. The wearer does not see a piece that is within 0.42 m of their own camera, so the sights stay free. `armor` counts for as much of the suit as is closed. A `watch ... worn` gun is up while the suit is closed and its wearer stands or crouches on the ground. It then holds its fire for the wearer's head and for teammates. With the Jump Pack as the base, the jump is the game's own and `scale Jumppack...` changes it.
+The bones: `head`, `chest`, `spine1`, `spine2`, `boss` (the hips), and with `l_` or `r_` in front `shoulder`, `elbow`, `hand`, `thigh`, `knee`, `foot`, `ball`.
+
+With `suit_wraps`, each piece grows to full size in the first 15% of its own movement. It slides along the back until 55%, when its centre is directly behind its bone. It then swings into place at the same height and distance from the bone. Front pieces swing around the outside of the limb. The head, chest, spines and hips share the body's upright line. Pieces already at the back barely turn. Folding follows the same path in reverse.
+
+Without `suit_wraps`, pieces open from under earlier pieces: those for the front of the chest and the head swing over the head, the others around their side.
+
+The wearer does not see a piece that is within 0.42 m of their own camera, so the sights stay free. `armor` counts for as much of the suit as is closed. A `watch ... worn` gun is up while the suit is closed and its wearer stands or crouches on the ground. It then holds its fire for the wearer's head and for teammates. With the Jump Pack as the base, the jump is the game's own and `scale Jumppack...` changes it.
 
 A watch gun gives its round 30 loading attempts, half a second apart. If the package is still loading, that gun stops and logs the answer code.
 

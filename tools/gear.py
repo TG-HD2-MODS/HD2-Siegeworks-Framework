@@ -128,6 +128,8 @@ def check(game, gear):
             elif "model" in r and "physics" in r:
                 models[r["name"]] = int(r["physics"], 0)
     used = set()
+    for key in {i["key"] for i in gear.items if sum(j["key"] == i["key"] for j in gear.items) > 1}:
+        bad.append(f"{gear.folder.name}: there are two called {key}")
     for item in gear.items:
         kind, base = item["kind"], item["base"] and value(item["base"], KINDS[item["kind"]])
         used |= {w[1:] for words in item["lines"] for w in words[1:] if w.startswith("@")}

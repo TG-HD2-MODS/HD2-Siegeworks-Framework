@@ -1,22 +1,26 @@
 /* A gun on a vehicle that finds, follows and fires at enemies by itself. Every machine turns the joints; the host's fires.
  * The idea, the bursts and the check for teammates in the line of fire come from Backtalk by Cookie-oven (CookiesJar). */
 #include "works.h"
+#include "heavy.h"
 
-#define LOOK_EVERY 0.25f
+#define LOOK_EVERY 0.1f
 #define TURN 2.6f        /* the most it turns, radians a second */
+#define TURN_WORN 7.0f   /* light, and its wearer turns under it */
 #define FOLD 1.0f
 #define ON_TARGET 0.055f /* it fires within about 3 degrees */
-#define SEEN 24
+#define SEEN 48
+#define TRIES 12
+#define BONES 64
 #define LOAD_TRIES 30 /* half a second apart */
 #define DOWN 1.35f       /* a worn gun that is put away: its barrel down, and so far down into the pack */
 #define SUNK 0.26f
 #define RAISE 2.0f       /* a second */
 #define HEAD 0x8C5570C9u
-#define HEAD_GAP 0.24f   /* its wearer's helmet this close to the line of fire holds it */
+#define HEAD_GAP 0.19f   /* its wearer's helmet this close to the line of fire holds it */
 #define NEAR 4.0f        /* its own crew is closer than this */
 #define GAP 1.0f         /* a teammate this close to the line of fire holds it */
 #define PAST 8.0f
-#define LEAD 1.0f / 350.0f
+#define LEAD 1.0f / 700.0f
 
 static float Toward(float is, float want, float step) { return want > is + step ? is + step : want < is - step ? is - step : want; }
 static float Limit(float v, float low, float high) { return v < low ? low : v > high ? high : v; }
@@ -85,31 +89,88 @@ static int Bind(HfMod* mod, Track* t, const Watch* w)
     return t->aim.ok = 1;
 }
 
-/* The nearest enemy it can turn to and see. It keeps the one it has while that holds. */
+static int Smaller(const void* a, const void* b) { const float x = *(const float*)a, y = *(const float*)b; return (x > y) - (x < y); }
+
+static int Heavy(uint64_t kind)
+{
+    size_t lo = 0, hi = sizeof k_heavy / sizeof k_heavy[0];
+    while (lo < hi) { const size_t mid = (lo + hi) / 2; if (k_heavy[mid] < kind) lo = mid + 1; else hi = mid; }
+    return lo < sizeof k_heavy / sizeof k_heavy[0] && k_heavy[lo] == kind;
+}
+
+/* The middle of a body's upper part, from where its skeleton's joints are now: a soldier's chest, the cabin of a walker and not the air
+ * between its legs. After BtMiddle in Backtalk, which takes the middle of them all. 0 without a skeleton. */
+int WatchBody(HfMod* mod, uint32_t unit, float at[3])
+{
+    HfFn_UnitFromHandle alive = hf_fn_UnitFromHandle(mod);
+    HfFn_UnitNumSceneGraphItems count = hf_fn_UnitNumSceneGraphItems(mod);
+    HfFn_UnitWorldPose pose = hf_fn_UnitWorldPose(mod);
+    float in[BONES][3], line[BONES], root[3];
+    int n = 0, m = 0;
+    if (unit == 0 || !alive || !count || !pose || alive(unit) == NULL) return 0;
+    const uint32_t joints = count(unit);
+    const float* p = joints >= 5 && joints < 20000 ? pose(unit, 0) : NULL;
+    if (p == NULL) return 0;
+    memcpy(root, p + 12, sizeof root);
+    for (uint32_t i = 1, step = (joints + BONES - 2) / BONES; i < joints && n < BONES; i += step ? step : 1)
+    {
+        float d = 0.0f;
+        if ((p = pose(unit, (int32_t)i)) == NULL) continue;
+        for (int k = 0; k < 3; k++) d += (p[12 + k] - root[k]) * (p[12 + k] - root[k]);
+        if (!(d > 0.0004f && d < 400.0f)) continue; /* a helper on the root, or nowhere near */
+        memcpy(in[n++], p + 12, sizeof in[0]);
+    }
+    if (n < 4) return 0;
+    for (int i = 0; i < n; i++) line[i] = in[i][2];
+    qsort(line, (size_t)n, sizeof line[0], Smaller);
+    const float middle = line[n / 2], high = root[2] + 0.8f * (line[n * 9 / 10] - root[2]);
+    for (int k = 0; k < 2; k++)
+    {
+        m = 0;
+        for (int i = 0; i < n; i++) if (in[i][2] >= middle) line[m++] = in[i][k];
+        qsort(line, (size_t)m, sizeof line[0], Smaller);
+        at[k] = line[m / 2];
+    }
+    at[2] = fmaxf(middle, high);
+    return isfinite(at[0]) && isfinite(at[1]) && isfinite(at[2]);
+}
+
+static void AimAt(HfMod* mod, const HfFoundEntity* e, float at[3])
+{
+    if (WatchBody(mod, e->unit, at)) return;
+    memcpy(at, e->position, 12); at[2] += e->max_health > 1200 ? 2.4f : 0.9f;
+}
+
+/* The nearest enemy it can turn to, see and hurt. It keeps the one it has until another is less than half as far. */
 static void Seek(HfMod* mod, Track* t, const Watch* w, const float world[16])
 {
     const HfApi* hf = HF_API(mod);
     HfFoundEntity found[SEEN];
     HfEntityQuery q = {.size = sizeof q, .sides = HF_FIND_HOSTILE, .centre = {world[12], world[13], world[14]}, .radius = w->range};
     const uint32_t n = hf->find_entities(mod, &q, found, SEEN), had = t->aim.target;
+    float at[3], now[3] = {0}, far = 1e9f;
     int best = -1, tried = 0;
+    for (uint32_t i = 0; i < n && i < SEEN; i++) if (found[i].entity == had) far = found[i].distance;
     for (int pass = 0; pass < 2 && best < 0; pass++)
-        for (uint32_t i = 0; i < n && i < SEEN && best < 0 && tried < 6; i++)
+        for (uint32_t i = 0; i < n && i < SEEN && best < 0 && tried < TRIES; i++)
         {
-            float at[3];
-            if (found[i].health <= 0 || (pass == 0) != (found[i].entity == had)) continue;
-            memcpy(at, found[i].position, 12); at[2] += found[i].max_health > 1200 ? 2.4f : 0.9f;
+            /* first the one it has and whatever is much closer, then the rest */
+            if (found[i].health <= 0 || (pass == 0) != (found[i].entity == had || found[i].distance < 0.5f * far)) continue;
+            if (w->worn && Heavy(found[i].resource)) continue;
+            AimAt(mod, &found[i], at);
             if (fabsf(t->aim.angle[0] + WatchOff(world, 2, at)) > w->arc && w->arc < 3.1f) continue;
             tried++;
-            if (!SightBlocked(mod, world + 12, at)) best = (int)i;
+            if (!SightBlocked(mod, world + 12, at)) { best = (int)i; memcpy(now, at, sizeof now); }
         }
     if (best < 0) { t->aim.target = 0; return; }
     const HfFoundEntity* e = &found[best];
     for (int k = 0; k < 3; k++)
     {
-        const float now = e->position[k] + (k == 2 ? e->max_health > 1200 ? 2.4f : 0.9f : 0.0f);
-        t->aim.speed[k] = had == e->entity ? Limit((now - t->aim.at[k]) / LOOK_EVERY, -20.0f, 20.0f) : 0.0f;
-        t->aim.at[k] = now;
+        /* how fast its root moves: the joints also sway */
+        const float speed = had == e->entity ? Limit((e->position[k] - t->aim.root[k]) / LOOK_EVERY, -20.0f, 20.0f) : 0.0f;
+        t->aim.speed[k] = had == e->entity ? 0.6f * t->aim.speed[k] + 0.4f * speed : 0.0f;
+        t->aim.root[k] = e->position[k];
+        t->aim.at[k] = now[k];
     }
     t->aim.target = e->entity; t->aim.age = 0.0f;
 }
@@ -191,14 +252,14 @@ static void One(HfMod* mod, Track* t, float dt)
         if (w->arc < 3.1f) want[0] = Limit(want[0], -w->arc, w->arc);
         if ((p = pose(t->unit, t->aim.node[1])) == NULL) return;
         const float up = WatchOff(p, 0, lead);
-        want[1] = Limit(t->aim.angle[1] + up, -0.4f, 1.2f);
+        want[1] = Limit(t->aim.angle[1] + up, w->worn ? -0.6f : -0.4f, 1.2f);
         off = fmaxf(fabsf(side), fabsf(up));
     }
     else while (fabsf(t->aim.angle[0]) > 3.1416f) t->aim.angle[0] -= t->aim.angle[0] > 0.0f ? 6.2832f : -6.2832f;
     const int still = !w->worn && t->aim.target == 0 && t->aim.angle[0] == 0.0f && t->aim.angle[1] == 0.0f;
     for (int i = 0; i < 2; i++)
     {
-        t->aim.angle[i] = Toward(t->aim.angle[i], want[i], (t->aim.target != 0 ? TURN : FOLD) * dt);
+        t->aim.angle[i] = Toward(t->aim.angle[i], want[i], (t->aim.target != 0 ? w->worn ? TURN_WORN : TURN : FOLD) * dt);
         if (still) continue;
         to[15] = 0.0f;
         WatchTurn(t->aim.rest[i], i == 0 ? 2 : 0, t->aim.angle[i] - (w->worn && i == 1 ? DOWN * (1.0f - t->aim.out) : 0.0f), to);

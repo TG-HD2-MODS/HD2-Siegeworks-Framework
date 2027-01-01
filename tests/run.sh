@@ -16,8 +16,10 @@ $ZIG cc -std=c11 -target x86_64-windows-gnu -shared -O2 -Wall -Werror -Wno-unuse
 rm -f ./*.lib ./*.pdb
 echo "dll ok"
 dotnet run --project tests/hellforge_check -c Release -p:HellForge="$forge" -- . "$gear"/*
-gcc -g -fsanitize=address,undefined -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Werror -Isrc -I"$sdk" '-D__declspec(x)=' tests/works_test.c src/*.c -lm -o "$out/works"
+gcc -g -fsanitize=address,undefined -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Werror -Isrc -I"$sdk" '-D__declspec(x)=' tests/works_test.c src/*.c -lm -pthread -o "$out/works"
 gcc -g -fsanitize=address,undefined -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Werror -Isrc -I"$sdk" '-D__declspec(x)=' tests/suit_test.c src/suit.c src/watch.c -lm -o "$out/suit"
 "$out/suit"
+gcc -g -fsanitize=address,undefined -Wall -Wextra -Werror -Wno-unused-parameter -pthread -I"$sdk" '-D__declspec(x)=' tests/tables_test.c -o "$out/tables"
+"$out/tables"
 LOCALAPPDATA="$out/save" ASAN_OPTIONS=detect_leaks=0 "$out/works" "$gear/super-heavy" "$gear/siege-burner"
 rm -r "$out"

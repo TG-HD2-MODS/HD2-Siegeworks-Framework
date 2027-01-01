@@ -1,6 +1,6 @@
 # Siegeworks
 
-Pre-Release Build 13
+Pre-Release Build 14
 
 Runs heavy gear for Helldivers 2 that is written in plain text files. HellForge can add weapons, vehicles and stratagems. Siegeworks adds what it has no call for: arms that swap weapons, jump jets, legs that brace for a shot, bombs that stick, strikes on a timer, solid walls, worn plates, extra seats on vehicles, and weapons with a model and moving parts of their own.
 
@@ -38,6 +38,7 @@ Everyone needs the same mods. Strikes run on the host's machine. Which weapon an
 
 - An extra seat is always a manned gun on an empty mount. The Bastion, the FRV and the Pelican have empty mounts, the Maelstrom has none.
 - The game has room for six more kinds of mech across all mods.
+- The game's own list has room for three more tanks. Siegeworks keeps the tanks of all gear in a list of its own, so there can be more.
 - An arm that swaps weapons keeps the sound and muzzle flash of the gun it is made from.
 
 ## Adding gear

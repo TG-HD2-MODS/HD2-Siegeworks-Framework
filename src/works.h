@@ -11,7 +11,7 @@
 #include "hellforge_mod.h"
 #include "hellforge_content.h"
 
-#define WORKS_BUILD 13
+#define WORKS_BUILD 14
 #define MAX_ITEMS 1024
 #define MAX_EDITS 28
 #define MAX_MOUNTS 6
@@ -57,7 +57,7 @@ typedef struct Copy { char to[64], from[64]; int mirror, warned; float scale, at
 /* a gun on a vehicle that aims and fires by itself. arc: radians to each side */
 typedef struct Watch { char yaw[64], pitch[64], muzzle[64]; Ref round; float rate, range, arc; int ammo, driver, dug, worn, burst; float pause; } Watch; /* worn: on a suit, only while it is closed */
 typedef struct Piece { char name[32]; int order, bone; } Piece; /* a suit's: when it unfolds, and the bone it moves with */
-typedef struct Aim { uint32_t unit, target; int ok, node[3], crewed, spent, loading; float rest[2][16], angle[2], at[3], speed[3], age, look, wait, out; } Aim; /* out: a worn gun, 0 put away to 1 up */
+typedef struct Aim { uint32_t unit, target; int ok, node[3], crewed, spent, loading; float rest[2][16], angle[2], at[3], speed[3], root[3], age, look, wait, out; } Aim; /* out: a worn gun, 0 put away to 1 up */
 /* a particle effect on a joint */
 typedef enum When { WHEN_JETS, WHEN_FIRES, WHEN_HOT, WHEN_DUG, WHEN_ALWAYS, WHEN_JUMP, WHEN_SLAM, WHEN_DIG, WHEN_VOLLEY, WHEN_VENT, WHEN_COUNT } When;
 typedef struct Flame { uint64_t effect, sound_from; char joint[64]; When when; float ahead; int picked, warned, flash; } Flame; /* flash: the muzzle flash of sound_from in place of an effect.
@@ -138,6 +138,7 @@ int GearParse(Gear* gear, const char* text, char* why, size_t why_size);
 /* content.c */
 void ContentAdd(const HfApi* hf, HfMod* mod);
 void ContentHot(HfMod* mod, Item* it, int hot);
+void TablesAdd(const HfApi* hf, HfMod* mod);
 void ContentRows(HfMod* mod);       /* rounds, blasts and damage are in their tables */
 void ContentEntities(HfMod* mod);   /* entity records can be written */
 void ContentIcons(HfMod* mod);      /* every update: the calls' icons, once the game has loaded its stratagems */
@@ -229,6 +230,7 @@ extern ShotCast GunCast;
 void CustomTick(HfMod* mod, Track* t, float dt);
 int MuzzlePose(const float goal[16], const float world[16], const float local[16], float out[16]);
 void MuzzlesTick(HfMod* mod, float dt);
+int WatchBody(HfMod* mod, uint32_t unit, float at[3]);
 void WatchTick(HfMod* mod, float dt);  /* watch.c: guns that aim by themselves */
 void WatchTurn(const float rest[16], int axis, float angle, float out[16]);
 float WatchOff(const float world[16], int axis, const float at[3]);

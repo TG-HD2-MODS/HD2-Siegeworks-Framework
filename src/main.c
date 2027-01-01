@@ -72,6 +72,7 @@ static void OnStratagem(HfMod* mod, const HfStratagemEvent* e, void* user) { (vo
 static void OnExplosion(HfMod* mod, const HfExplosionEvent* e, void* user) { (void)user; StrikesBlast(mod, e); }
 static void OnDamage(HfMod* mod, HfDamagePreEvent* e, void* user) { (void)user; GuardDamage(mod, e); }
 static void OnMessage(HfMod* mod, const HfMessageEvent* e, void* user) { (void)user; StrikesMessage(mod, e); }
+static void OnCode(HfMod* mod, HfEvent event, void* user) { (void)event; (void)user; TablesAdd(HF_API(mod), mod); }
 static void OnRows(HfMod* mod, HfEvent event, void* user) { (void)event; (void)user; ContentRows(mod); }
 static void OnEntities(HfMod* mod, HfEvent event, void* user) { (void)event; (void)user; ContentEntities(mod); ArmsEntities(mod); }
 
@@ -116,6 +117,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* hf, HfMod* mod)
     PlantHook(mod);
     ViewAdd(hf, mod);
     HudAdd(hf, mod);
+    hf_on_game_loaded(mod, OnCode, NULL); /* the game's code can't be read or hooked before */
     hf_on_projectiles_ready(mod, OnRows, NULL);
     hf_on_entities_ready(mod, OnEntities, NULL);
     hf_on_state(mod, OnState, NULL, 0);

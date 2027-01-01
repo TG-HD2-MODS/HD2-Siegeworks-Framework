@@ -2,12 +2,15 @@
  * swapped, jumped with, thrown and worn. It shows the mod's own logic is right, not that the game does what the stand-in does. */
 #include <stdarg.h>
 #include "works.h"
+#include "table_image.h"
 
 int hellforge_mod_init(const HfApi* hf, HfMod* mod);
 extern int g_test_key;
 static HfApi api;
 static int Matches(uintptr_t at, const char* pattern) { return pattern[0] != 0; }
-static int HookAt(HfMod* m, uintptr_t at, void* detour, void** original, int32_t priority) { return 0; }
+static int loader_hooks; static uintptr_t loader_at;
+static int HookAt(HfMod* m, uintptr_t at, void* detour, void** original, int32_t priority) { loader_hooks += at == loader_at; return 0; }
+static int UnhookAt(HfMod* m, uintptr_t at) { return 0; }
 static struct { const HfApi* hf; } mod_object;
 #define MOD ((HfMod*)&mod_object)
 static int bad, quiet = 1;
@@ -15,7 +18,7 @@ static int bad, quiet = 1;
 
 static HfListener listeners[32];
 static HfTickCallback tick;
-static HfEventCallback rows_ready, entities_ready;
+static HfEventCallback code_ready, rows_ready, entities_ready;
 static uint32_t state = HF_STATE_SHIP, role = HF_SESSION_SOLO;
 static char last[600]; static int complaints, missing_joints;
 static void Log(HfMod* m, const char* f, ...)
@@ -29,7 +32,7 @@ static void Log(HfMod* m, const char* f, ...)
     if (!quiet || wrong) printf("  log: %s\n", last);
 }
 static const char* LastLog(HfMod* m) { return "(why)"; }
-static int On(HfMod* m, HfEvent e, HfEventCallback c, void* u) { if (e == HF_EVENT_PROJECTILES_READY) rows_ready = c; if (e == HF_EVENT_ENTITIES_READY) entities_ready = c; return 0; }
+static int On(HfMod* m, HfEvent e, HfEventCallback c, void* u) { if (e == HF_EVENT_GAME_LOADED) code_ready = c; if (e == HF_EVENT_PROJECTILES_READY) rows_ready = c; if (e == HF_EVENT_ENTITIES_READY) entities_ready = c; return 0; }
 static int Subscribe(HfMod* m, uint32_t k, HfListener l, void* u, int32_t p) { CHECK(k < 32); listeners[k] = l; return 1; }
 static int OnThread(HfMod* m, HfTickCallback c, void* u) { tick = c; return 1; }
 static uint32_t GameState(HfMod* m) { return state; }
@@ -72,7 +75,7 @@ static int fields;
 static int SetTag(HfMod* m, uint64_t e, uint64_t tag, int present) { CHECK(e != 0 && tag == HF_TAG_NO_KILL_CREDIT && !present); fields++; return 0; }
 /* the game's own stratagems, and ours once they are loaded */
 static uint8_t game_rows[150][400], our_rows[64][400], *game_dll; static int calls_loaded;
-static uintptr_t Base(const char* n, size_t* size) { return (uintptr_t)game_dll; }
+static uintptr_t Base(const char* n, size_t* size) { if (size) *size = 0x37CB600 + 150 * 8; return (uintptr_t)game_dll; }
 static uintptr_t CallRow(uint32_t t) { return calls_loaded ? (uintptr_t)our_rows[t - 150] : 0; }
 static struct { uint64_t entity; const char* component; uint32_t offset; double number; } set_to[900]; static int set_n; /* every number set */
 static int SetField(HfMod* m, uint64_t e, const HfField* f, const HfValue* v)
@@ -138,9 +141,12 @@ static void* World(void) { return world; }
 static uint8_t Can(uint64_t t, uint64_t r) { return 1; }
 static void* SpawnUnit(void* w, const uint64_t* r, const uint64_t* n, const float* p, uint32_t a, uint64_t b, uint8_t c, uint64_t d) { CHECK(w == world && p[15] == 1.0f); uint32_t h = 2000 + (uint32_t)boxes; memcpy(box[boxes] + 8, &h, 4); return box[boxes++]; }
 static void* Unit(uint32_t h) { if (h >= 2000) return box[h - 2000]; return h > 1000 && h < 1000 + ROOM && map_rows[h - 1000][0] == h - 1000 ? poses[h - 1000] : NULL; }
+static float bones[21][16]; static uint32_t bones_of;
+static uint32_t Joints(uint32_t h) { return h == bones_of ? 21 : 2; }
 static const float* Pose(uint32_t h, int32_t n) /* node 1 is a metre above the unit */
 {
     static float up[16];
+    if (h == bones_of) return bones[n];
     CHECK(Unit(h) != NULL);
     if (n == 0) return poses[h - 1000];
     memcpy(up, poses[h - 1000], sizeof up); up[14] += 1.0f;
@@ -227,7 +233,7 @@ static int reloading;
 static uint8_t Busy(uint64_t unused, uint32_t weapon) { return weapon == 50 && reloading; }
 static uintptr_t Function(HfMod* m, const char* n)
 {
-    static const struct { const char* name; void* fn; } all[] = {{"EntityDescriptor", (void*)DescriptorOf}, {"UpdateUnit", (void*)Update}, {"WeaponReloadBusy", (void*)Busy}, {"MainWorld", (void*)World}, {"CanGetResource", (void*)Can}, {"WorldSpawnUnit", (void*)SpawnUnit}, {"UnitFromHandle", (void*)Unit}, {"UnitWorldPose", (void*)Pose},
+    static const struct { const char* name; void* fn; } all[] = {{"EntityDescriptor", (void*)DescriptorOf}, {"UpdateUnit", (void*)Update}, {"WeaponReloadBusy", (void*)Busy}, {"MainWorld", (void*)World}, {"CanGetResource", (void*)Can}, {"WorldSpawnUnit", (void*)SpawnUnit}, {"UnitFromHandle", (void*)Unit}, {"UnitWorldPose", (void*)Pose}, {"UnitNumSceneGraphItems", (void*)Joints},
         {"WorldQueueUnitsDestroy", (void*)Destroy}, {"WorldLinkUnitHandles", (void*)Link}, {"UnitSetLocalPose", (void*)SetPose}, {"UnitHasNode", (void*)HasNode}, {"UnitNode", (void*)Node}, {"UnitSetUnitVisibility", (void*)Show},
         {"UnitLocalPose", (void*)LocalPose}, {"UnitSetLocalPosition", (void*)LocalPosition}, {"UnitSetLocalRotation", (void*)LocalRotation}, {"UnitSetLocalScale", (void*)LocalScale},
         {"WeaponRefill", (void*)Refill}, {"OwnSpareAmmo", (void*)OwnSpare}, {"BeamInfoOf", (void*)BeamInfoOf}};
@@ -536,6 +542,16 @@ static void Watches(void)
     CHECK(ahead > 0.999f * sqrtf(away));
     CHECK(WatchRisk((float[3]){0, 0, 1}, (float[3]){0, 1, 0}, 30, (float[3]){0.5f, 20, 0}) && !WatchRisk((float[3]){0, 0, 1}, (float[3]){0, 1, 0}, 30, (float[3]){3, 20, 0}) && !WatchRisk((float[3]){0, 0, 1}, (float[3]){0, 1, 0}, 30, (float[3]){0, -5, 0}));
 
+    /* a walker: two legs of 2 m with a cabin on them. It aims at the cabin, over where the legs stand */
+    {
+        float at[3];
+        map_rows[49][0] = map_rows[49][1] = 49; bones_of = 1049; memset(bones, 0, sizeof bones);
+        for (int b = 0; b < 21; b++) { bones[b][0] = bones[b][5] = bones[b][10] = bones[b][15] = 1; bones[b][12] = 5; }
+        for (int b = 1; b < 13; b++) { bones[b][12] = 5 + (b & 1 ? 0.7f : -0.7f); bones[b][14] = 0.17f * (float)b; }
+        for (int b = 13; b < 21; b++) bones[b][14] = 2.1f + 0.15f * (float)(b - 13);
+        CHECK(WatchBody(MOD, 1049, at) && fabsf(at[0] - 5) < 0.01f && at[2] > 2.2f && at[2] < 3.1f);
+        bones_of = 0; CHECK(!WatchBody(MOD, 1049, at)); map_rows[49][0] = 0xFFFFFFFE;
+    }
     /* it fires at what is ahead of it, not past a teammate, and runs dry */
     Gear gear = {.mod = "t"};
     int before = g_item_count, was = falls;
@@ -722,7 +738,8 @@ int main(int argc, char** argv)
     me.peer = 77; others = ROOM; game_beam.length = 200; game_beam.radius = 0.05f; game_beam.damage = 1;
     for (int i = 0; i < 128; i++) for (int k = 0; k < 64; k++) { ((float*)hurts[i])[k] = 10; ((float*)blasts[i])[k] = 10; ((float*)shots[i])[k] = 10; }
 
-    game_dll = malloc(0x37CB600 + 150 * 8);
+    game_dll = calloc(1, 0x37CB600 + 150 * 8);
+    FillTableImage(game_dll); loader_at = (uintptr_t)game_dll + 0xfdb440;
     for (uint32_t i = 0; i < 150; i++) { void* row = game_rows[i]; memcpy(row, &i, 4); uint64_t icon = 9000 + i; memcpy(game_rows[i] + 0xB0, &icon, 8); memcpy(game_dll + 0x37CB600 + i * 8, &row, 8); }
     mod_object.hf = &api;
     api = (HfApi){.version = 23, .size = sizeof api};
@@ -730,7 +747,7 @@ int main(int argc, char** argv)
     api.add_damage = AddDamage; api.add_explosion = AddBlast; api.add_projectile = AddShot; api.add_beam = AddBeam; api.add_behaviour = AddPlan; api.add_booster = AddBooster; api.add_stratagem_category = AddHeading;
     api.add_stratagem = AddCall; api.add_entity = AddEntity; api.mount = Mount; api.add_weapon = AddWeapon; api.weapon_entity = WeaponEntity; api.set_field = SetField; api.copy_field = CopyField; api.set_tag = SetTag; api.module_base = Base; api.stratagem_row = CallRow; api.record = Record;
     api.damage_row = HurtRow; api.explosion_row = BlastRow; api.projectile_row = ShotRow; api.beam_row = BeamRow; api.read = Read; api.load_package = Load; api.is_authority = Authority; api.function = Function; api.global = Global;
-    api.hook_function = Hook; api.code_matches = Matches; api.hook_ex = HookAt; api.spawn_explosion = Boom; api.spawn_projectile = Fall; api.apply_status = Status; api.find_entities = Find; api.send = Send; api.booster_active = BoosterActive; api.get_live = GetLive; api.set_live = SetLive;
+    api.hook_function = Hook; api.code_matches = Matches; api.hook_ex = HookAt; api.unhook = UnhookAt; api.read_code = Read; api.spawn_explosion = Boom; api.spawn_projectile = Fall; api.apply_status = Status; api.find_entities = Find; api.send = Send; api.booster_active = BoosterActive; api.get_live = GetLive; api.set_live = SetLive;
     api.play_effect = PlayEffect; api.stop_effect = StopEffect; api.add_screen = AddScreen; api.screen_show = ScreenShow;
 
     sound_game.wwise_world = sound_world; sound_api.post = (void*)Post; sound_api.unit_source = (void*)UnitSource; sound_api.source_object = (void*)SourceObject;
@@ -781,6 +798,7 @@ int main(int argc, char** argv)
     CHECK(not_added == 0);
     Item* beam = Get("heavy_beam"); /* a number of the file's own in a beam's row outlasts the copy of its base's beam */
     beam->edits[beam->edits_n++] = (Edit){.op = EDIT_SCALE, .field = HF_FIELD(BeamSettings, radius), .name = "BeamSettings.radius", .number = 2};
+    CHECK(loader_hooks == 0); code_ready(MOD, HF_EVENT_GAME_LOADED, NULL); CHECK(loader_hooks == 1); /* the longer tank list waits for the game's code */
     rows_ready(MOD, HF_EVENT_PROJECTILES_READY, NULL);
     entities_ready(MOD, HF_EVENT_ENTITIES_READY, NULL);
     CHECK(complaints == 0);

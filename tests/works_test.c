@@ -771,6 +771,18 @@ int main(int argc, char** argv)
     rows_ready(MOD, HF_EVENT_PROJECTILES_READY, NULL);
     entities_ready(MOD, HF_EVENT_ENTITIES_READY, NULL);
     CHECK(complaints == 0);
+    /* HellForge can refuse a round late (the FLAM-40's fire, a log of 2027-01-01): every weapon's own record names its round all the same */
+    {
+        int named = 0;
+        for (int i = 0; i < g_item_count; i++)
+            for (int k = 0; k < g_items[i]->edits_n; k++)
+            {
+                const Edit* e = &g_items[i]->edits[k];
+                if (strcmp(e->name, "ProjectileWeapon.projectile") || e->ref.item == NULL) continue;
+                CHECK(hf_record(MOD, g_items[i]->entity, HfProjectileWeapon)->projectile == e->ref.item->id); named++;
+            }
+        CHECK(named > 15 && hf_record(MOD, Get("flame_arm")->entity, HfProjectileWeapon)->projectile == Get("flame")->id);
+    }
     CHECK(fabsf(beams[0].radius - 2 * beam->radius[0]) < 0.001f);
     CHECK(fabsf(beams[0].length - 300) < 0.1f && beams[0].damage == Get("heavy_beam_hurt")->id && *(uint32_t*)Record(MOD, Get("heavy_laser")->entity, HfBeamWeapon_INFO, 4) == 31);
     /* the game loads its data again: nothing is scaled twice */

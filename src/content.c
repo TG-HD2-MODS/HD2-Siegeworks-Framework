@@ -359,6 +359,29 @@ static void Beams(HfMod* mod)
     }
 }
 
+/* HellForge refuses a round whose base its catalogue doesn't hold (the FLAM-40's fire is one), and says so only in its own log: the weapon
+ * then went on firing its base's round. Once the round's row and the weapon's own record are both there, the number is put in here. */
+static void Rounds(HfMod* mod)
+{
+    if (!g_rows || !g_entities) return;
+    const HfApi* hf = HF_API(mod);
+    for (int i = 0; i < g_item_count; i++)
+    {
+        Item* it = g_items[i];
+        for (int k = 0; it->entity != 0 && k < it->edits_n; k++)
+        {
+            Edit* e = &it->edits[k];
+            if (e->op != EDIT_SET || e->ref.item == NULL || e->ref.item->kind != K_ROUND || strcmp(e->name, "ProjectileWeapon.projectile")) continue;
+            uint32_t round = (uint32_t)e->ref.item->id;
+            HfProjectileWeapon* r = round != 0 && hf->projectile_row(round) != 0 ? hf_record(mod, it->entity, HfProjectileWeapon) : NULL;
+            if (r == NULL) { hf->log(mod, "%s: it does NOT fire %s, its round or its record is missing", it->key, e->ref.item->key); continue; }
+            if (r->projectile == round) continue;
+            hf->log(mod, "%s: fires %s (%u, it was %u)", it->key, e->ref.item->key, round, r->projectile);
+            r->projectile = round;
+        }
+    }
+}
+
 void ContentRows(HfMod* mod)
 {
     g_rows = 1;
@@ -373,6 +396,7 @@ void ContentRows(HfMod* mod)
         RowEdits(mod, it, row);
     }
     Beams(mod);
+    Rounds(mod);
 }
 
 /* The SDK gives record() the gun's own copy after ENTITIES_READY, including after a data reload. */
@@ -475,6 +499,7 @@ void ContentEntities(HfMod* mod)
         }
     }
     Beams(mod);
+    Rounds(mod);
     for (int g = 0; g < g_gear_count; g++)
         for (int k = 0; k < g_gear[g].holds_n; k++)
             if (hf->load_package(mod, g_gear[g].holds[k]) == 0) hf->log(mod, "package %016llx is NOT held: %s", (unsigned long long)g_gear[g].holds[k], hf->last_log(mod));

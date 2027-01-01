@@ -1,6 +1,6 @@
 #!/bin/sh
-# Runs every check there is outside the game, with the real gear. Usage: tests/run.sh <HellForge> <overhaul>
-# <overhaul> is a clone of HD2-Siegeworks-Mod, where the gear is. ZIG: the zig command (HellForge pins 0.17.0).
+# Runs every check there is outside the game, with the real gear. Usage: tests/run.sh <HellForge> <siegeworks>
+# <siegeworks> is a clone of HD2-Siegeworks-Mod, where the gear is. ZIG: the zig command (HellForge pins 0.17.0).
 set -e
 forge=$(cd "$1" && pwd)
 gear=$(cd "$2/gear" && pwd)

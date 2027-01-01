@@ -51,7 +51,7 @@ Until Pre-Release Build 13 this framework was called just Siegeworks. That is no
 
 The gear and the models are in [Siegeworks](https://github.com/TG-HD2-MODS/HD2-Siegeworks-Mod), with [the plan](https://github.com/TG-HD2-MODS/HD2-Siegeworks-Mod/blob/main/docs/plan.md) and [the tests to do in game](https://github.com/TG-HD2-MODS/HD2-Siegeworks-Mod/blob/main/docs/in-game-tests.md). This repo is the framework.
 
-`tests/run.sh <HellForge source folder> <clone of the overhaul>` runs every check outside the game and builds `siegeworks.dll`, which is not in the repo. It also makes `src/tables.inc` from HellForge's lists. The source doesn't compile without that file, so run `python3 tools/gear_tables.py <HellForge source folder> src/tables.inc` first if you build it another way.
+`tests/run.sh <HellForge source folder> <clone of HD2-Siegeworks-Mod>` runs every check outside the game and builds `siegeworks.dll`, which is not in the repo. It also makes `src/tables.inc` from HellForge's lists. The source doesn't compile without that file, so run `python3 tools/gear_tables.py <HellForge source folder> src/tables.inc` first if you build it another way.
 
 ## Credits
 

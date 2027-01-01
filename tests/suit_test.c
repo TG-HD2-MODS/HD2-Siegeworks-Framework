@@ -118,7 +118,7 @@ int main(void)
     for (int i = 0; i < 30; i++) Tick();
     CHECK(updates == 0 && SuitClosed(2) == 0 && SuitWearer(2, NULL) == 0);
     wears = 2;
-    float was[PARTS][3], most = 0, first[PARTS] = {0};
+    float was[PARTS][3], big[PARTS] = {0}, most = 0, first[PARTS] = {0};
     for (int i = 0; i < 180; i++)
     {
         for (int k = 0; k < PARTS; k++) memcpy(was[k], pack.world[2 + 2 * k] + 12, 12);
@@ -127,9 +127,11 @@ int main(void)
         CHECK(SuitClosed(2) >= before);
         for (int k = 0; k < PARTS; k++)
         {
-            const float* w = pack.world[2 + 2 * k] + 12; most = fmaxf(most, hypotf(hypotf(w[0] - was[k][0], w[1] - was[k][1]), w[2] - was[k][2]));
+            const float* w = pack.world[2 + 2 * k] + 12; const float* row = pack.world[2 + 2 * k]; const float size = hypotf(hypotf(row[0], row[1]), row[2]);
+            if (size > 0.1f && big[k] > 0.1f) most = fmaxf(most, hypotf(hypotf(w[0] - was[k][0], w[1] - was[k][1]), w[2] - was[k][2])); /* what can be seen never jumps */
+            big[k] = size;
             if (first[k] == 0 && Off(k, 0, 0) < 0.001f) first[k] = (float)i / 60;
-            CHECK(!(hypotf(w[0], w[1]) < 0.09f && w[2] > 0.9f && w[2] < 1.75f)); /* never through the chest or the head */
+            CHECK(!(size > 0.1f && strcmp(parts[k].name, "helmet") && hypotf(w[0], w[1]) < 0.09f && w[2] > 0.9f && w[2] < 1.75f)); /* never through the body; the helmet comes up out of the collar */
         }
         if (i == 60) CHECK(SuitClosed(2) > 0.1f && SuitClosed(2) < 0.9f);
     }

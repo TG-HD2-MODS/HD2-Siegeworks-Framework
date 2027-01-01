@@ -1,5 +1,5 @@
-/* A pack that turns into armor over the whole body: put on, its pieces unfold one after the other and then move with the bones of who
- * wears it; taken off, they fold back into the pack. After EXO-K Destrier by Cookie-oven (CookiesJar): the bones and where they are in
+/* A pack that turns into armor over the whole body: put on, its first piece grows out of the pack and every other one opens out from
+ * under the piece before it, nothing flies, and then all of it moves with the bones of who wears it; taken off, they fold back into the pack. After EXO-K Destrier by Cookie-oven (CookiesJar): the bones and where they are in
  * the body's bind pose, placing pieces in the step before the picture is drawn, and keeping the last pose of a pack that comes off. */
 #include "works.h"
 #include <stdatomic.h>
@@ -43,7 +43,7 @@ static _Atomic uint32_t g_clock; /* microseconds of game time */
 typedef struct Drawn
 {
     uint32_t entity, unit, body, clock;
-    int bound, node[MAX_PIECES], from[MAX_PIECES], bone[BONES], have[MAX_PIECES], worn, still, tries;
+    int bound, node[MAX_PIECES], from[MAX_PIECES], up[MAX_PIECES], bone[BONES], have[MAX_PIECES], worn, still, tries;
     Xf fold[MAX_PIECES], bind[MAX_PIECES], last[MAX_PIECES];
     float blend[MAX_PIECES], turn[MAX_PIECES][4], since;
 } Drawn;
@@ -167,19 +167,67 @@ static int Bind(HfMod* mod, Drawn* d, const Item* it)
         if (!Sound(&d->bind[i])) return 0;
         d->node[i] = a; d->from[i] = b;
     }
+    /* each piece opens from the nearest one that unfolds before it */
+    for (int i = 0; i < it->pieces_n; i++)
+    {
+        float near = 1e9f;
+        d->up[i] = -1;
+        for (int k = 0; d->node[i] >= 0 && k < it->pieces_n; k++)
+        {
+            if (d->node[k] < 0 || it->pieces[k].order >= it->pieces[i].order) continue;
+            const float far = hypotf(hypotf(d->bind[k].t[0] - d->bind[i].t[0], d->bind[k].t[1] - d->bind[i].t[1]), d->bind[k].t[2] - d->bind[i].t[2]);
+            if (far < near) near = far, d->up[i] = k;
+        }
+    }
     return d->bound = 1;
 }
 
-/* The way round the body: over the head for what closes at the front of the chest and head, else around the side it belongs to. */
-static int Past(const float at[3], float past[3])
+/* Turns v about the unit axis k. */
+static void Turn(const float k[3], float c, float n, float v[3])
 {
-    if (at[1] < -0.1f && fabsf(at[0]) < 0.05f) return 0; /* on the back already */
-    past[0] = 0.0f; past[1] = at[1] + 0.25f; past[2] = 2.6f;
-    if (fabsf(at[0]) < 0.05f && at[2] > 1.3f) return 1;
-    past[0] = at[0] < -0.05f ? -0.8f : 0.8f;
-    past[1] = -0.2f;
-    past[2] = (1.28f + at[2]) * 0.5f;
-    return 1;
+    const float dot = (k[0] * v[0] + k[1] * v[1] + k[2] * v[2]) * (1.0f - c);
+    const float out[3] = {v[0] * c + (k[1] * v[2] - k[2] * v[1]) * n + k[0] * dot, v[1] * c + (k[2] * v[0] - k[0] * v[2]) * n + k[1] * dot,
+                          v[2] * c + (k[0] * v[1] - k[1] * v[0]) * n + k[2] * dot};
+    memcpy(v, out, sizeof out);
+}
+
+/* A piece opening out from under the one it comes from: it starts there, small and tipped up, slides round the body (never through
+ * it) and lays itself down in its place. middle, up: the body's upright line. */
+void SuitOpen(const float place[12], const float from[3], const float middle[3], const float up[3], float s, float out[12])
+{
+    Xf o;
+    float h[2], r[2][3], far[2], at[2][3];
+    memcpy(&o, place, sizeof o);
+    memcpy(at[0], from, sizeof at[0]); memcpy(at[1], o.t, sizeof at[1]);
+    for (int e = 0; e < 2; e++)
+    {
+        for (int i = 0; i < 3; i++) r[e][i] = at[e][i] - middle[i];
+        h[e] = r[e][0] * up[0] + r[e][1] * up[1] + r[e][2] * up[2];
+        for (int i = 0; i < 3; i++) r[e][i] -= h[e] * up[i];
+        far[e] = sqrtf(r[e][0] * r[e][0] + r[e][1] * r[e][1] + r[e][2] * r[e][2]);
+        for (int i = 0; i < 3 && far[e] > 1e-4f; i++) r[e][i] /= far[e];
+    }
+    float angle = 0.0f;
+    if (far[0] > 0.03f && far[1] > 0.03f)
+    {
+        const float cross[3] = {r[0][1] * r[1][2] - r[0][2] * r[1][1], r[0][2] * r[1][0] - r[0][0] * r[1][2], r[0][0] * r[1][1] - r[0][1] * r[1][0]};
+        angle = atan2f(cross[0] * up[0] + cross[1] * up[1] + cross[2] * up[2], r[0][0] * r[1][0] + r[0][1] * r[1][1] + r[0][2] * r[1][2]);
+    }
+    const float *side = far[1] > 1e-4f ? r[1] : r[0], left = (1.0f - s) * angle;
+    float out_of[3] = {side[0], side[1], side[2]};
+    Turn(up, cosf(left), -sinf(left), out_of);
+    const float radius = far[0] + (far[1] - far[0]) * s + 0.14f * sinf(3.14159265f * s) * fabsf(angle) / 3.14159265f;
+    const float size = 0.25f + 0.75f * s, tip = (1.0f - s) * 1.6f;
+    float hinge[3] = {up[1] * out_of[2] - up[2] * out_of[1], up[2] * out_of[0] - up[0] * out_of[2], up[0] * out_of[1] - up[1] * out_of[0]};
+    const float length = sqrtf(hinge[0] * hinge[0] + hinge[1] * hinge[1] + hinge[2] * hinge[2]);
+    for (int i = 0; i < 3; i++)
+    {
+        Turn(up, cosf(left), -sinf(left), o.r[i]);
+        if (length > 1e-4f) { const float k[3] = {hinge[0] / length, hinge[1] / length, hinge[2] / length}; Turn(k, cosf(tip), sinf(tip), o.r[i]); }
+        for (int j = 0; j < 3; j++) o.r[i][j] *= size;
+    }
+    for (int i = 0; i < 3; i++) o.t[i] = middle[i] + (h[0] + (h[1] - h[0]) * s) * up[i] + radius * out_of[i];
+    memcpy(out, &o, sizeof o);
 }
 
 static void Draw(HfMod* mod, Slot* s, Drawn* d)
@@ -235,6 +283,21 @@ static void Draw(HfMod* mod, Slot* s, Drawn* d)
     const int looks = s->local && worn && ViewLook(mod, eye, dir);
     const float all_time = worn ? it->suit_on : it->suit_off, each = all_time * (worn ? 0.3f : 0.45f);
     const int most = LastOrder(it);
+    /* where every piece belongs now */
+    Xf place_of[MAX_PIECES];
+    int known[MAX_PIECES] = {0};
+    for (int i = 0; i < it->pieces_n; i++)
+    {
+        const int bone = it->pieces[i].bone;
+        if (d->node[i] < 0) continue;
+        if (ok[bone]) { Mul(&d->bind[i], &moved[bone], &place_of[i]); Mul(&place_of[i], &unroot, &d->last[i]); d->have[i] = known[i] = 1; }
+        else if (d->have[i]) { Mul(&d->last[i], &root, &place_of[i]); known[i] = 1; }
+    }
+    float middle[3] = {root.t[0], root.t[1], root.t[2]}, axis[3] = {0.0f, 0.0f, 1.0f};
+    if (ok[CHEST]) for (int k = 0; k < 3; k++) axis[k] = moved[CHEST].r[2][k];
+    const float tall = sqrtf(axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]);
+    for (int k = 0; k < 3 && tall > 1e-6f; k++) axis[k] /= tall;
+    if (ok[CHEST]) for (int k = 0; k < 3; k++) middle[k] = -0.029f * moved[CHEST].r[1][k] + 1.344f * moved[CHEST].r[2][k] + moved[CHEST].t[k];
     for (int i = 0; i < it->pieces_n; i++)
     {
         const Piece* piece = &it->pieces[i];
@@ -253,17 +316,20 @@ static void Draw(HfMod* mod, Slot* s, Drawn* d)
         Mul(&stands, &parent, &parent);
         if (!Inverse(&parent, &unparent)) continue;
         Mul(&d->fold[i], &parent, &folded);
-        float blend = d->blend[i];
-        if (ok[piece->bone]) { Mul(&d->bind[i], &moved[piece->bone], &target); Mul(&target, &unroot, &d->last[i]); d->have[i] = 1; }
-        else if (d->have[i]) Mul(&d->last[i], &root, &target);
+        float blend = d->blend[i], size = 1.0f;
+        if (known[i]) target = place_of[i];
         else { target = folded; blend = 0.0f; }
-        float past[3];
-        const int bow = ok[CHEST] && Past(d->bind[i].t, past);
-        if (bow) { Xf way = moved[CHEST]; const float w[3] = {past[0], past[1], past[2]}; for (int k = 0; k < 3; k++) past[k] = w[0] * way.r[0][k] + w[1] * way.r[1][k] + w[2] * way.r[2][k] + way.t[k]; }
         blend = blend * blend * (3.0f - 2.0f * blend);
+        const int up = d->up[i];
         if (blend >= 1.0f) out = target;
-        else if (!SuitBlend((const float*)&folded, (const float*)&target, bow ? past : NULL, blend, d->turn[i], (float*)&out)) out = folded;
-        float size = 1.0f, set[16] = {0};
+        else if (up >= 0 && known[i] && known[up])
+        {
+            if (blend > 0.0f) SuitOpen((const float*)&target, place_of[up].t, middle, axis, blend, (float*)&out);
+            else if (worn) { out = folded; size = GONE; } /* not out yet */
+            else out = folded;
+        }
+        else if (!SuitBlend((const float*)&folded, (const float*)&target, NULL, blend, d->turn[i], (float*)&out)) out = folded;
+        float set[16] = {0};
         if (looks && hypotf(hypotf(out.t[0] - eye[0], out.t[1] - eye[1]), out.t[2] - eye[2]) < NEAR_EYE) size = GONE;
         Mul(&out, &unparent, &out);
         int good = Sound(&out);

@@ -313,6 +313,15 @@ static int Property(Line* l, Item* it)
     if (IS("ends", OF(K_ROUND))) return !WRONG && Reference(l, 1, "EXPLOSION", &it->ends);
     if (IS("looks", OF(K_ROUND))) return !WRONG && Reference(l, 1, "PROJECTILE", &it->looks_like);
     if (IS("own_row", OF(K_BEAM))) { if (WRONG) return 0; return l->n == 1 ? (it->own_row = 1) : Refuse(l, "no words follow", w); }
+    if (IS("lasting", OF(K_BEAM)))
+    {
+        Ref r;
+        if (WRONG) return 0;
+        if (l->n != 3) return Refuse(l, "lasting EFFECT OUR_COPY, not", w);
+        if (!Reference(l, 1, "PACKAGE", &r)) return 0;
+        it->effect_from = r.value;
+        return Text(l, 2, it->effect_to, sizeof it->effect_to);
+    }
     if (IS("aims_as", OF(K_PART)))
     {
         if (WRONG) return 0;
@@ -376,6 +385,11 @@ static int Property(Line* l, Item* it)
         if (!Text(l, 1, it->sear_joint, sizeof it->sear_joint) || !Floats(l, 2, 1, 2, 60, &it->sear_reach) || !Floats(l, 3, 1, 1, 180, &degrees) || !Floats(l, 4, 1, 1, 1000, &it->sear_strength)) return 0;
         it->sear_cos = cosf(degrees * 0.0174532925f);
         return 1;
+    }
+    if (IS("scorches", ENTITIES))
+    {
+        if (WRONG || l->n != 3 || it->sear_reach <= 0.0f || it->scorch_every > 0.0f) return Refuse(l, "after a sears line: scorches SECONDS STRIKE on", it->key);
+        return Floats(l, 1, 1, 0.1, 5, &it->scorch_every) && StrikeOf(l, 2, &it->scorch);
     }
     if (IS("burns", ENTITIES))
     {

@@ -16,7 +16,7 @@ static const char* Said(const char* text) { return text[0] != 0 ? text : NULL; }
 /* The first thing it is made of that was not added, or NULL. */
 static const char* Missing(const Item* it)
 {
-    const Ref* const refs[] = {&it->hurt, &it->hits, &it->ends, &it->looks_like, &it->fires, &it->flies, &it->runs, &it->after, &it->beams, &it->aims_as, &it->model, &it->sounds, &it->needs, &it->look, &it->slam, &it->barrage.round, &it->heat.strike, &it->heat.hot, &it->build.strike, &it->build.burn, &it->dug_round, &it->arc_blank, &it->sear_round};
+    const Ref* const refs[] = {&it->hurt, &it->hits, &it->ends, &it->looks_like, &it->fires, &it->flies, &it->runs, &it->after, &it->beams, &it->aims_as, &it->model, &it->sounds, &it->needs, &it->look, &it->slam, &it->barrage.round, &it->heat.strike, &it->heat.hot, &it->build.strike, &it->build.burn, &it->dug_round, &it->arc_blank, &it->sear_round, &it->scorch};
     for (size_t i = 0; i < sizeof refs / sizeof refs[0]; i++) if (!RefGood(*refs[i])) return refs[i]->item->key;
     if (!RefGood(it->watch.round)) return it->watch.round.item->key;
     for (int i = 0; i < it->mounts_n; i++) if (!RefGood(it->mounts[i].ref)) return it->mounts[i].ref.item->key;
@@ -335,17 +335,38 @@ static void RowEdits(HfMod* mod, Item* it, uint8_t* row)
     }
 }
 
+/* A beam whose effect dies before the beam does: its own row draws our longer copy of that effect instead. The copy is in the
+ * gear's data, and only a row that holds the effect it was made from is changed. */
+static void Lasting(HfMod* mod)
+{
+    const HfApi* hf = HF_API(mod);
+    for (int i = 0; i < g_item_count; i++)
+    {
+        Item* it = g_items[i];
+        if (it->kind != K_BEAM || it->effect_from == 0 || it->lengthened) continue;
+        uint8_t* row = (uint8_t*)hf->beam_row((uint32_t)it->id);
+        if (row == NULL) continue;
+        const uint64_t to = hf->resource_hash(it->effect_to);
+        it->lengthened = -1;
+        for (size_t at = 0x10; at + sizeof to <= sizeof(HfBeamSettings); at += 4)
+            if (memcmp(row + at, &it->effect_from, sizeof to) == 0) { memcpy(row + at, &to, sizeof to); it->lengthened = 1; }
+        hf->log(mod, it->lengthened > 0 ? "%s: its effect lasts the whole burn" : "%s: its row does NOT draw the expected effect, so it stays", it->key);
+    }
+}
+
 /* A part that fires a beam of the file's: which type its base fires is only in its record, so the rest of that beam's row is copied now. */
 static void Beams(HfMod* mod)
 {
     const HfApi* hf = HF_API(mod);
     HfFn_BeamInfoOf row_of = hf_fn_BeamInfoOf(mod);
     if (!g_rows || !g_entities) return;
+    Lasting(mod);
     for (int i = 0; i < g_item_count; i++)
     {
-        const Item* it = g_items[i];
+        Item* it = g_items[i];
         Item* beam = it->beams.item;
         if (it->kind != K_PART || it->id == 0 || beam == NULL) continue;
+        if (beam->lengthened > 0) it->beam_lasts = 0.0f; /* no restart needed */
         uint32_t* type = hf->record(mod, it->entity, HfBeamWeapon_INFO, sizeof(HfBeamWeapon)); /* the record starts with the type */
         HfBeamSettings* to = (HfBeamSettings*)hf->beam_row((uint32_t)beam->id);
         if (type != NULL && *type == beam->id) continue;

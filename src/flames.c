@@ -180,10 +180,38 @@ static void Sear(HfMod* mod, Track* t, float dt)
     if (burnt && t->sear_told < 5) { t->sear_told++; hf->log(mod, "%s: set %d enemies on fire", it->key, burnt); }
 }
 
+/* The stream meets the ground at no one distance, so fires are left at several in turn, across the width of the cone: where a
+ * line from past the muzzle down to under the stream's reach first hits. */
+static void Scorch(HfMod* mod, Track* t, float dt)
+{
+    const Item* it = t->item;
+    float pose[16], base[3];
+    t->scorch_wait -= dt;
+    if (!t->unit || !Burning(mod, t, WHEN_FIRES) || IsJoiner(mod) || t->scorch_wait > 0.0f) return;
+    t->scorch_wait = it->scorch_every;
+    if (!JointPose(mod, t->unit, it->sear_joint, pose) || !Facing(mod, t->unit, base, NULL)) return;
+    const float ahead = hypotf(pose[4], pose[5]);
+    if (ahead < 0.1f) return;
+    const float* from = pose + 12;
+    static const float part[5] = {0.45f, 0.75f, 0.6f, 0.95f, 0.35f}, side[5] = {0.0f, 0.7f, -0.6f, 0.2f, -0.9f};
+    const int n = t->scorch_n++ % 5;
+    const float turn = side[n] * acosf(it->sear_cos), far = part[n] * it->sear_reach;
+    const float x = pose[4] / ahead, y = pose[5] / ahead, c = cosf(turn), s = sinf(turn);
+    float dir[3] = {(x * c - y * s) * far, (x * s + y * c) * far, base[2] - 1.0f - from[2]}, at[3];
+    const float length = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
+    if (length < 4.0f) return;
+    for (int k = 0; k < 3; k++) dir[k] /= length;
+    const float start[3] = {from[0] + dir[0] * 2.5f, from[1] + dir[1] * 2.5f, from[2] + dir[2] * 2.5f}; /* past the walker itself */
+    if (SightRay(mod, start, dir, length, at) < 0.0f) return; /* nothing there to burn */
+    at[2] += 0.1f;
+    StrikeStart(mod, it->scorch.item, at, x, y);
+}
+
 void FlamesTick(HfMod* mod, float dt)
 {
     const HfApi* hf = HF_API(mod);
     for (int i = 0; i < MAX_TRACKS; i++) if (g_tracks[i].entity != 0 && g_tracks[i].item->sear_reach > 0.0f) Sear(mod, &g_tracks[i], dt);
+    for (int i = 0; i < MAX_TRACKS; i++) if (g_tracks[i].entity != 0 && g_tracks[i].item->scorch.item != NULL) Scorch(mod, &g_tracks[i], dt);
     for (int i = 0; i < MAX_TRACKS; i++)
     {
         Track* t = &g_tracks[i];

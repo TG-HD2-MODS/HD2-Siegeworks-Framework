@@ -11,7 +11,7 @@
 #include "hellforge_mod.h"
 #include "hellforge_content.h"
 
-#define WORKS_BUILD 26
+#define WORKS_BUILD 27
 #define MAX_ITEMS 1024
 #define MAX_EDITS 28
 #define MAX_MOUNTS 6
@@ -86,6 +86,7 @@ typedef struct Item
     Ref model;                          /* whose model a part has in place of its base's */
     Ref beams;                          /* the beam it fires in place of its base's */
     int own_row;
+    uint64_t effect_from; char effect_to[80]; int lengthened; /* a beam's: the game's effect its row draws, and our longer copy of it (1: put in, -1: not found) */
     Ref aims_as;
     char beam_from[64];
     int drops_n;
@@ -122,6 +123,7 @@ typedef struct Item
     Solid solids[MAX_SOLIDS]; int solids_n;
     float feeds[4]; int feeds_n;        /* metres, seconds, share of a resupply, how often */
     float armor, slow;                  /* a worn pack: what is left of the damage, and of the sprint */
+    float scorch_every; Ref scorch;     /* a flame's: a fire left every so often where its stream meets the ground */
     char sear_joint[64]; float sear_reach, sear_cos, sear_strength; Ref sear_round; /* sears, flames.c */
     Piece pieces[MAX_PIECES]; int pieces_n, suit_hides, suit_wraps, suit_paths; float suit_on, suit_off, suit_reach, suit_clamp; uint64_t suit_sound; struct { char joint[32]; int piece; } drags[4]; int drags_n; /* suit.c */
     float steady[2];                    /* a booster: what is left of blast damage, and of recoil */
@@ -186,6 +188,7 @@ typedef struct Track
     Item* item;
     int mine;                       /* this machine simulates it */
     int picked; float changing;     /* arms.c */
+    float scorch_wait; int scorch_n;
     int hand_low; uint32_t pitch_unit; int pitch_node, pitch_warn; float pitch_rest[16]; int beam_firing, beam_synced, charge_warned; float beam_last, beam_rose, beam_age, beam_tell; float burn_wait, custom_wait, sear_wait; int sear_told, shot_told; uint32_t aim_unit; int aim_on; float aim_rest[16]; int custom_state, loading; volatile _Atomic int suppressed; int arc_key, arc_pending, arc_no_host, arc_high; float arc_wait; uint32_t arc_seq; float brace; volatile _Atomic int shots; int rounds; int gate_stuck; float gate_age; float beam_run, blink; /* beam.c */
     volatile _Atomic int motion_shots;
     Joint joints[MAX_MOTIONS]; uint32_t motion_unit;

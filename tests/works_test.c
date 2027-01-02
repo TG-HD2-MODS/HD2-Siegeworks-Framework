@@ -872,6 +872,13 @@ static void BeamArm(void)
         poses[51][12] = 0; poses[51][13] = -1.5f; FlamesTick(MOD, .3f); CHECK(burns == before_burns + 1); /* just behind */
         poses[51][12] = 1; poses[51][13] = 8; t->firing_window = 0; FlamesTick(MOD, .3f); CHECK(burns == before_burns + 1);
         enemy = 0;
+        /* and fires are left on the ground where the stream meets it */
+        ((Item*)arm)->scorch_every = 0.3f; ((Item*)arm)->scorch.item = (Item*)ray; /* nothing is hit here, so it is never started */
+        ShotCast was = GunCast; GunCast = TraceShot; ceiling_hit = 0; beam_end = 0; ahead_block = 0; mid_arc_hit = tail_arc_hit = 0;
+        t->scorch_n = 0; t->scorch_wait = 0; t->firing_window = 1; t->motion_age = 0; FlamesTick(MOD, .1f); CHECK(t->scorch_n == 1 && t->scorch_wait > 0);
+        FlamesTick(MOD, .1f); CHECK(t->scorch_n == 1);
+        t->firing_window = 0; FlamesTick(MOD, .5f); CHECK(t->scorch_n == 1);
+        GunCast = was; ((Item*)arm)->scorch_every = 0;
     }
     /* the beam's joint turns to what the crosshair is on, and goes back when that is too far round */
     {
@@ -967,6 +974,7 @@ int main(int argc, char** argv)
     Item* beam = Get("heavy_beam"); /* a number of the file's own in a beam's row outlasts the copy of its base's beam */
     beam->edits[beam->edits_n++] = (Edit){.op = EDIT_SCALE, .field = HF_FIELD(BeamSettings, radius), .name = "BeamSettings.radius", .number = 2};
     CHECK(loader_hooks == 0); code_ready(MOD, HF_EVENT_GAME_LOADED, NULL); CHECK(loader_hooks == 1); /* the longer tank list waits for the game's code */
+    for (int k = 0; k < 8; k++) memcpy((uint8_t*)&beams[k] + 0x28, &(uint64_t){0xEB2FDA73B05495F7ull}, 8); /* the Harvester's effect, as HellForge's copy of that row holds it */
     rows_ready(MOD, HF_EVENT_PROJECTILES_READY, NULL);
     entities_ready(MOD, HF_EVENT_ENTITIES_READY, NULL);
     CHECK(complaints == 0);
@@ -984,6 +992,12 @@ int main(int argc, char** argv)
     }
     CHECK(fabsf(beams[Get("heavy_beam")->id - 31].radius - 2 * beam->radius[0]) < 0.001f);
     CHECK(fabsf(beams[Get("heavy_beam")->id - 31].length - 300) < 0.1f && beams[Get("heavy_beam")->id - 31].damage == Get("heavy_beam_hurt")->id && *(uint32_t*)Record(MOD, Get("heavy_laser")->entity, HfBeamWeapon_INFO, 4) == Get("heavy_beam")->id);
+    { /* a beam whose effect dies early draws our longer copy, and its arm then fires without a restart */
+        const Item* ray = Get("plasma_beam"); const Item* arm = Get("plasma_arm"); uint64_t now;
+        memcpy(&now, (uint8_t*)&beams[ray->id - 31] + 0x28, 8);
+        CHECK(ray->lengthened == 1 && now == Hash(ray->effect_to) && arm->beam_lasts == 0);
+        CHECK(Get("flame_arm")->scorch_every > 0 && Get("flame_arm")->scorch.item == Get("flame_patch"));
+    }
     /* the game loads its data again: nothing is scaled twice */
     {
         const Item* it = Get("howitzer_mech"); const Edit* e = &it->edits[0]; float* v = (float*)((uint8_t*)Record(MOD, it->entity, e->field.component, e->field.layout, 4) + e->field.offset);

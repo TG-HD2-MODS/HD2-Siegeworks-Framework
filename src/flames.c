@@ -168,6 +168,14 @@ static void Sear(HfMod* mod, Track* t, float dt)
         const float chest[3] = {from[0] + d[0], from[1] + d[1], from[2] + d[2]};
         if (SightBlocked(mod, from, chest)) continue; /* something solid is in the way */
         if (hf->apply_status(mod, found[i].entity, HF_STATUS_FIRE, it->sear_strength) == HF_ACT_REQUESTED) burnt++;
+        const uint32_t round = RoundId(it->sear_round);
+        if (round != 0)
+        {
+            /* the line's round carries the damage: from a little way short of them, so it is them it hits */
+            const float way[3] = {d[0] / far, d[1] / far, d[2] / far}, out = fmaxf(far - 3.0f, fminf(far * 0.5f, 1.0f));
+            const float start[3] = {from[0] + way[0] * out, from[1] + way[1] * out, from[2] + way[2] * out};
+            hf->spawn_projectile(mod, round, start, way);
+        }
     }
     if (burnt && t->sear_told < 5) { t->sear_told++; hf->log(mod, "%s: set %d enemies on fire", it->key, burnt); }
 }

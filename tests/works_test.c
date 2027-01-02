@@ -787,9 +787,9 @@ static void BeamArm(void)
     Gear gear = {.mod = "arm_test"};
     char why[256];
     int before = g_item_count, names_before = names_n, records_before = records_n;
-    if (!GearParse(&gear, H "beam ray 5\nown_row\npart arm 5\nbare\naims_as 0x1FA1F596769225C2\n"
-        "beam_from plume\nburns 0xABC plume charging\nsears plume 18 20 40\nbeams @ray\n", why, sizeof why)) { CHECK(0); puts(why); return; }
-    Item *ray = g_items[before], *arm = g_items[before+1];
+    if (!GearParse(&gear, H "round ray_round 13\nbeam ray 5\nown_row\npart arm 5\nbare\naims_as 0x1FA1F596769225C2\n"
+        "beam_from plume\nburns 0xABC plume charging\nsears plume 18 20 40 @ray_round\nbeams @ray\n", why, sizeof why)) { CHECK(0); puts(why); return; }
+    Item *ray = g_items[before+1], *arm = g_items[before+2];
     CHECK(ray->own_row && arm->aims_as.value == 0x1FA1F596769225C2ull && arm->bare_slots == 54);
     CHECK(FireJoint(arm) && !strcmp(FireJoint(arm), "plume"));
     g_gear[0] = gear; g_gear_count = 1; api.add_entity = AddArm;
@@ -835,8 +835,10 @@ static void BeamArm(void)
         CHECK(arm->sear_reach == 18 && arm->sear_strength == 40);
         const float straight[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
         memcpy(poses[50], straight, 64); memcpy(poses[51], straight, 64); poses[51][12] = 1; poses[51][13] = 8;
-        enemy = 51; t->firing_window = 1; t->motion_age = 0; const int before_burns = burns;
+        enemy = 51; t->firing_window = 1; t->motion_age = 0; const int before_burns = burns, before_falls = falls;
         FlamesTick(MOD, .1f); CHECK(burns == before_burns + 1);
+        /* and hit with the round of the line, from a little way short of them, toward them */
+        CHECK(falls == before_falls + 1 && velocity_dir[1] > .9f && launch[1] > 4 && launch[1] < 6);
         FlamesTick(MOD, .1f); CHECK(burns == before_burns + 1); /* four times a second, not every tick */
         poses[51][13] = -8; FlamesTick(MOD, .2f); CHECK(burns == before_burns + 1);
         poses[51][12] = 0; poses[51][13] = -1.5f; FlamesTick(MOD, .3f); CHECK(burns == before_burns + 1); /* just behind */
@@ -859,7 +861,7 @@ static void BeamArm(void)
     g_held = 0; FlamesOff(MOD, t); *t = (Track){0}; Remove(50);
     beams[0] = (HfBeamSettings){0}; n_beam = n_part = n_head = 0;
     names_n = names_before; records_n = records_before;
-    free(ray); free(arm); g_item_count = before;
+    free(g_items[before]); free(ray); free(arm); g_item_count = before;
 }
 
 int main(int argc, char** argv)

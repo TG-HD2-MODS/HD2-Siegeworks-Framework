@@ -370,7 +370,8 @@ static int Property(Line* l, Item* it)
     if (IS("sears", ENTITIES))
     {
         float degrees;
-        if (WRONG || l->n != 5 || it->sear_reach > 0.0f) return Refuse(l, "expected one line: sears JOINT METRES DEGREES STRENGTH on", it->key);
+        if (WRONG || (l->n != 5 && l->n != 6) || it->sear_reach > 0.0f) return Refuse(l, "expected one line: sears JOINT METRES DEGREES STRENGTH [ROUND] on", it->key);
+        if (l->n == 6 && !Reference(l, 5, "PROJECTILE", &it->sear_round)) return 0;
         if (!Text(l, 1, it->sear_joint, sizeof it->sear_joint) || !Floats(l, 2, 1, 2, 60, &it->sear_reach) || !Floats(l, 3, 1, 1, 180, &degrees) || !Floats(l, 4, 1, 1, 1000, &it->sear_strength)) return 0;
         it->sear_cos = cosf(degrees * 0.0174532925f);
         return 1;

@@ -184,6 +184,12 @@ static void Reaching(void)
     float more[3];
     CHECK(SuitReachStep(&r, again, world, way, 0.04f, more) && !memcmp(more, to, sizeof to)); /* kept: not added twice */
     CHECK(!SuitReachStep(&r, local, world, way, 0.04f, more) && !memcmp(more, to, sizeof to)); /* put back by the game: again */
+    float back[3];
+    memcpy(again + 9, r.wrote, sizeof r.wrote);
+    CHECK(SuitReachBack(&r, again, back) && !memcmp(back, local + 9, sizeof back) && !r.on); /* off: where it was */
+    CHECK(!SuitReachBack(&r, again, back)); /* nothing left to undo */
+    r.on = 1; again[11] += 1;
+    CHECK(!SuitReachBack(&r, again, back) && !r.on); /* the game moved it since: leave it */
 }
 
 int main(void)

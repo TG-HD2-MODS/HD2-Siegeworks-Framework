@@ -174,7 +174,7 @@ static void Sear(HfMod* mod, Track* t, float dt)
             /* the line's round carries the damage: from a little way short of them, so it is them it hits */
             const float way[3] = {d[0] / far, d[1] / far, d[2] / far}, out = fmaxf(far - 3.0f, fminf(far * 0.5f, 1.0f));
             const float start[3] = {from[0] + way[0] * out, from[1] + way[1] * out, from[2] + way[2] * out};
-            hf->spawn_projectile(mod, round, start, way);
+            if (hf->spawn_projectile(mod, round, start, way) != HF_ACT_REQUESTED && t->shot_told < 3) { t->shot_told++; hf->log(mod, "%s: the fire's damage round was refused", it->key); }
         }
     }
     if (burnt && t->sear_told < 5) { t->sear_told++; hf->log(mod, "%s: set %d enemies on fire", it->key, burnt); }

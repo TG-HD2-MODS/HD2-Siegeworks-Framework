@@ -186,7 +186,7 @@ typedef struct Track
     Item* item;
     int mine;                       /* this machine simulates it */
     int picked; float changing;     /* arms.c */
-    int hand_low; uint32_t pitch_unit; int pitch_node, pitch_warn; float pitch_rest[16]; int beam_firing, beam_synced, charge_warned; float beam_last, beam_rose, beam_age, beam_tell; float burn_wait, custom_wait, sear_wait; int sear_told; uint32_t aim_unit; int aim_on; float aim_rest[16]; int custom_state, loading; volatile _Atomic int suppressed; int arc_key, arc_pending, arc_no_host, arc_high; float arc_wait; uint32_t arc_seq; float brace; volatile _Atomic int shots; int rounds; int gate_stuck; float gate_age; /* beam.c */
+    int hand_low; uint32_t pitch_unit; int pitch_node, pitch_warn; float pitch_rest[16]; int beam_firing, beam_synced, charge_warned; float beam_last, beam_rose, beam_age, beam_tell; float burn_wait, custom_wait, sear_wait; int sear_told, shot_told; uint32_t aim_unit; int aim_on; float aim_rest[16]; int custom_state, loading; volatile _Atomic int suppressed; int arc_key, arc_pending, arc_no_host, arc_high; float arc_wait; uint32_t arc_seq; float brace; volatile _Atomic int shots; int rounds; int gate_stuck; float gate_age; /* beam.c */
     volatile _Atomic int motion_shots;
     Joint joints[MAX_MOTIONS]; uint32_t motion_unit;
     float motion_age, firing_window, refresh, reload_time, unit_retry; int retry;
@@ -312,6 +312,8 @@ uint32_t SuitWearer(uint32_t pack, uint32_t* unit);
 typedef struct SuitReach { float base[3], wrote[3]; int on; } SuitReach;
 /* `to`: where to put a joint (its local place) so that it stands `d` further along `way`; 1 if our last write was still there. */
 int SuitReachStep(SuitReach* r, const float local[15], const float world[16], const float way[3], float d, float to[3]);
+/* 1 and `to`: where the joint was, if our last write is still there. Either way it is forgotten. */
+int SuitReachBack(SuitReach* r, const float local[15], float to[3]);
 void SuitWrap(const float fold[12], const float place[12], const float joint[3], const float up[3], const float forward[3], int side, float s, float out[12]);
 int SuitPath(const float fold[12], const float moved[12], const float worn[12], const float* vias, int n, float s, float was[4], const float* under, float* own, float out[12]);
 int SuitBlend(const float a[12], const float b[12], const float* past, float s, float was[4], float out[12]);

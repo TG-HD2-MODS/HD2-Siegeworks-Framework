@@ -628,49 +628,72 @@ int SuitReachStep(SuitReach* r, const float local[15], const float world[16], co
     return kept;
 }
 
+int SuitReachBack(SuitReach* r, const float local[15], float to[3])
+{
+    const int ours = r->on && fabsf(local[9] - r->wrote[0]) < 1e-5f && fabsf(local[10] - r->wrote[1]) < 1e-5f && fabsf(local[11] - r->wrote[2]) < 1e-5f;
+    if (ours) memcpy(to, r->base, sizeof r->base);
+    r->on = 0;
+    return ours;
+}
+
+static const char* const kShoulders[2] = {"l_shoulder", "r_shoulder"};
+
+/* Put the shoulders we moved back, on whichever body we moved them. */
+static void Unreach(HfMod* mod, Slot* s)
+{
+    HfFn_UnitFromHandle find = hf_fn_UnitFromHandle(mod);
+    HfFn_UnitHasNode has = hf_fn_UnitHasNode(mod);
+    HfFn_UnitNode node = hf_fn_UnitNode(mod);
+    HfFn_UnitLocalPose local = hf_fn_UnitLocalPose(mod);
+    HfFn_UnitSetLocalPosition move = hf_fn_UnitSetLocalPosition(mod);
+    const uint32_t body = s->reached;
+    s->reached = 0;
+    for (int i = 0; i < 2; i++)
+    {
+        float to[3];
+        if (s->reach[i].on && body && find && has && node && local && move && find(body) != NULL && has(body, JointId(mod, kShoulders[i])))
+        {
+            const int n = (int)node(body, JointId(mod, kShoulders[i]));
+            const float* l = local(body, n);
+            if (l != NULL && SuitReachBack(&s->reach[i], l, to)) move(body, n, to);
+        }
+        s->reach[i].on = 0;
+    }
+}
+
 /* suit_reach: while the suit is closed, this player's arms stand a little further forward, so a held gun clears the chest. Both
  * shoulders move alike, so the hand on the gun stays on it. Whether the game's animation leaves it there is logged once. */
 static void Reach(HfMod* mod, Slot* s)
 {
-    static const char* const joints[2] = {"l_shoulder", "r_shoulder"};
     HfFn_UnitFromHandle find = hf_fn_UnitFromHandle(mod);
     HfFn_UnitHasNode has = hf_fn_UnitHasNode(mod);
     HfFn_UnitNode node = hf_fn_UnitNode(mod);
     HfFn_UnitLocalPose local = hf_fn_UnitLocalPose(mod);
     HfFn_UnitWorldPose world = hf_fn_UnitWorldPose(mod);
     HfFn_UnitSetLocalPosition move = hf_fn_UnitSetLocalPosition(mod);
-    const int active = s->worn && s->local && s->wearer == g_body && s->closed >= 1.0f;
     if (!find || !has || !node || !local || !world || !move) return;
-    const uint32_t body = active ? s->body : s->reached;
-    if (body == 0 || find(body) == NULL) { s->reached = 0; s->reach[0].on = s->reach[1].on = 0; return; }
-    if (body != s->reached) s->reach[0].on = s->reach[1].on = 0;
-    float way[3] = {0};
-    const float* root = world(body, 0);
+    const uint32_t body = s->body;
+    const float* root = s->worn && s->local && s->wearer == g_body && s->closed >= 1.0f && body && find(body) != NULL ? world(body, 0) : NULL;
     const float flat = root ? hypotf(root[4], root[5]) : 0.0f;
-    if (active && flat < 0.5f) return;
-    if (active) { way[0] = root[4] / flat; way[1] = root[5] / flat; }
+    if (flat < 0.5f || (s->reached && s->reached != body)) Unreach(mod, s); /* off, lying flat, or another body */
+    if (flat < 0.5f) return;
+    const float way[3] = {root[4] / flat, root[5] / flat, 0.0f};
+    int moved = 0, kept = 1;
     for (int i = 0; i < 2; i++)
     {
-        const uint32_t id = JointId(mod, joints[i]);
+        const uint32_t id = JointId(mod, kShoulders[i]);
         if (!has(body, id)) continue;
         const int n = (int)node(body, id);
         const float *l = local(body, n), *w = world(body, n);
         if (l == NULL || w == NULL) continue;
         float to[3];
-        if (active)
-        {
-            const int kept = SuitReachStep(&s->reach[i], l, w, way, s->item->suit_reach, to);
-            move(body, n, to);
-            if (s->reach_ticks < 200) { s->reach_ticks++; s->reach_kept += kept; }
-        }
-        else if (s->reach[i].on)
-        {
-            /* the suit came off: back where it was, if our write is still there */
-            if (fabsf(l[9] - s->reach[i].wrote[0]) < 1e-5f && fabsf(l[10] - s->reach[i].wrote[1]) < 1e-5f) move(body, n, s->reach[i].base);
-            s->reach[i].on = 0;
-        }
+        kept &= SuitReachStep(&s->reach[i], l, w, way, s->item->suit_reach, to);
+        move(body, n, to);
+        moved = 1;
     }
-    s->reached = active ? body : 0;
+    s->mod = mod;
+    s->reached = body;
+    if (moved && s->reach_ticks < 200) { s->reach_ticks++; s->reach_kept += kept; }
     if (s->reach_ticks == 200) { s->reach_ticks = 201; HF_API(mod)->log(mod, "%s: arms held forward, the game kept it on %d of 200", s->item->key, s->reach_kept); }
 }
 
@@ -685,7 +708,7 @@ void SuitsTick(HfMod* mod, float dt)
         Slot* s = &g_slots[i];
         if (s->entity == 0) continue;
         const Track* t = TrackOf(s->entity);
-        if (t == NULL || t->item != s->item || (s->item->suit_hides && !t->unit)) { ShowBody(s); s->entity = 0; continue; }
+        if (t == NULL || t->item != s->item || (s->item->suit_hides && !t->unit)) { Unreach(mod, s); ShowBody(s); s->entity = 0; continue; }
         const int open = s->closed <= 0.0f, shut = s->closed >= 1.0f;
         if (s->said == 0 && s->worn && !open) { s->said = 1; Clank(mod, s, 0); HF_API(mod)->log(mod, "%s: closes around %u%s", t->item->key, s->wearer, s->local ? ", you" : ""); }
         else if (s->said == 1 && shut) { s->said = 2; Clank(mod, s, 1); HF_API(mod)->log(mod, "%s: closed", t->item->key); }
@@ -704,7 +727,7 @@ void SuitsTick(HfMod* mod, float dt)
             if (who == 0) continue; /* it stands as it was made: folded */
             for (int k = 0; k < SUITS && s == NULL; k++) if (g_slots[k].entity == 0) s = &g_slots[k];
             if (s == NULL) continue;
-            s->item = t->item; s->closed = 0.0f; s->said = s->refused = 0;
+            s->item = t->item; s->closed = 0.0f; s->said = s->refused = 0; s->reached = 0; s->reach_ticks = s->reach_kept = 0; s->reach[0].on = s->reach[1].on = 0;
         }
         s->unit = t->unit; s->body = who != 0 ? unit : 0; s->local = who != 0 && who == g_body; s->wearer = who;
         s->worn = who != 0 && unit != 0;
@@ -721,6 +744,7 @@ void SuitsClear(void)
 {
     for (int i = 0; i < SUITS; i++)
     {
+        if (g_slots[i].reached) Unreach(g_slots[i].mod, &g_slots[i]);
         ShowBody(&g_slots[i]);
         g_slots[i].entity = 0;
     }

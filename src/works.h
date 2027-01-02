@@ -186,7 +186,7 @@ typedef struct Track
     Item* item;
     int mine;                       /* this machine simulates it */
     int picked; float changing;     /* arms.c */
-    int hand_low; uint32_t pitch_unit; int pitch_node, pitch_warn; float pitch_rest[16]; int beam_firing, beam_synced, charge_warned; float beam_last, beam_rose, beam_age, beam_tell; float burn_wait, custom_wait, sear_wait; int sear_told; uint32_t aim_unit; float aim_rest[16]; int custom_state, loading; volatile _Atomic int suppressed; int arc_key, arc_pending, arc_no_host, arc_high; float arc_wait; uint32_t arc_seq; float brace; volatile _Atomic int shots; int rounds; int gate_stuck; float gate_age; /* beam.c */
+    int hand_low; uint32_t pitch_unit; int pitch_node, pitch_warn; float pitch_rest[16]; int beam_firing, beam_synced, charge_warned; float beam_last, beam_rose, beam_age, beam_tell; float burn_wait, custom_wait, sear_wait; int sear_told; uint32_t aim_unit; int aim_on; float aim_rest[16]; int custom_state, loading; volatile _Atomic int suppressed; int arc_key, arc_pending, arc_no_host, arc_high; float arc_wait; uint32_t arc_seq; float brace; volatile _Atomic int shots; int rounds; int gate_stuck; float gate_age; /* beam.c */
     volatile _Atomic int motion_shots;
     Joint joints[MAX_MOTIONS]; uint32_t motion_unit;
     float motion_age, firing_window, refresh, reload_time, unit_retry; int retry;

@@ -164,7 +164,7 @@ static void Sear(HfMod* mod, Track* t, float dt)
         const float d[3] = {found[i].position[0] - from[0], found[i].position[1] - from[1], found[i].position[2] + 1.0f - from[2]};
         const float flat = hypotf(d[0], d[1]), far = hypotf(flat, d[2]);
         if (found[i].health <= 0 || far < 0.5f || fabsf(d[2]) > 6.0f) continue;
-        if (flat > 2.0f && (d[0] * pose[4] + d[1] * pose[5]) / (flat * ahead) < it->sear_cos) continue;
+        if ((d[0] * pose[4] + d[1] * pose[5]) / (fmaxf(flat, 0.01f) * ahead) < (flat > 2.0f ? it->sear_cos : 0.0f)) continue; /* close up: anything not behind */
         const float chest[3] = {from[0] + d[0], from[1] + d[1], from[2] + d[2]};
         if (SightBlocked(mod, from, chest)) continue; /* something solid is in the way */
         if (hf->apply_status(mod, found[i].entity, HF_STATUS_FIRE, it->sear_strength) == HF_ACT_REQUESTED) burnt++;

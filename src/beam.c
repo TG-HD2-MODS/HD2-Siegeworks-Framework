@@ -96,6 +96,17 @@ void BeamHeard(HfMod* mod, uint32_t network, int firing, float heat)
  * So the joint the beam starts at is turned, every tick, to what the crosshair is on. */
 #define AIM_REACH 300.0f
 #define AIM_MOST 0.35f /* radians. Further off than this, the arm is still swinging round and is left as it is */
+/* The joint as it was built: when the crosshair is too far round, and when nobody sits in the mech. */
+static void BeamRest(HfMod* mod, Track* t)
+{
+    HfFn_UnitFromHandle alive = hf_fn_UnitFromHandle(mod);
+    HfFn_UnitNode node = hf_fn_UnitNode(mod);
+    HfFn_UnitSetLocalPose place = hf_fn_UnitSetLocalPose(mod);
+    if (!t->aim_on || t->aim_unit != t->unit || !alive || !node || !place || !t->unit || !alive(t->unit)) return;
+    place(t->unit, node(t->unit, JointId(mod, t->item->beam_from)), t->aim_rest);
+    t->aim_on = 0; t->moved = 1; UnitsApply(mod);
+}
+
 void BeamAim(HfMod* mod, Track* t)
 {
     HfFn_UnitFromHandle alive = hf_fn_UnitFromHandle(mod);
@@ -125,7 +136,7 @@ void BeamAim(HfMod* mod, Track* t)
     for (int k = 0; k < 3; k++) { f[k] /= sqrtf(lf); d[k] /= sqrtf(ld); }
     float a[3] = {f[1] * d[2] - f[2] * d[1], f[2] * d[0] - f[0] * d[2], f[0] * d[1] - f[1] * d[0]};
     const float s = sqrtf(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]), c = f[0] * d[0] + f[1] * d[1] + f[2] * d[2];
-    if (atan2f(s, c) >= AIM_MOST) { place(t->unit, n, t->aim_rest); UnitsApply(mod); return; } /* back to how it was built, so an old correction can't keep it off */
+    if (atan2f(s, c) >= AIM_MOST) { BeamRest(mod, t); return; }
     if (!(s > 0.0005f)) return;
     for (int k = 0; k < 3; k++) a[k] /= s;
     memcpy(goal, before, sizeof goal);
@@ -136,7 +147,13 @@ void BeamAim(HfMod* mod, Track* t)
         const float cross[3] = {a[1] * v[2] - a[2] * v[1], a[2] * v[0] - a[0] * v[2], a[0] * v[1] - a[1] * v[0]};
         for (int k = 0; k < 3; k++) goal[r + k] = v[k] * c + cross[k] * s + a[k] * dot * (1.0f - c);
     }
-    if (MuzzlePose(goal, before, was, out)) { place(t->unit, n, out); UnitsApply(mod); }
+    if (!MuzzlePose(goal, before, was, out)) return;
+    /* nor may the corrections of many ticks add up to more than that from how the joint was built */
+    float turned = 0.0f, a2 = 0.0f, b2 = 0.0f;
+    for (int k = 0; k < 3; k++) { turned += out[3 + k] * t->aim_rest[3 + k]; a2 += out[3 + k] * out[3 + k]; b2 += t->aim_rest[3 + k] * t->aim_rest[3 + k]; }
+    if (turned < cosf(AIM_MOST) * sqrtf(a2 * b2)) { BeamRest(mod, t); return; }
+    place(t->unit, n, out);
+    t->aim_on = 1; t->moved = 1; UnitsApply(mod);
 }
 
 void BeamTick(HfMod* mod, Track* t, float dt)
@@ -153,7 +170,7 @@ void BeamTick(HfMod* mod, Track* t, float dt)
         return;
     }
     if (held) t->beam_synced = 0;
-    if (held && t->carrier && it->beam_from[0]) BeamAim(mod, t);
+    if (t->carrier && it->beam_from[0]) { if (held) BeamAim(mod, t); else BeamRest(mod, t); }
     Gauge value = {0};
     Gauge* row = held || t->heat_lock > 0 ? HeatRow(mod,t,&value) : NULL;
     t->beam_rose = row && value.heat > t->beam_last ? 0.25f : fmaxf(0.0f, t->beam_rose - dt);

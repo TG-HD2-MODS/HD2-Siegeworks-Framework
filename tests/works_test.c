@@ -839,7 +839,8 @@ static void BeamArm(void)
         FlamesTick(MOD, .1f); CHECK(burns == before_burns + 1);
         FlamesTick(MOD, .1f); CHECK(burns == before_burns + 1); /* four times a second, not every tick */
         poses[51][13] = -8; FlamesTick(MOD, .2f); CHECK(burns == before_burns + 1);
-        poses[51][13] = 8; t->firing_window = 0; FlamesTick(MOD, .3f); CHECK(burns == before_burns + 1);
+        poses[51][12] = 0; poses[51][13] = -1.5f; FlamesTick(MOD, .3f); CHECK(burns == before_burns + 1); /* just behind */
+        poses[51][12] = 1; poses[51][13] = 8; t->firing_window = 0; FlamesTick(MOD, .3f); CHECK(burns == before_burns + 1);
         enemy = 0;
     }
     /* the beam's joint turns to what the crosshair is on, and goes back when that is too far round */
@@ -851,7 +852,8 @@ static void BeamArm(void)
         memcpy(world + 0x230920, view, sizeof view);
         BeamAim(MOD, t); CHECK(j->writes == 1 && j->pose[3] > .07f && j->pose[3] < .13f && j->pose[4] > .98f);
         view[4] = 1; view[5] = 0; memcpy(world + 0x230920, view, sizeof view);
-        BeamAim(MOD, t); CHECK(j->writes == 2 && fabsf(j->pose[3]) < 1e-4f);
+        CHECK(t->moved == 0 && t->aim_on);
+        BeamAim(MOD, t); CHECK(j->writes == 2 && fabsf(j->pose[3]) < 1e-4f && !t->aim_on);
         memset(world + 0x230920, 0, sizeof view);
     }
     g_held = 0; FlamesOff(MOD, t); *t = (Track){0}; Remove(50);

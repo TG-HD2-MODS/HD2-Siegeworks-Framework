@@ -170,8 +170,24 @@ static void TestPath(void)
     }
 }
 
-int main(void)
+/* suit_reach: a joint goes `d` along the world's way `way`, whatever its parent's turn, once however often it is asked */
+static void Reaching(void)
 {
+    /* the joint is turned a quarter about up in its parent, the parent a quarter about up in the world */
+    const float local[15] = {0, 1, 0, -1, 0, 0, 0, 0, 1, 2, 3, 4, 1, 1, 1}, world[16] = {-1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 9, 9, 9, 1}, way[3] = {0, 1, 0};
+    SuitReach r = {0};
+    float to[3], again[15];
+    CHECK(!SuitReachStep(&r, local, world, way, 0.04f, to)); /* fresh: nothing of ours to have kept */
+    /* the parent's right is the world's forward here: +x of the parent */
+    CHECK(fabsf(to[0] - 2.04f) < 1e-5f && fabsf(to[1] - 3) < 1e-5f && fabsf(to[2] - 4) < 1e-5f);
+    memcpy(again, local, sizeof again); memcpy(again + 9, to, sizeof to);
+    float more[3];
+    CHECK(SuitReachStep(&r, again, world, way, 0.04f, more) && !memcmp(more, to, sizeof to)); /* kept: not added twice */
+    CHECK(!SuitReachStep(&r, local, world, way, 0.04f, more) && !memcmp(more, to, sizeof to)); /* put back by the game: again */
+}
+
+int main(void)
+{ Reaching();
     TestWrap();
     TestPath();
     api.version = 23; api.size = sizeof api; api.function = Function; api.log = Log; api.get_live = Live; api.find_entities = Query; api.spawn_projectile = Fire; object.hf = &api;

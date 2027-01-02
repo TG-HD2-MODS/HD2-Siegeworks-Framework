@@ -102,6 +102,7 @@ A field is a record and its field, such as `WeaponMagazine.capacity`. The third 
 | `solid X Y Z WIDE DEEP HIGH TURN` | a solid box, in metres from its middle, put up once it stands still |
 | `armor SHARE`, `slow SHARE` | for a backpack: what is left of the damage and of the sprint |
 | `suit SECONDS_ON SECONDS_OFF [SOUND_WEAPON]` | a backpack that unfolds into armor over the whole body when it is put on, and folds back when it comes off. See "A suit" below. SOUND_WEAPON: the weapon whose draw and holster sounds it makes |
+| `suit_reach METRES` | while the suit is closed, both of its wearer's shoulders stand this far (`0.01` to `0.15`) further forward, so a held gun clears a thick chest. Only this player's own. Not seen in the game: its animation may put them back, which the log tells |
 | `suit_hides` | With `suit_piece`, hide the wearer only while the suit is fully closed. The wearer reappears as soon as the suit starts folding back. |
 | `suit_paths` | each piece goes from its `suit_` joint (stowed) past its `via_` and `via2_` joints, if the model has them, to its `worn_` joint. The via joints are placed like the worn ones, in the bind pose. |
 | `suit_wraps` | Optional on a part with `suit_piece`. Takes no arguments. All pieces slide out of the pack and wrap around the wearer in the usual ORDER. |

@@ -45,6 +45,7 @@ typedef struct Slot
     uint32_t wearer, hidden;
     int said, refused;
     float since, hide_clock;
+    SuitReach reach[2]; uint32_t reached; int reach_ticks, reach_kept;
     HfMod* mod; /* for SuitsClear, which has no mod argument */
 } Slot;
 static Slot g_slots[SUITS];
@@ -616,6 +617,63 @@ static void BodyVisibility(HfMod* mod, Slot* s, float dt)
     s->hide_clock = 1.0f; /* the game may show it again */
 }
 
+int SuitReachStep(SuitReach* r, const float local[15], const float world[16], const float way[3], float d, float to[3])
+{
+    const int kept = r->on && fabsf(local[9] - r->wrote[0]) < 1e-5f && fabsf(local[10] - r->wrote[1]) < 1e-5f && fabsf(local[11] - r->wrote[2]) < 1e-5f;
+    if (!kept) memcpy(r->base, local + 9, sizeof r->base);
+    float in[3]; /* the way in the joint's own frame, then in its parent's */
+    for (int m = 0; m < 3; m++) in[m] = world[4 * m] * way[0] + world[4 * m + 1] * way[1] + world[4 * m + 2] * way[2];
+    for (int i = 0; i < 3; i++) to[i] = r->wrote[i] = r->base[i] + d * (local[i] * in[0] + local[3 + i] * in[1] + local[6 + i] * in[2]);
+    r->on = 1;
+    return kept;
+}
+
+/* suit_reach: while the suit is closed, this player's arms stand a little further forward, so a held gun clears the chest. Both
+ * shoulders move alike, so the hand on the gun stays on it. Whether the game's animation leaves it there is logged once. */
+static void Reach(HfMod* mod, Slot* s)
+{
+    static const char* const joints[2] = {"l_shoulder", "r_shoulder"};
+    HfFn_UnitFromHandle find = hf_fn_UnitFromHandle(mod);
+    HfFn_UnitHasNode has = hf_fn_UnitHasNode(mod);
+    HfFn_UnitNode node = hf_fn_UnitNode(mod);
+    HfFn_UnitLocalPose local = hf_fn_UnitLocalPose(mod);
+    HfFn_UnitWorldPose world = hf_fn_UnitWorldPose(mod);
+    HfFn_UnitSetLocalPosition move = hf_fn_UnitSetLocalPosition(mod);
+    const int active = s->worn && s->local && s->wearer == g_body && s->closed >= 1.0f;
+    if (!find || !has || !node || !local || !world || !move) return;
+    const uint32_t body = active ? s->body : s->reached;
+    if (body == 0 || find(body) == NULL) { s->reached = 0; s->reach[0].on = s->reach[1].on = 0; return; }
+    if (body != s->reached) s->reach[0].on = s->reach[1].on = 0;
+    float way[3] = {0};
+    const float* root = world(body, 0);
+    const float flat = root ? hypotf(root[4], root[5]) : 0.0f;
+    if (active && flat < 0.5f) return;
+    if (active) { way[0] = root[4] / flat; way[1] = root[5] / flat; }
+    for (int i = 0; i < 2; i++)
+    {
+        const uint32_t id = JointId(mod, joints[i]);
+        if (!has(body, id)) continue;
+        const int n = (int)node(body, id);
+        const float *l = local(body, n), *w = world(body, n);
+        if (l == NULL || w == NULL) continue;
+        float to[3];
+        if (active)
+        {
+            const int kept = SuitReachStep(&s->reach[i], l, w, way, s->item->suit_reach, to);
+            move(body, n, to);
+            if (s->reach_ticks < 200) { s->reach_ticks++; s->reach_kept += kept; }
+        }
+        else if (s->reach[i].on)
+        {
+            /* the suit came off: back where it was, if our write is still there */
+            if (fabsf(l[9] - s->reach[i].wrote[0]) < 1e-5f && fabsf(l[10] - s->reach[i].wrote[1]) < 1e-5f) move(body, n, s->reach[i].base);
+            s->reach[i].on = 0;
+        }
+    }
+    s->reached = active ? body : 0;
+    if (s->reach_ticks == 200) { s->reach_ticks = 201; HF_API(mod)->log(mod, "%s: arms held forward, the game kept it on %d of 200", s->item->key, s->reach_kept); }
+}
+
 void SuitsTick(HfMod* mod, float dt)
 {
     static float clock;
@@ -656,6 +714,7 @@ void SuitsTick(HfMod* mod, float dt)
     {
         Slot* s = &g_slots[i];
         if (s->entity && s->item->suit_hides) BodyVisibility(mod, s, dt);
+        if (s->entity && s->item->suit_reach > 0.0f) Reach(mod, s);
     }
 }
 void SuitsClear(void)

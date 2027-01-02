@@ -123,7 +123,7 @@ typedef struct Item
     float feeds[4]; int feeds_n;        /* metres, seconds, share of a resupply, how often */
     float armor, slow;                  /* a worn pack: what is left of the damage, and of the sprint */
     char sear_joint[64]; float sear_reach, sear_cos, sear_strength; Ref sear_round; /* sears, flames.c */
-    Piece pieces[MAX_PIECES]; int pieces_n, suit_hides, suit_wraps, suit_paths; float suit_on, suit_off; uint64_t suit_sound; struct { char joint[32]; int piece; } drags[4]; int drags_n; /* suit.c */
+    Piece pieces[MAX_PIECES]; int pieces_n, suit_hides, suit_wraps, suit_paths; float suit_on, suit_off, suit_reach; uint64_t suit_sound; struct { char joint[32]; int piece; } drags[4]; int drags_n; /* suit.c */
     float steady[2];                    /* a booster: what is left of blast damage, and of recoil */
     float warn; char warning[64];
     Stage stages[MAX_STAGES]; int stages_n; int sticks; Ref after;
@@ -309,6 +309,9 @@ void SuitsDraw(HfMod* mod);         /* in the step that draws */
 void SuitsClear(void);
 float SuitClosed(uint32_t pack);    /* 0 to 1 */
 uint32_t SuitWearer(uint32_t pack, uint32_t* unit);
+typedef struct SuitReach { float base[3], wrote[3]; int on; } SuitReach;
+/* `to`: where to put a joint (its local place) so that it stands `d` further along `way`; 1 if our last write was still there. */
+int SuitReachStep(SuitReach* r, const float local[15], const float world[16], const float way[3], float d, float to[3]);
 void SuitWrap(const float fold[12], const float place[12], const float joint[3], const float up[3], const float forward[3], int side, float s, float out[12]);
 int SuitPath(const float fold[12], const float moved[12], const float worn[12], const float* vias, int n, float s, float was[4], const float* under, float* own, float out[12]);
 int SuitBlend(const float a[12], const float b[12], const float* past, float s, float was[4], float out[12]);

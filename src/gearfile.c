@@ -591,6 +591,7 @@ static int Property(Line* l, Item* it)
         return 1;
     }
     if (IS("suit_hides", OF(K_PART))) { if (WRONG) return 0; return l->n == 1 ? (it->suit_hides = 1) : Refuse(l, "no words follow", w); }
+    if (IS("suit_reach", OF(K_PART))) return !WRONG && l->n == 2 && Floats(l, 1, 1, 0.01, 0.15, &it->suit_reach);
     if (IS("suit_wraps", OF(K_PART))) { if (WRONG) return 0; return l->n == 1 ? (it->suit_wraps = 1) : Refuse(l, "no words follow", w); }
     if (IS("suit_paths", OF(K_PART))) { if (WRONG) return 0; return l->n == 1 ? (it->suit_paths = 1) : Refuse(l, "no words follow", w); }
     if (IS("suit_piece", OF(K_PART)))

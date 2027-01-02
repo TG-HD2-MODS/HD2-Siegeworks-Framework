@@ -314,6 +314,9 @@ typedef struct SuitReach { float base[3], wrote[3]; int on; } SuitReach;
 int SuitReachStep(SuitReach* r, const float local[15], const float world[16], const float way[3], float d, float to[3]);
 /* 1 and `to`: where the joint was, if our last write is still there. Either way it is forgotten. */
 int SuitReachBack(SuitReach* r, const float local[15], float to[3]);
+#define SUIT_PIECES 20
+/* The units of the armor and accessories a Helldiver wears, but the cape; 0 if they cannot be told. */
+int SuitPieceUnits(HfMod* mod, uint32_t entity, uint32_t out[SUIT_PIECES]);
 void SuitWrap(const float fold[12], const float place[12], const float joint[3], const float up[3], const float forward[3], int side, float s, float out[12]);
 int SuitPath(const float fold[12], const float moved[12], const float worn[12], const float* vias, int n, float s, float was[4], const float* under, float* own, const float* loose, float clamp, float out[12]);
 int SuitBlend(const float a[12], const float b[12], const float* past, float s, float was[4], float out[12]);

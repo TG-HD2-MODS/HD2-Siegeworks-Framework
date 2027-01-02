@@ -43,6 +43,7 @@ typedef struct Slot
     _Atomic float closed;
     const Item* item;
     uint32_t wearer, hidden;
+    uint32_t stripped[SUIT_PIECES]; int stripped_n, said_pieces; float strip_clock; /* the wearer's armor pieces we hid */
     int said, refused;
     float since, hide_clock;
     SuitReach reach[2]; uint32_t reached; int reach_ticks, reach_kept;
@@ -604,8 +605,61 @@ static void Clank(HfMod* mod, const Slot* s, int away)
 }
 
 /* Keep the handle we hid even when the pack changes hands. */
+/* Where the game keeps what a Helldiver wears (AvatarManager, game.dll+0x3326D20; the layout as in HellForge's own example
+ * Match Your Colors, 0BSD, build 25480438): a descriptor per avatar at +0x110 (+8 its entity), and per avatar a record with
+ * three rows of ten units: armor, undergarment, accessories; slot 0 the helmet, 1 the cape. */
+#define AV_DESCRIPTORS 0x110
+#define AV_RECORDS 0x546A70
+#define AV_RECORD 440
+#define AV_UNITS 220
+int SuitPieceUnits(HfMod* mod, uint32_t entity, uint32_t out[SUIT_PIECES])
+{
+    const HfApi* hf = HF_API(mod);
+    if (entity == 0 || hf->size < offsetof(HfApi, global) + sizeof(void*) || !hf->global || !hf->read) return 0;
+    const uintptr_t manager = (uintptr_t)hf_global_AvatarManager(mod);
+    if (manager == 0) return 0;
+    for (int i = 0; i < 8; i++)
+    {
+        uintptr_t descriptor = 0;
+        uint32_t who = 0, units[3][10];
+        int n = 0;
+        if (hf->read(manager + AV_DESCRIPTORS + 8 * (uintptr_t)i, &descriptor, sizeof descriptor) != 0 || descriptor == 0) continue;
+        if (hf->read(descriptor + 8, &who, 4) != 0 || who != entity) continue;
+        if (hf->read(manager + AV_RECORDS + (uintptr_t)AV_RECORD * i + AV_UNITS, units, sizeof units) != 0) return 0;
+        for (int row = 0; row < 3; row += 2) /* the undergarment stays: the bare hands are in it */
+            for (int k = 0; k < 10; k++)
+                if (k != 1 && units[row][k] != 0 && units[row][k] != 0xFFFFFFFFu) out[n++] = units[row][k];
+        return n;
+    }
+    return 0;
+}
+
+static void ShowPieces(Slot* s)
+{
+    if (!s->stripped_n) return;
+    HfFn_UnitFromHandle find = hf_fn_UnitFromHandle(s->mod);
+    HfFn_UnitSetUnitVisibility show = hf_fn_UnitSetUnitVisibility(s->mod);
+    for (int i = 0; i < s->stripped_n; i++) if (find && show && find(s->stripped[i]) != NULL) show(s->stripped[i], 1, 1);
+    s->stripped_n = 0;
+}
+
+static void HidePieces(HfMod* mod, Slot* s)
+{
+    s->mod = mod;
+    HfFn_UnitFromHandle find = hf_fn_UnitFromHandle(mod);
+    HfFn_UnitSetUnitVisibility show = hf_fn_UnitSetUnitVisibility(mod);
+    uint32_t units[SUIT_PIECES];
+    int n = SuitPieceUnits(mod, s->wearer, units), hid = 0;
+    if (!find || !show) return;
+    if (s->stripped_n && (n != s->stripped_n || memcmp(units, s->stripped, (size_t)n * 4))) ShowPieces(s); /* changed clothes */
+    for (int i = 0; i < n; i++) if (find(units[i]) != NULL) { show(units[i], 0, 1); s->stripped[i] = units[i]; hid++; } else s->stripped[i] = 0;
+    if (!s->stripped_n && !s->said_pieces) { s->said_pieces = 1; HF_API(mod)->log(mod, "%s: hid %d pieces of what %u wears", s->item->key, hid, s->wearer); }
+    s->stripped_n = n;
+}
+
 static void ShowBody(Slot* s)
 {
+    ShowPieces(s);
     if (!s->hidden) return;
     HfMod* mod = s->mod;
     HfFn_UnitFromHandle find = hf_fn_UnitFromHandle(mod);
@@ -636,6 +690,7 @@ static void BodyVisibility(HfMod* mod, Slot* s, float dt)
         return;
     }
     s->refused = 0;
+    if (!s->hidden || (s->strip_clock -= dt) <= 0.0f) { HidePieces(mod, s); s->strip_clock = 0.2f; } /* the game may show them again soon */
     if (s->hidden && (s->hide_clock -= dt) > 0.0f) return;
     show(body, 0, 1);
     if (!s->hidden) HF_API(mod)->log(mod, "%s: body %u hidden", s->item->key, body);
@@ -754,7 +809,7 @@ void SuitsTick(HfMod* mod, float dt)
             if (who == 0) continue; /* it stands as it was made: folded */
             for (int k = 0; k < SUITS && s == NULL; k++) if (g_slots[k].entity == 0) s = &g_slots[k];
             if (s == NULL) continue;
-            s->item = t->item; s->closed = 0.0f; s->said = s->refused = 0; s->reached = 0; s->reach_ticks = s->reach_kept = 0; s->reach[0].on = s->reach[1].on = 0;
+            s->item = t->item; s->closed = 0.0f; s->said = s->refused = s->said_pieces = 0; s->reached = 0; s->reach_ticks = s->reach_kept = 0; s->reach[0].on = s->reach[1].on = 0;
         }
         s->unit = t->unit; s->body = who != 0 ? unit : 0; s->local = who != 0 && who == g_body; s->wearer = who;
         s->worn = who != 0 && unit != 0;

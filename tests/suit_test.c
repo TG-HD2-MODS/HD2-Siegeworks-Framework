@@ -201,8 +201,30 @@ static void Reaching(void)
     CHECK(!SuitReachBack(&r, again, back) && !r.on); /* the game moved it since: leave it */
 }
 
+/* suit_hides also takes off what the wearer wears: every armor and accessory piece but the cape, never the undergarment (the hands) */
+static uint8_t avatars[0x548000]; static void* avatars_at = avatars;
+static int Read(uintptr_t a, void* out, size_t n) { memcpy(out, (void*)a, n); return 0; }
+static uintptr_t Global(HfMod* m, const char* n) { return strcmp(n, "AvatarManager") ? 0 : (uintptr_t)&avatars_at; }
+static void Stripping(void)
+{
+    static uint64_t descriptor[4]; uint32_t out[SUIT_PIECES];
+    void* d = descriptor; const uint32_t who = 777;
+    memcpy((uint8_t*)descriptor + 8, &who, 4);
+    memcpy(avatars + 0x110 + 8 * 2, &d, sizeof d);
+    for (int t = 0; t < 3; t++) for (int i = 0; i < 10; i++) { const uint32_t u = (uint32_t)(100 * t + i + 1); memcpy(avatars + 0x546A70 + 440 * 2 + 220 + 40 * t + 4 * i, &u, 4); }
+    memset(avatars + 0x546A70 + 440 * 2 + 220 + 4 * 5, 0xFF, 4); /* one slot with nothing in it */
+    api.global = Global; api.read = Read;
+    const int n = SuitPieceUnits((HfMod*)&object, 777, out);
+    CHECK(n == 17);
+    for (int i = 0; i < n; i++) CHECK(out[i] % 100 != 2 && (out[i] < 100 || out[i] > 200)); /* no cape, no undergarment */
+    CHECK(SuitPieceUnits((HfMod*)&object, 5, out) == 0);
+    api.global = NULL; api.read = NULL;
+    CHECK(SuitPieceUnits((HfMod*)&object, 777, out) == 0);
+}
+
 int main(void)
 { Reaching();
+    api.size = sizeof api; object.hf = &api; Stripping();
     TestWrap();
     TestPath();
     api.version = 23; api.size = sizeof api; api.function = Function; api.log = Log; api.get_live = Live; api.find_entities = Query; api.spawn_projectile = Fire; object.hf = &api;

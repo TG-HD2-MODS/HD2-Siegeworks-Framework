@@ -84,6 +84,16 @@ static int Bind(HfMod* mod, Track* t, const Watch* w)
         if ((p = local(t->unit, t->aim.node[i])) == NULL) { t->aim.unit = 0; return 0; }
         memcpy(t->aim.rest[i], p, 15 * sizeof(float)); t->aim.rest[i][15] = 0.0f;
     }
+    for (int i = 0; i < w->folds_n; i++)
+    {
+        const uint32_t id = JointId(mod, w->folds[i].joint);
+        const float* p;
+        t->aim.fold_node[i] = -1;
+        if (!has(t->unit, id)) { HF_API(mod)->log(mod, "%s: the model has no joint %s to fold", t->item->key, w->folds[i].joint); continue; }
+        if ((p = local(t->unit, (int)node(t->unit, id))) == NULL) { t->aim.unit = 0; return 0; }
+        t->aim.fold_node[i] = (int)node(t->unit, id);
+        memcpy(t->aim.fold_rest[i], p, 15 * sizeof(float)); t->aim.fold_rest[i][15] = 0.0f;
+    }
     if (!t->item->watch_logged++) HF_API(mod)->log(mod, "%s: its own gun is on watch", t->item->key);
     t->aim.angle[0] = t->aim.angle[1] = 0.0f;
     return t->aim.ok = 1;
@@ -264,9 +274,20 @@ static void One(HfMod* mod, Track* t, float dt)
         t->aim.angle[i] = Toward(t->aim.angle[i], want[i], (t->aim.target != 0 ? w->worn ? TURN_WORN : TURN : FOLD) * dt);
         if (still) continue;
         to[15] = 0.0f;
-        WatchTurn(t->aim.rest[i], i == 0 ? 2 : 0, t->aim.angle[i] - (w->worn && i == 1 ? DOWN * (1.0f - t->aim.out) : 0.0f), to);
-        if (w->worn && i == 0) for (int k = 0; k < 3; k++) to[9 + k] -= SUNK * (1.0f - t->aim.out) * t->aim.rest[0][6 + k];
+        /* a gun on a jointed arm is put away by its folds, any other by dipping into the pack */
+        float away = w->worn && i == 1 && w->folds_n == 0 ? -DOWN : 0.0f;
+        for (int k = 0; k < w->folds_n; k++) if (i == 1 && !strcmp(w->folds[k].joint, w->pitch)) away = w->folds[k].angle;
+        WatchTurn(t->aim.rest[i], i == 0 ? 2 : 0, t->aim.angle[i] + away * (1.0f - t->aim.out), to);
+        if (w->worn && w->folds_n == 0 && i == 0) for (int k = 0; k < 3; k++) to[9 + k] -= SUNK * (1.0f - t->aim.out) * t->aim.rest[0][6 + k];
         place(t->unit, t->aim.node[i], to);
+        t->moved = 1;
+    }
+    for (int i = 0; i < w->folds_n; i++)
+    {
+        if (t->aim.fold_node[i] < 0 || !strcmp(w->folds[i].joint, w->pitch)) continue;
+        to[15] = 0.0f;
+        WatchTurn(t->aim.fold_rest[i], 0, w->folds[i].angle * (1.0f - t->aim.out), to);
+        place(t->unit, t->aim.fold_node[i], to);
         t->moved = 1;
     }
     if (w->worn && up && SuitWearer(t->entity, NULL) == g_body)

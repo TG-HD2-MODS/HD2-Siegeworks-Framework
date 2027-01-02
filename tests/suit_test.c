@@ -155,7 +155,9 @@ int main(void)
     { /* the gun on the right shoulder */
         const float yaw[3] = {-0.115f - boss[0], 0.12f - boss[1], 0.59f - boss[2]}, pitch[3] = {0.1f, 0.03f, 0.15f}, muzzle[3] = {0, 0.415f, 0.008f};
         const int y = Add(&pack, "gyaw", 0, 1, yaw, about, 1), z = Add(&pack, "gpitch", 0, y, pitch, straight, 1); Add(&pack, "gmuz", 0, z, muzzle, straight, 1);
+        Add(&pack, "garm1", 0, 1, yaw, straight, 1); /* a jointed arm: put away by its folds */
         it.watch = (Watch){.yaw = "gyaw", .pitch = "gpitch", .muzzle = "gmuz", .round = {NULL, 77}, .rate = 420, .range = 35, .arc = 1.75f, .ammo = 24, .worn = 1, .burst = 4, .pause = 1.2f};
+        it.watch.folds_n = 2; strcpy(it.watch.folds[0].joint, "garm1"); it.watch.folds[0].angle = 1.5f; strcpy(it.watch.folds[1].joint, "gpitch"); it.watch.folds[1].angle = -1.4f;
     }
     g_tracks[0] = (Track){.entity = 2, .unit = 10, .item = &it};
     Back(0, 0);
@@ -190,6 +192,7 @@ int main(void)
     for (int i = 0; i < 180; i++) Tick();
     CHECK(hides == 4 && shows == 0);
     CHECK(shots >= 8 && shots <= 12 && when[3] - when[0] < 0.6f && when[4] - when[3] > 1.1f && !strncmp(hud, "SHOULDER GUN ", 13));
+    { const float* w = pack.world[Node(10, Hash("garm1"))]; CHECK(fabsf(w[6]) < 0.01f); } /* unfolded while it fires */
     int had = shots; mate[0] = 0.5f; mate[1] = 3; for (int i = 0; i < 120; i++) Tick(); CHECK(shots == had); mate[0] = 9; mate[1] = -9;
     { /* its wearer leans into the line of fire: held */
         float* h = body.world[Node(11, 0x8C5570C9u)] + 12; const float was_x = h[0], was_y = h[1]; h[0] = 0.3f; h[1] = 0.8f;
@@ -198,6 +201,7 @@ int main(void)
     }
     foe[0] = 2; foe[1] = 20; airborne = 1; for (int i = 0; i < 90; i++) Tick();
     had = shots; { const float* w = pack.world[Node(10, Hash("gpitch"))]; CHECK(w[6] < -0.95f); } for (int i = 0; i < 60; i++) Tick(); CHECK(shots == had); /* its barrel is down */
+    { const float* w = pack.world[Node(10, Hash("garm1"))]; CHECK(w[6] > 0.95f); } /* and its arm folded */
     airborne = 0; for (int i = 0; i < 900; i++) Tick(); CHECK(shots == 24 && cues == 24); foe_there = 0;
     /* it goes where the body goes, also when the pack lags behind, and a piece at the eye is not shown */
     for (int i = 0; i < body.n; i++) { body.world[i][12] += 3; body.world[i][14] += 1; }

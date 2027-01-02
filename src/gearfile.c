@@ -524,6 +524,18 @@ static int Property(Line* l, Item* it)
         }
         return 1;
     }
+    if (IS("folds", OF(K_PART)))
+    {
+        if (WRONG) return 0;
+        Watch* a = &it->watch;
+        double degrees;
+        if (l->n != 3 || !a->worn || a->folds_n == MAX_FOLDS || strlen(l->word[1]) >= sizeof a->folds[0].joint)
+            return Refuse(l, "after a worn watch, up to 3 lines of folds JOINT DEGREES, not", w);
+        if (!Number(l, 2, -360.0f, 360.0f, &degrees)) return 0;
+        snprintf(a->folds[a->folds_n].joint, sizeof a->folds[0].joint, "%s", l->word[1]);
+        a->folds[a->folds_n++].angle = (float)degrees * 0.01745329f;
+        return 1;
+    }
     if (IS("watch", OF(K_PART)))
     {
         Watch* a = &it->watch;

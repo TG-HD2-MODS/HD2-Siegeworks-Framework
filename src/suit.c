@@ -59,6 +59,7 @@ typedef struct Drawn
     int saved[BONES];
     Xf fold[MAX_PIECES], bind[MAX_PIECES], last[MAX_PIECES];
     Xf via[MAX_PIECES][2]; int vias[MAX_PIECES]; /* with suit_paths: where a piece passes on its way, in the bind pose like its place */
+    Xf loose[MAX_PIECES]; int looses[MAX_PIECES]; float clamp; /* suit_clamp: where a piece waits, and how far they are all pulled home */
     float blend[MAX_PIECES], turn[MAX_PIECES][4], since;
     int drag[4]; Xf drag_rest[4]; /* suit_drags: the joints that go along with a piece, and their places as built */
     Xf own[MAX_PIECES][2]; /* the change to each piece as built, stowed and now: what hangs on it goes along */
@@ -194,6 +195,17 @@ static int Bind(HfMod* mod, Drawn* d, const Item* it)
             if (!Sound(&d->via[i][v])) return 0;
             d->vias[i] = v + 1;
         }
+        d->looses[i] = 0;
+        snprintf(name, sizeof name, "loose_%s", it->pieces[i].name);
+        const uint32_t waits = JointId(mod, name);
+        if (it->suit_clamp > 0.0f && has(d->unit, waits))
+        {
+            if ((worn = world(d->unit, (int)node(d->unit, waits))) == NULL) return 0;
+            World(worn, &at);
+            Mul(&at, &unroot, &d->loose[i]);
+            if (!Sound(&d->loose[i])) return 0;
+            d->looses[i] = 1;
+        }
     }
     for (int k = 0; k < it->drags_n; k++)
     {
@@ -226,7 +238,7 @@ static int Bind(HfMod* mod, Drawn* d, const Item* it)
  * as built in its worn place: its joint goes straight from place to place and turns the shortest way, so a joint put on a hinge
  * stays on it. Each leg eases in and out. `under` (2 x 12) is the same change, stowed and now, of the piece this one hangs on:
  * the way is then worked out against that piece and goes along with it. `own` (2 x 12) gets this piece's. */
-int SuitPath(const float fold[12], const float moved[12], const float worn[12], const float* vias, int n, float s, float was[4], const float* under, float* own, float out[12])
+int SuitPath(const float fold[12], const float moved[12], const float worn[12], const float* vias, int n, float s, float was[4], const float* under, float* own, const float* loose, float clamp, float out[12])
 {
     static const float share[3][3] = {{1.0f}, {0.5f, 0.5f}, {0.42f, 0.30f, 0.28f}};
     Xf keys[4], unmoved, unworn, carried, place, a, b, m, stowed, parent[2], undo;
@@ -237,6 +249,8 @@ int SuitPath(const float fold[12], const float moved[12], const float worn[12], 
     Mul(&a, &unmoved, &keys[0]);
     for (int i = 0; i < n; i++) memcpy(&keys[i + 1], vias + 12 * i, sizeof(Xf));
     keys[n + 1] = place;
+    const float clamped = loose != NULL && s >= 1.0f ? fmaxf(0.0f, fminf(1.0f, clamp)) : 0.0f; /* only once it has arrived */
+    if (loose != NULL) memcpy(&keys[n + 1], loose, sizeof(Xf));
     Mul(&unworn, &keys[0], &stowed);
     if (own != NULL) memcpy(own, &stowed, sizeof stowed);
     if (under != NULL)
@@ -251,6 +265,12 @@ int SuitPath(const float fold[12], const float moved[12], const float worn[12], 
     u = u * u * (3.0f - 2.0f * u);
     if (leg == 0) a = stowed; else Mul(&unworn, &keys[leg], &a);
     Mul(&unworn, &keys[leg + 1], &b);
+    if (clamped > 0.0f)
+    {
+        a = b; leg = n + 1; /* the last leg: from the loose place home */
+        Mul(&unworn, &place, &b);
+        u = clamped * clamped * (3.0f - 2.0f * clamped);
+    }
     if (!SuitBlend((const float*)&a, (const float*)&b, NULL, u, leg == 0 ? was : turn, (float*)&m)) return 0;
     for (int k = 0; k < 3; k++) /* the joint itself goes straight */
     {
@@ -469,6 +489,11 @@ static void Draw(HfMod* mod, Slot* s, Drawn* d)
         if (ok[bone]) { Mul(&d->bind[i], &moved[bone], &place_of[i]); Mul(&place_of[i], &unroot, &d->last[i]); d->have[i] = known[i] = 1; }
         else if (d->have[i]) { Mul(&d->last[i], &root, &place_of[i]); known[i] = 1; }
     }
+    if (it->suit_clamp > 0.0f) /* the last of the suit's time on; taken off, the first of it */
+    {
+        const float takes = it->suit_clamp * (worn ? 1.0f : it->suit_off / it->suit_on);
+        if (!worn || d->since > it->suit_on - it->suit_clamp) d->clamp = fmaxf(0.0f, fminf(1.0f, d->clamp + (worn ? dt : -dt) / takes));
+    }
     float middle[3] = {root.t[0], root.t[1], root.t[2]}, axis[3] = {0.0f, 0.0f, 1.0f};
     if (ok[CHEST]) for (int k = 0; k < 3; k++) axis[k] = moved[CHEST].r[2][k];
     const float tall = sqrtf(axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]);
@@ -514,7 +539,7 @@ static void Draw(HfMod* mod, Slot* s, Drawn* d)
         if (it->suit_paths && known[i] && ok[piece->bone])
         {
             const float* under = piece->on ? (const float*)d->own[piece->on - 1] : NULL;
-            if (!SuitPath((const float*)&folded, (const float*)&moved[piece->bone], (const float*)&d->bind[i], (const float*)d->via[i], d->vias[i], d->blend[i], d->turn[i], under, (float*)d->own[i], (float*)&out)) out = folded;
+            if (!SuitPath((const float*)&folded, (const float*)&moved[piece->bone], (const float*)&d->bind[i], (const float*)d->via[i], d->vias[i], d->blend[i], d->turn[i], under, (float*)d->own[i], d->looses[i] ? (const float*)&d->loose[i] : NULL, d->clamp, (float*)&out)) out = folded;
         }
         else if (blend >= 1.0f) out = target;
         else if (it->suit_wraps)
@@ -539,7 +564,9 @@ static void Draw(HfMod* mod, Slot* s, Drawn* d)
         const int good = Pose(&out, size, set);
         if (good) place(unit, d->node[i], set);
     }
-    s->closed = it->pieces_n > 0 ? sum / (float)it->pieces_n : 0.0f;
+    float parts = (float)it->pieces_n;
+    if (it->suit_clamp > 0.0f) { sum += d->clamp; parts += 1.0f; } /* not closed before the plates are pulled home */
+    s->closed = it->pieces_n > 0 ? sum / parts : 0.0f;
     d->still = !worn && sum == 0.0f ? d->still + 1 : 0;
     update(all, find(unit));
 }

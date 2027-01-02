@@ -597,6 +597,13 @@ static int Property(Line* l, Item* it)
     }
     if (IS("suit_wraps", OF(K_PART))) { if (WRONG) return 0; return l->n == 1 ? (it->suit_wraps = 1) : Refuse(l, "no words follow", w); }
     if (IS("suit_paths", OF(K_PART))) { if (WRONG) return 0; return l->n == 1 ? (it->suit_paths = 1) : Refuse(l, "no words follow", w); }
+    if (IS("suit_clamp", OF(K_PART)))
+    {
+        if (WRONG) return 0;
+        if (l->n != 2 || it->suit_on <= 0.0f) return Refuse(l, "after a suit line: suit_clamp SECONDS, not", w);
+        if (!Floats(l, 1, 1, 0.1, 10, &it->suit_clamp)) return 0;
+        return it->suit_clamp < it->suit_on ? 1 : Refuse(l, "a clamp is shorter than the suit's on:", it->key);
+    }
     if (IS("suit_piece", OF(K_PART)))
     {
         Piece* a = &it->pieces[it->pieces_n];
@@ -616,7 +623,7 @@ static int Property(Line* l, Item* it)
             else if (!strcmp(l->word[i], "on") && i + 1 < l->n)
             {
                 for (int k = 0; k < it->pieces_n; k++) if (!strcmp(it->pieces[k].name, l->word[i + 1])) a->on = k + 1;
-                if (!a->on || it->pieces[a->on - 1].bone != a->bone) return Refuse(l, "a piece hangs on an earlier piece of the same bone, not", l->word[i + 1]);
+                if (!a->on) return Refuse(l, "a piece hangs on an earlier piece, not", l->word[i + 1]);
                 i += 2;
             }
             else return Refuse(l, "a piece ends in at START SECONDS or on PIECE, not", l->word[i]);
@@ -745,6 +752,7 @@ static int Complete(Line* l, const Item* it)
 {
     l->at = it->line;
     if (it->suit_reach > 0.0f && !it->pieces_n) return Refuse(l, "suit_reach needs suit_piece on", it->key);
+    if (it->suit_clamp > 0.0f && !it->suit_paths) return Refuse(l, "suit_clamp needs suit_paths on", it->key);
     if (it->suit_wraps && !it->pieces_n) return Refuse(l, "suit_wraps needs suit_piece on", it->key);
     if (it->suit_paths && (!it->pieces_n || it->suit_wraps)) return Refuse(l, "suit_paths needs suit_piece and no suit_wraps on", it->key);
     if (it->own_look && (it->model.item || it->model.value)) return Refuse(l, "both own_look and model on", it->key);

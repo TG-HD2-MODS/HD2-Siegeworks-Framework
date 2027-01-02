@@ -139,24 +139,24 @@ static void TestPath(void)
     const float fold_bind[12] = {1,0,0, 0,1,0, 0,0,1, 0,-1,1};
     float fold[12], turn[4] = {0}, out[12], last[3] = {0};
     for (int r = 0; r < 4; r++) for (int c = 0; c < 3; c++) fold[3*r+c] = fold_bind[3*r]*moved[c] + fold_bind[3*r+1]*moved[3+c] + fold_bind[3*r+2]*moved[6+c] + (r == 3)*moved[9+c];
-    CHECK(SuitPath(fold, moved, worn, vias, 2, 0, turn, NULL, NULL, out));
+    CHECK(SuitPath(fold, moved, worn, vias, 2, 0, turn, NULL, NULL, NULL, 0, out));
     for (int i = 0; i < 12; i++) CHECK(fabsf(out[i] - fold[i]) < 0.001f);
-    CHECK(SuitPath(fold, moved, worn, vias, 2, 0.42f, turn, NULL, NULL, out) && fabsf(out[9] - 6) < 0.01f && fabsf(out[10] - 6) < 0.01f && fabsf(out[11] - 9) < 0.01f); /* at the first place */
-    CHECK(SuitPath(fold, moved, worn, vias, 2, 0.72f, turn, NULL, NULL, out) && fabsf(out[9] - 4) < 0.01f && fabsf(out[10] - 6) < 0.01f); /* at the second */
-    CHECK(SuitPath(fold, moved, worn, vias, 2, 1, turn, NULL, NULL, out) && fabsf(out[9] - 5) < 0.001f && fabsf(out[10] - 6) < 0.001f && fabsf(out[11] - 8) < 0.001f);
+    CHECK(SuitPath(fold, moved, worn, vias, 2, 0.42f, turn, NULL, NULL, NULL, 0, out) && fabsf(out[9] - 6) < 0.01f && fabsf(out[10] - 6) < 0.01f && fabsf(out[11] - 9) < 0.01f); /* at the first place */
+    CHECK(SuitPath(fold, moved, worn, vias, 2, 0.72f, turn, NULL, NULL, NULL, 0, out) && fabsf(out[9] - 4) < 0.01f && fabsf(out[10] - 6) < 0.01f); /* at the second */
+    CHECK(SuitPath(fold, moved, worn, vias, 2, 1, turn, NULL, NULL, NULL, 0, out) && fabsf(out[9] - 5) < 0.001f && fabsf(out[10] - 6) < 0.001f && fabsf(out[11] - 8) < 0.001f);
     for (int i = 0; i <= 200; i++)
     {
         turn[0] = turn[1] = turn[2] = turn[3] = 0;
-        CHECK(SuitPath(fold, moved, worn, vias, 2, i / 200.0f, turn, NULL, NULL, out));
+        CHECK(SuitPath(fold, moved, worn, vias, 2, i / 200.0f, turn, NULL, NULL, NULL, 0, out));
         if (i) CHECK(hypotf(hypotf(out[9] - last[0], out[10] - last[1]), out[11] - last[2]) < 0.1f); /* no jump between the legs */
         memcpy(last, out + 9, sizeof last);
     }
-    CHECK(SuitPath(fold, moved, worn, vias, 0, 0.5f, turn, NULL, NULL, out) && fabsf(out[10] - 6) < 0.01f);
+    CHECK(SuitPath(fold, moved, worn, vias, 0, 0.5f, turn, NULL, NULL, NULL, 0, out) && fabsf(out[10] - 6) < 0.01f);
     { /* a joint on a hinge: a piece swung a quarter turn about its own joint keeps the joint where it is, all the way */
         const float still[12] = {1,0,0, 0,1,0, 0,0,1, 0,0,0}, hinge[12] = {1,0,0, 0,1,0, 0,0,1, 2,0,0};
         const float open[12] = {0,1,0, -1,0,0, 0,0,1, 2,0,0};
         memset(turn, 0, sizeof turn);
-        CHECK(SuitPath(open, still, hinge, NULL, 0, 0.5f, turn, NULL, NULL, out) && fabsf(out[9] - 2) < 0.001f && fabsf(out[10]) < 0.001f && fabsf(out[0] - 0.707f) < 0.01f);
+        CHECK(SuitPath(open, still, hinge, NULL, 0, 0.5f, turn, NULL, NULL, NULL, 0, out) && fabsf(out[9] - 2) < 0.001f && fabsf(out[10]) < 0.001f && fabsf(out[0] - 0.707f) < 0.01f);
         /* and what hangs on another goes along with it: the other is a step off, and this one, stowed in place on it, follows */
         const float under[24] = {1,0,0, 0,1,0, 0,0,1, 0,0,5,   1,0,0, 0,1,0, 0,0,1, 0,0,3};
         const float stowed[12] = {1,0,0, 0,1,0, 0,0,1, 2,0,5};
@@ -164,9 +164,18 @@ static void TestPath(void)
         for (int i = 0; i <= 4; i++)
         {
             memset(turn, 0, sizeof turn);
-            CHECK(SuitPath(stowed, still, hinge, NULL, 0, i / 4.0f, turn, under, own, out) && fabsf(out[9] - 2) < 0.001f && fabsf(out[11] - 3) < 0.001f);
+            CHECK(SuitPath(stowed, still, hinge, NULL, 0, i / 4.0f, turn, under, own, NULL, 0, out) && fabsf(out[9] - 2) < 0.001f && fabsf(out[11] - 3) < 0.001f);
         }
         CHECK(fabsf(own[11] - 5) < 0.001f && fabsf(own[23] - 3) < 0.001f);
+    }
+    { /* a loose place: the way ends there, and only the clamp brings it on to where it is worn, joint straight and turning */
+        const float still[12] = {1,0,0, 0,1,0, 0,0,1, 0,0,0}, home[12] = {1,0,0, 0,1,0, 0,0,1, 2,0,0};
+        const float start[12] = {1,0,0, 0,1,0, 0,0,1, 2,0,4}, loose[12] = {0,1,0, -1,0,0, 0,0,1, 2,1,0};
+        memset(turn, 0, sizeof turn);
+        CHECK(SuitPath(start, still, home, NULL, 0, 1, turn, NULL, NULL, loose, 0, out) && fabsf(out[10] - 1) < 0.001f && fabsf(out[0]) < 0.001f);
+        CHECK(SuitPath(start, still, home, NULL, 0, 1, turn, NULL, NULL, loose, 0.5f, out) && fabsf(out[9] - 2) < 0.001f && fabsf(out[10] - 0.5f) < 0.001f && fabsf(out[0] - 0.707f) < 0.01f);
+        CHECK(SuitPath(start, still, home, NULL, 0, 1, turn, NULL, NULL, loose, 1, out) && fabsf(out[10]) < 0.001f && fabsf(out[0] - 1) < 0.001f);
+        CHECK(SuitPath(start, still, home, NULL, 0, 0.5f, turn, NULL, NULL, loose, 1, out) && out[11] > 1); /* still on its way: the clamp waits */
     }
 }
 

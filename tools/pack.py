@@ -507,7 +507,8 @@ def bake(doc, blob, mat, idx, triangles, opts, out, prefix):
             curve = CURVES[kind]
             alpha[labels==i] = np.interp(rough[labels==i],curve[::-1],np.linspace(1,0,8))
     data = texture(f"base_{idx}", np.rint(np.clip(np.dstack((normal[:,:,:2],ao,alpha)),0,1)*255).astype("u1"), "bc7")
-    small = np.asarray(Image.fromarray(labels).resize((max(1,w//2),max(1,h//2)),Image.Resampling.NEAREST))
+    part = 1 if opts.get("sharp") else 2 # `sharp`: the zones at full size, for a model seen close, such as a worn suit
+    small = np.asarray(Image.fromarray(labels).resize((max(1,w//part),max(1,h//part)),Image.Resampling.NEAREST))
     masks = texture(f"zones_{idx}", [(small[:,:,None]==np.arange(j,j+4)).astype("u1")*255 for j in (0,4)])
     lut_name = f"{prefix}/lut_{idx}"
     copies.append(dict(type="texture",copy="0xBABD338977FAA2FF",name=lut_name,lut={"rows":rows}))
@@ -554,6 +555,8 @@ def options(folder, kind, own):
             opts[w[0]] = int(w[1],0)
         elif w == ["still"]:
             opts["still"] = True
+        elif w == ["sharp"]:
+            opts["sharp"] = True
         else:
             extra.append(line)
     require(1 <= opts["zones"] <= 8 and opts.get("size",1)>0, "expected zones 1..8 and positive size")

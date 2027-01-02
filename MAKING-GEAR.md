@@ -230,6 +230,7 @@ A gun with a longer barrel needs `=attach_muzzle` at its tip, or the flash stays
 | `size N` | texture size in pixels (rounded down to a power of two, up to `2048`). Otherwise uses the base colour texture's size (up to `2048`), or `64` |
 | `zones N` | number of paint zones per material, `1` to `8` (default `8`) |
 | `still` | do not copy animations from the base |
+| `sharp` | zone masks at full size, for a model seen close, such as a worn suit (a bigger file) |
 
 Some of the game's models play another model's animations: the Slugger and the Liberator Penetrator are two. `tools/animations.json` says which, and `pack.py` fills it in. For a base that is not in that file, ask the game first: HellForge refuses a whole mod when one bones or state machine resource it names is missing, and says so in `session.log` as `Mod not loaded: ... not in the game data`. `HellForge.Cli build-data --mod FOLDER --game-data GAME/data --out TEMP` finds that out without starting the game.
 

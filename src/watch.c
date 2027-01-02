@@ -15,6 +15,8 @@
 #define DOWN 1.35f       /* a worn gun that is put away: its barrel down, and so far down into the pack */
 #define SUNK 0.26f
 #define RAISE 2.0f       /* a second */
+#define QUIET 3.0f       /* seconds with nothing to shoot before a worn gun starts looking about */
+#define GLANCE 0.7f      /* how far to each side it then looks, radians */
 #define HEAD 0x8C5570C9u
 #define HEAD_GAP 0.19f   /* its wearer's helmet this close to the line of fire holds it */
 #define NEAR 4.0f        /* its own crew is closer than this */
@@ -268,6 +270,9 @@ static void One(HfMod* mod, Track* t, float dt)
         off = fmaxf(fabsf(side), fabsf(up));
     }
     else while (fabsf(t->aim.angle[0]) > 3.1416f) t->aim.angle[0] -= t->aim.angle[0] > 0.0f ? 6.2832f : -6.2832f;
+    /* A worn gun with nothing to do looks about: one side, then the other, slowly. */
+    t->aim.quiet = awake && t->aim.target == 0 && w->worn ? t->aim.quiet + dt : 0.0f;
+    if (t->aim.quiet > QUIET) want[0] = fminf(GLANCE, w->arc) * sinf((t->aim.quiet - QUIET) * 0.8f);
     const int still = !w->worn && t->aim.target == 0 && t->aim.angle[0] == 0.0f && t->aim.angle[1] == 0.0f;
     for (int i = 0; i < 2; i++)
     {

@@ -193,6 +193,12 @@ int main(void)
     CHECK(hides == 4 && shows == 0);
     CHECK(shots >= 8 && shots <= 12 && when[3] - when[0] < 0.6f && when[4] - when[3] > 1.1f && !strncmp(hud, "SHOULDER GUN ", 13));
     { const float* w = pack.world[Node(10, Hash("garm1"))]; CHECK(fabsf(w[6]) < 0.01f); } /* unfolded while it fires */
+    { /* with nothing to shoot it looks about after a while, and fires at nothing */
+        const int before = shots; foe_there = 0;
+        const float* w = pack.world[Node(10, Hash("gyaw"))]; float most_side = 0;
+        for (int i = 0; i < 600; i++) { Tick(); most_side = fmaxf(most_side, fabsf(w[4])); }
+        CHECK(most_side > 0.4f && shots <= before + 4); foe_there = 1; for (int i = 0; i < 120; i++) Tick();
+    }
     int had = shots; mate[0] = 0.5f; mate[1] = 3; for (int i = 0; i < 120; i++) Tick(); CHECK(shots == had); mate[0] = 9; mate[1] = -9;
     { /* its wearer leans into the line of fire: held */
         float* h = body.world[Node(11, 0x8C5570C9u)] + 12; const float was_x = h[0], was_y = h[1]; h[0] = 0.3f; h[1] = 0.8f;

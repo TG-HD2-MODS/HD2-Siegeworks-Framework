@@ -313,6 +313,7 @@ static void Warm(HfMod* mod, Track* t, float dt)
         const int left = tank != NULL && t->heat_lock <= 0.0f && t->parked == 0 ? tank[1] + 1 : 0;
         shots = left > 0 && t->spray_was > left ? t->spray_was - left : 0;
         t->spray_was = left;
+        if (shots > 0) atomic_fetch_add(&t->motion_shots, 1); /* a spray never fires the hook that moves joints */
     }
     if (t->heat_lock > 0.0f)
     {

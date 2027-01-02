@@ -228,7 +228,7 @@ static int StrikeOrNone(Line* l, int i, Ref* out) { return (i < l->n && !strcmp(
 
 static int MotionLine(Line* l, Item* it, MotionKind kind)
 {
-    static const int words[] = {6, 5, 4, 6, 7, 5, 3, 2};
+    static const int words[] = {6, 5, 4, 5, 6, 7, 5, 3, 2};
     if (!NeedKind(l, it, kind == JETS || kind == DIGS ? OF(K_PART) : kind == OPENS ? OF(K_GUN) : ENTITIES)) return 0;
     if (l->n != words[kind]) return Refuse(l, "wrong number of words for", l->word[0]);
     if (it->motions_n == MAX_MOTIONS) return Refuse(l, "too many motions on", it->key);
@@ -262,6 +262,7 @@ static int MotionLine(Line* l, Item* it, MotionKind kind)
         if (!Floats(l, 3, 1, 0.1, kind == SPINS ? 60 : 360, &m->amount)) return 0;
         if (reverse) m->amount = -m->amount;
         if (kind == TURNS) return 1; /* in the time swap_key gives */
+        if (kind == SWAYS) return Floats(l, 4, 1, 0.1, 10, &m->out);
         if (kind == STEPS) return Floats(l, 4, 1, 0.01, 2, &m->out);
         return Floats(l, 4, 1, 0, 10, &m->out) && Floats(l, 5, 1, 0, 10, &m->back);
     }
@@ -329,7 +330,7 @@ static int Property(Line* l, Item* it)
     if (IS("fires", OF(K_GUN))) return !WRONG && Reference(l, 1, "PROJECTILE", &it->fires);
     if (IS("sounds", OF(K_GUN))) return !WRONG && Reference(l, 1, "ITEM", &it->sounds);
     if (!strcmp(w, "copies")) return CopyLine(l, it);
-    static const char* const motions[] = {"spins", "steps", "turns", "opens", "kicks", "digs", "counts", "jets"};
+    static const char* const motions[] = {"spins", "steps", "turns", "sways", "opens", "kicks", "digs", "counts", "jets"};
     for (int i = SPINS; i <= JETS; i++) if (!strcmp(w, motions[i])) return MotionLine(l, it, (MotionKind)i);
     if (IS("own_look", OF(K_PART)))
     {

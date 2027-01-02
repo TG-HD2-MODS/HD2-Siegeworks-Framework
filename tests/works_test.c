@@ -541,6 +541,7 @@ static void View(void)
       g_item_count = was; }
     Refused(PART "wears a/b ground 0 0 0 0 1 deploy left=\n", "NAME=NUMBER");
     Refused(PART "wears a/b - 0 0 0 0 1 deploy\n", "only a model on the ground");
+    Refused(PART "sways muzzle z 18 20\n", "number");
     CHECK(ViewPose(game, 4, 1.5f, 2, to) && to[9] == 12 && to[10] == 16); /* to the right */
     { const float again = (80 - to[10]) / to[4]; CHECK(fabsf(to[9] + again * to[3] - 10) < 0.01f); } /* and still on the same point */
 }

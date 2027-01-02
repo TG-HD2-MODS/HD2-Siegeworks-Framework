@@ -157,6 +157,7 @@ On a gun or part, up to twenty lines can move named joints in its model. A joint
 
 | Word | What it does | Example |
 | --- | --- | --- |
+| `sways JOINT AXIS DEGREES TIMES` | Turn up to DEGREES to each side and back, TIMES a second (0.1 to 10), while firing: a flamethrower's stream covers a fan. Beams do not drive it. | `sways muzzle2 z 18 2.5` |
 | `spins JOINT AXIS TURNS UP DOWN` | Turn at 0.1 to 60 turns a second while firing. UP and DOWN give the seconds to reach full speed or stop (0 to 10). | `spins barrel -y 12 0.4 1` |
 | `steps JOINT AXIS DEGREES TIME` | Turn 0.1 to 360 degrees per shot over 0.01 to 2 seconds. Quick shots add up. | `steps drum x 60 0.2` |
 | `turns JOINT AXIS DEGREES` | Turn by this much for each step through the `swap` list, in the time `swap_key` gives. For a drum that brings the picked weapon to the front. | `turns drum y 120` |

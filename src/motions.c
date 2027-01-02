@@ -93,6 +93,13 @@ static void Advance(const Motion* m, Joint* j, int shots, float firing, float dt
         Ramp(j, m->amount, 1, m->out, firing);
         Ramp(j, m->amount, 0, m->back, dt-firing);
     }
+    else if (m->kind == SWAYS) /* side to side about its rest: `amount` degrees each way, `out` times a second. `speed` is how far it is under way */
+    {
+        const float goal = firing > 0.0f ? 1.0f : 0.0f;
+        j->speed += fmaxf(-dt * 5.0f, fminf(dt * 5.0f, goal - j->speed));
+        j->elapsed = j->speed > 0.0f ? fmodf(j->elapsed + dt * m->out, 1.0f) : 0.0f;
+        j->value = m->amount / 360.0f * j->speed * sinf(6.2831853f * j->elapsed);
+    }
     else if (m->kind == STEPS)
     {
         if (shots)

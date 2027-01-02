@@ -47,7 +47,7 @@ typedef struct Stage { float at, a, b, every; int count; Shape shape; What what;
 
 typedef struct Swap { char name[32]; Ref round, sound_from; uint32_t sound[2]; int has_sounds, cost; float every, reach; } Swap; /* every: seconds between shots, cost: rounds a shot */
 typedef struct Look { char unit[96], node[64]; float at[3], yaw, scale; char event[48], var[2][24]; float value[2]; int vars; } Look; /* event: what unfolds it, once it is up, with these variables of its state machine */
-typedef enum MotionKind { SPINS, STEPS, TURNS, OPENS, KICKS, DIGS, COUNTS, JETS } MotionKind;
+typedef enum MotionKind { SPINS, STEPS, TURNS, SWAYS, OPENS, KICKS, DIGS, COUNTS, JETS } MotionKind;
 typedef struct Motion { MotionKind kind; char joint[64]; int axis, warned, unavailable; float amount, offset[3], out, back; } Motion;
 typedef struct Joint
 {

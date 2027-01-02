@@ -231,6 +231,7 @@ A gun with a longer barrel needs `=attach_muzzle` at its tip, or the flash stays
 | `zones N` | number of paint zones per material, `1` to `8` (default `8`) |
 | `still` | do not copy animations from the base |
 | `sharp` | zone masks at full size, for a model seen close, such as a worn suit (a bigger file) |
+| `textured` | keep the model's own colour, metal/roughness/occlusion and normal textures instead of eight paints (see below). For models with detail the paints would lose; bigger files and more video memory; the game's weapon patterns do not go on it |
 
 Some of the game's models play another model's animations: the Slugger and the Liberator Penetrator are two. `tools/animations.json` says which, and `pack.py` fills it in. For a base that is not in that file, ask the game first: HellForge refuses a whole mod when one bones or state machine resource it names is missing, and says so in `session.log` as `Mod not loaded: ... not in the game data`. `HellForge.Cli build-data --mod FOLDER --game-data GAME/data --out TEMP` finds that out without starting the game.
 
@@ -240,6 +241,7 @@ Every other line in `look.txt` goes into `gear.txt` under `KEY`.
 
 - A glowing material (`emissiveFactor` above zero) becomes a lamp (`glow` material) with flat 64x64 textures in its emissive colour.
 - Otherwise, `pack.py` reads the base colour, roughness, metal and normal textures (and ambient occlusion, if any). The game's weapon paint has no colour texture, only 8 paints and a mask for each. So `pack.py` groups what the model shows into up to `8` (or `zones`) paints (`paint`, `gloss` or `metal`, largest first) and writes a normal/AO/smoothness texture, half-size zone masks and a material LUT. Small accents in a colour of their own keep their paint. Shades within one paint are lost, so keep a design to about eight colours, or use two materials.
+- With `textured`, each material instead becomes a copy of the material the game's buildings use, with three textures of its own at the base colour texture's size (up to `2048`): colour (`bc7`), metal, roughness and occlusion (`bc7`) and normal (`bc5`). Wear, scratches and painted marks stay as drawn. Glowing materials stay lamps.
 
 ### Copying a base joint
 

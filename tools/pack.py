@@ -489,6 +489,20 @@ def bake(doc, blob, mat, idx, triangles, opts, out, prefix):
             return np.broadcast_to(np.asarray(default,np.float32),(h,w,3))
         return np.asarray(img.resize(size,Image.Resampling.BILINEAR),np.float32)/255
 
+    if opts.get("textured"):
+        # `textured`: the model's own colour, metal/roughness and normal maps, in the material the game's buildings use,
+        # where the weapons' paint material would flatten them into eight paints
+        color = linear(pixels(base,[1]*3))*np.asarray(pbr.get("baseColorFactor",[1]*4)[:3],np.float32)
+        color = np.where(color<=.0031308,12.92*color,1.055*np.maximum(color,0)**(1/2.4)-.055)
+        mr = pixels(picture(pbr.get("metallicRoughnessTexture")),[1]*3)
+        rough, metal = mr[:,:,1]*pbr.get("roughnessFactor",1), mr[:,:,2]*pbr.get("metallicFactor",1)
+        ao = pixels(picture(mat.get("occlusionTexture")),[1]*3)[:,:,0]
+        normal = pixels(picture(mat.get("normalTexture")),[.5,.5,1])
+        maps = [("albedo",color,"bc7"), ("mra",np.dstack((metal,rough,ao)),"bc7"), ("normal",normal,"bc5")]
+        ids = {kind: texture(f"{kind}_{idx}", np.rint(np.clip(a,0,1)*255).astype("u1"), fmt) for kind,a,fmt in maps}
+        return textures, copies, dict(type="material",copy="0xCCCD68522D7E714E",name=f"{prefix}/solid_{idx}",
+                                      textures={"0xAC652E43":ids["albedo"],"0x756F6FA6":ids["mra"],"0xCAED6CD6":ids["normal"]})
+
     color = linear(pixels(base,[1]*3))*np.asarray(pbr.get("baseColorFactor",[1]*4)[:3],np.float32)
     mr = pixels(picture(pbr.get("metallicRoughnessTexture")),[1]*3)
     rough, metal = mr[:,:,1]*pbr.get("roughnessFactor",1), mr[:,:,2]*pbr.get("metallicFactor",1)
@@ -557,6 +571,8 @@ def options(folder, kind, own):
             opts["still"] = True
         elif w == ["sharp"]:
             opts["sharp"] = True
+        elif w == ["textured"]:
+            opts["textured"] = True
         else:
             extra.append(line)
     require(1 <= opts["zones"] <= 8 and opts.get("size",1)>0, "expected zones 1..8 and positive size")

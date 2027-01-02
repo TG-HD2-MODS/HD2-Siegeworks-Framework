@@ -153,6 +153,27 @@ class PackTest(unittest.TestCase):
                     self.assertEqual(pixel[0],230 if j==1 else 115)
                     self.assertEqual(pixel[3],255 if j==1 else 0)
 
+    def test_textured(self):
+        """`textured` keeps the model's own colours in the buildings' material; lamps stay lamps."""
+        (self.weapon/"look.txt").write_text("  spins\ntextured\n")
+        self.assertEqual(self.run_pack(self.out),(0,""))
+        resources = [r for p in json.loads((self.out/"hellforge-data.json").read_text())["patches"] for r in p["resources"]]
+        solid = next(r for r in resources if r.get("copy")=="0xCCCD68522D7E714E")
+        self.assertFalse(any("lut" in r for r in resources))
+        self.assertTrue(any(r.get("copy")=="0xF46F727651D7B80B" for r in resources))
+        pics = {}
+        for slot in ("0xAC652E43","0x756F6FA6","0xCAED6CD6"):
+            r = next(r for r in resources if r["name"]==solid["textures"][slot])
+            pics[slot] = (r["format"], np.array(Image.open(self.out/r["texture"])))
+        form,albedo = pics["0xAC652E43"]
+        self.assertEqual((form,albedo.shape),("bc7",(16,64,3)))
+        np.testing.assert_allclose(albedo[3,[4,28,50]],COLORS,atol=1) # the source's own sRGB colours
+        form,mra = pics["0x756F6FA6"]
+        self.assertEqual(form,"bc7")
+        np.testing.assert_array_equal(mra[3,4],[0,150,255]) # metal, roughness, occlusion
+        np.testing.assert_array_equal(mra[3,50],[255,150,255])
+        self.assertEqual(pics["0xCAED6CD6"][0],"bc5")
+
     def test_joints(self):
         """Joints of our own, one that copies a joint of the base, and a joint of the base in another place."""
         path = self.weapon/"model.glb"

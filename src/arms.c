@@ -140,6 +140,15 @@ static void ProjSync(HfMod* mod)
     }
 }
 
+/* A mech's arm is never reloaded. One that cools has its rounds put aside or its heat locked, which the game would offer to reload. */
+static HfFn_CanReload g_can_reload;
+static uint8_t ReloadHook(void* reloads, uint32_t weapon, uint8_t r8, uint8_t r9)
+{
+    const Track* t = TrackOf(weapon);
+    if (t != NULL && t->carrier != 0 && (t->item->heat.shots > 0.0f || t->item->build_time > 0.0f)) return 0;
+    return g_can_reload(reloads, weapon, r8, r9);
+}
+
 static uint32_t TypeHook(uint64_t unused, uint32_t weapon)
 {
     const Track* t = TrackOf(weapon);
@@ -190,19 +199,21 @@ static void FireHook(void* projectiles, uint32_t weapon, uint8_t r8, uint64_t r9
 void ArmsHook(const HfApi* hf, HfMod* mod)
 {
     HandHook(mod);
-    int swaps = 0, count = 0, sounds = 0;
+    int swaps = 0, count = 0, sounds = 0, cools = 0;
     for (int i = 0; i < g_item_count; i++) if (g_items[i]->id != 0)
     {
         const Item* it = g_items[i];
         swaps |= it->swaps_n > 0 || it->dug_name[0] != 0 || it->heat.from > 0.0f;
         count |= it->brace > 0.0f || it->motions_n > 0 || it->flames_n > 0 || it->heat.shots > 0.0f;
         swaps |= it->barrage.shots > 0;
+        cools |= it->kind == K_PART && (it->heat.shots > 0.0f || it->build_time > 0.0f);
         for (int k = 0; k < it->swaps_n; k++) sounds |= it->swaps[k].sound_from.value != 0 || it->swaps[k].sound_from.item != NULL || it->swaps[k].has_sounds;
     }
     for (int i = 0; i < g_item_count; i++) if (g_items[i]->id && g_items[i]->swaps_n)
         hf->log(mod, "%s: SDK has no writable live fire interval, using the game pace during swaps and firing", g_items[i]->key);
     if (swaps && hf_hook_WeaponProjectileType(mod, TypeHook, &g_type, 0) != 0) hf->log(mod, "arms: rounds can NOT be swapped: %s", hf->last_log(mod));
     if ((swaps || count) && hf_hook_ProjectileFire(mod, FireHook, &g_fire, 0) != 0) hf->log(mod, "arms: shots are NOT counted, so nothing is timed or braced: %s", hf->last_log(mod));
+    if (cools && hf_hook_CanReload(mod, ReloadHook, &g_can_reload, 0) != 0) hf->log(mod, "arms: a cooling arm may ask to be reloaded: %s", hf->last_log(mod));
     if (sounds && hf_hook_ProjectileWeaponRecord(mod, ProjRecHook, &g_proj_rec, 0) != 0) hf->log(mod, "arms: swap sounds and flashes are NOT active: %s", hf->last_log(mod));
 }
 
@@ -286,7 +297,6 @@ static int Operating(HfMod* mod, const Track* t)
     return t->entity == g_held || (Emplacement(t) && Aboard(mod, t->entity));
 }
 
-static int Side(const Track* t);
 
 /* A gun can't be told to wait, so while it should its rounds are put aside, as Cerberus of the Cookie's J.A.R. does. A gun that was
  * reloaded meanwhile keeps the fuller of the two. */
@@ -335,10 +345,10 @@ static void Warm(HfMod* mod, Track* t, float dt)
             else HF_API(mod)->log(mod, "%s: vent strike refused, no gun position", t->item->key);
         }
     }
-    if ((t->mine || Emplacement(t)) && Operating(mod, t)) HudHeat(Side(t), h->name, t->heat, t->heat_lock > 0.0f);
+    if ((t->mine || Emplacement(t)) && Operating(mod, t)) HudHeat(ArmSide(t), h->name, t->heat, t->heat_lock > 0.0f);
 }
 
-static int Side(const Track* t) /* 0 left, 1 right */
+int ArmSide(const Track* t) /* 0 left, 1 right */
 {
     const Track* v = TrackOf(t->carrier);
     for (int i = 0; v != NULL && i < v->item->mounts_n; i++) if (RefId(v->item->mounts[i].ref) == t->item->entity) return v->item->mounts[i].slot == 0 ? 0 : 1;
@@ -391,7 +401,7 @@ void ArmsTick(HfMod* mod, float dt)
         if (t->item->swaps_n == 0)
         {
             const Track* v = t->item->dug_name[0] != 0 && t->mine ? TrackOf(t->carrier) : NULL;
-            if (v != NULL && v->dug && Aboard(mod, t->carrier)) HudArm(Side(t), t->item->dug_name, 0.0f);
+            if (v != NULL && v->dug && Aboard(mod, t->carrier)) HudArm(ArmSide(t), t->item->dug_name, 0.0f);
             t->shots = 0;
             continue;
         }
@@ -414,7 +424,7 @@ void ArmsTick(HfMod* mod, float dt)
         const Track* v = t->item->dug_name[0] != 0 ? TrackOf(t->carrier) : NULL;
         if (v != NULL && v->dug) snprintf(label, sizeof label, "%s", t->item->dug_name);
         else snprintf(label, sizeof label, "[%c] %s", t->item->swap_key, t->item->swaps[t->picked].name);
-        HudArm(Side(t), label, t->item->swap_time > 0.0f && t->changing > 0.0f ? t->changing / t->item->swap_time : t->pace > 0.0f ? t->pace / t->item->swaps[t->picked].every : 0.0f);
+        HudArm(ArmSide(t), label, t->item->swap_time > 0.0f && t->changing > 0.0f ? t->changing / t->item->swap_time : t->pace > 0.0f ? t->pace / t->item->swaps[t->picked].every : 0.0f);
     }
     ProjSync(mod);
 }

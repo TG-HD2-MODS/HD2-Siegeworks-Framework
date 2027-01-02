@@ -154,8 +154,9 @@ int main(void)
     CHECK(SuitBone("tail") == -1);
     { /* the gun on the right shoulder */
         const float yaw[3] = {-0.115f - boss[0], 0.12f - boss[1], 0.59f - boss[2]}, pitch[3] = {0.1f, 0.03f, 0.15f}, muzzle[3] = {0, 0.415f, 0.008f};
-        const int y = Add(&pack, "gyaw", 0, 1, yaw, about, 1), z = Add(&pack, "gpitch", 0, y, pitch, straight, 1); Add(&pack, "gmuz", 0, z, muzzle, straight, 1);
-        Add(&pack, "garm1", 0, 1, yaw, straight, 1); /* a jointed arm: put away by its folds */
+        /* a jointed arm, put away by its folds. The swivel rides on it, so folded the swivel is tipped far over: the gun must wake all the same */
+        const float here[3] = {0, 0, 0}; const int a = Add(&pack, "garm1", 0, 1, yaw, straight, 1);
+        const int y = Add(&pack, "gyaw", 0, a, here, about, 1), z = Add(&pack, "gpitch", 0, y, pitch, straight, 1); Add(&pack, "gmuz", 0, z, muzzle, straight, 1);
         it.watch = (Watch){.yaw = "gyaw", .pitch = "gpitch", .muzzle = "gmuz", .round = {NULL, 77}, .rate = 420, .range = 35, .arc = 1.75f, .ammo = 24, .worn = 1, .burst = 4, .pause = 1.2f};
         it.watch.folds_n = 2; strcpy(it.watch.folds[0].joint, "garm1"); it.watch.folds[0].angle = 1.5f; strcpy(it.watch.folds[1].joint, "gpitch"); it.watch.folds[1].angle = -1.4f;
     }
@@ -222,7 +223,7 @@ int main(void)
         CHECK(shots == had); h[0] = was_x; h[1] = was_y;
     }
     foe[0] = 2; foe[1] = 20; airborne = 1; for (int i = 0; i < 90; i++) Tick();
-    had = shots; { const float* w = pack.world[Node(10, Hash("gpitch"))]; CHECK(w[6] < -0.95f); } for (int i = 0; i < 60; i++) Tick(); CHECK(shots == had); /* its barrel is down */
+    had = shots; { const float* w = pack.local[Node(10, Hash("gpitch"))]; CHECK(w[5] < -0.95f); } for (int i = 0; i < 60; i++) Tick(); CHECK(shots == had); /* its barrel is down */
     { const float* w = pack.world[Node(10, Hash("garm1"))]; CHECK(w[6] > 0.95f); } /* and its arm folded */
     airborne = 0; for (int i = 0; i < 900; i++) Tick(); CHECK(shots == 24 && cues == 24); foe_there = 0;
     /* it goes where the body goes, also when the pack lags behind, and a piece at the eye is not shown */

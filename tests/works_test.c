@@ -203,6 +203,8 @@ static uint32_t OwnSpare(void* weapons, uint32_t w) { CHECK(weapons == world && 
 
 /* the gun as the game fires it: asks for the type, then fires; what leaves is counted and the round is spent */
 static HfFn_WeaponProjectileType type_hook; static HfFn_ProjectileFire fire_hook;
+static HfFn_CanReload can_reload; static uint8_t OwnReload(void* r, uint32_t w, uint8_t a, uint8_t b) { (void)r; (void)w; (void)a; (void)b; return 1; }
+static HfWeaponHeat heat_record; static void* HeatRecordOf(void* desc) { (void)desc; return &heat_record; }
 static HfFn_ProjectileWeaponRecord proj_rec;
 static HfProjectileWeapon base_proj = {.projectile = 9, .fire_loop_start_audio_event = 12, .fire_loop_stop_audio_event = 13, .fire_single_audio_event = 11, .muzzle_flash = 0x1111, .casing_effect = 0x2222, .casing_audio_event = 14, .casing_impact_type = 15, .shockwave_type = 16, .use_faint_shockwave = 1};
 static void* null_proj_desc;
@@ -232,6 +234,7 @@ static void* HandData(void* d) { return d ? &base_hand : NULL; }
 static int Hook(HfMod* m, const char* n, void* d, void** o, int32_t p)
 {
     if (!strcmp(n, "WeaponProjectileType")) { type_hook = (HfFn_WeaponProjectileType)d; *o = (void*)OwnType; }
+    else if (!strcmp(n, "CanReload")) { can_reload = (HfFn_CanReload)d; *o = (void*)OwnReload; }
     else if (!strcmp(n, "ProjectileFire")) { fire_hook = (HfFn_ProjectileFire)d; *o = (void*)OwnFire; }
     else if (!strcmp(n,"WeaponDataRecord")) { held_row = (HfFn_WeaponDataRecord)d; *o = (void*)HandData; }
     else if (!strcmp(n, "ProjectileWeaponRecord")) { proj_rec = (HfFn_ProjectileWeaponRecord)d; *o = (void*)ProjData; }
@@ -264,7 +267,7 @@ static int32_t AnimFind(uint32_t unit, uint32_t name) { (void)unit; (void)name; 
 static void AnimSet(uint32_t unit, int32_t index, float value) { (void)unit; (void)index; (void)value; }
 static uintptr_t Function(HfMod* m, const char* n)
 {
-    static const struct { const char* name; void* fn; } all[] = {{"IsDead", (void*)DeadWeapon}, {"UnitAnimationHasEvent", (void*)AnimHas}, {"UnitAnimationEvent", (void*)AnimSend}, {"UnitAnimationFindVariable", (void*)AnimFind}, {"UnitAnimationSetVariable", (void*)AnimSet}, {"EntityDescriptor", (void*)DescriptorOf}, {"UpdateUnit", (void*)Update}, {"WeaponReloadBusy", (void*)Busy}, {"MainWorld", (void*)World}, {"CanGetResource", (void*)Can}, {"WorldSpawnUnit", (void*)SpawnUnit}, {"UnitFromHandle", (void*)Unit}, {"UnitWorldPose", (void*)Pose}, {"UnitNumSceneGraphItems", (void*)Joints}, {"UnitNodeWorldPosition", (void*)SpawnedAt},
+    static const struct { const char* name; void* fn; } all[] = {{"IsDead", (void*)DeadWeapon}, {"WeaponHeatRecord", (void*)HeatRecordOf}, {"UnitAnimationHasEvent", (void*)AnimHas}, {"UnitAnimationEvent", (void*)AnimSend}, {"UnitAnimationFindVariable", (void*)AnimFind}, {"UnitAnimationSetVariable", (void*)AnimSet}, {"EntityDescriptor", (void*)DescriptorOf}, {"UpdateUnit", (void*)Update}, {"WeaponReloadBusy", (void*)Busy}, {"MainWorld", (void*)World}, {"CanGetResource", (void*)Can}, {"WorldSpawnUnit", (void*)SpawnUnit}, {"UnitFromHandle", (void*)Unit}, {"UnitWorldPose", (void*)Pose}, {"UnitNumSceneGraphItems", (void*)Joints}, {"UnitNodeWorldPosition", (void*)SpawnedAt},
         {"WorldQueueUnitsDestroy", (void*)Destroy}, {"WorldLinkUnitHandles", (void*)Link}, {"UnitSetLocalPose", (void*)SetPose}, {"UnitHasNode", (void*)HasNode}, {"UnitNode", (void*)Node}, {"UnitSetUnitVisibility", (void*)Show},
         {"UnitLocalPose", (void*)LocalPose}, {"UnitSetLocalPosition", (void*)LocalPosition}, {"UnitSetLocalRotation", (void*)LocalRotation}, {"UnitLocalRotation", (void*)Tilt}, {"UnitSetLocalScale", (void*)LocalScale},
         {"WeaponRefill", (void*)Refill}, {"OwnSpareAmmo", (void*)OwnSpare}, {"BeamInfoOf", (void*)BeamInfoOf}};
@@ -809,7 +812,7 @@ static void BeamArm(void)
     *t = (Track){.entity = 50, .unit = 1050, .item = arm};
     g_held = 50; g_test_key = 1;
     FlamesTick(MOD, .1f); CHECK(t->flames[0]);
-    heat_live[50].value = .25f; FlamesTick(MOD, .1f); CHECK(!t->flames[0]);
+    heat_live[50].value = .25f; FlamesTick(MOD, .1f); CHECK(t->flames[0]); /* it glows for as long as the beam fires */
     heat_live[50].value = 0; heat_live[50].locked = 1; FlamesTick(MOD, .1f); CHECK(!t->flames[0]);
     heat_live[50].locked = 0; FlamesTick(MOD, .1f); CHECK(t->flames[0]);
     g_test_key = 0; FlamesTick(MOD, .1f); CHECK(!t->flames[0]);
@@ -934,6 +937,26 @@ int main(int argc, char** argv)
         poses[1][12] = 20.2f; poses[1][14] = 5.6f; Run(0.1f); /* in the seat, a metre above the unit */
         CHECK(*(uint32_t*)(motions[1] + 0x3C) == 0xFFFFFFFF && Aboard(MOD, 13));
         g_test_key = 1; CHECK(BeamCharging(MOD, TrackOf(14))); g_test_key = 0;
+        { /* it glows for as long as the beam is fired, and by the arm's own button: left for the left arm, right for the right */
+            g_test_key = 1; heat_live[14].value = 0.4f; CHECK(BeamCharging(MOD, TrackOf(14))); heat_live[14].value = 0;
+            mech->mounts[0].slot = 1; CHECK(!BeamCharging(MOD, TrackOf(14))); g_test_key = 2; CHECK(BeamCharging(MOD, TrackOf(14)));
+            mech->mounts[0].slot = 0; CHECK(!BeamCharging(MOD, TrackOf(14))); g_test_key = 0; }
+        { /* a beam arm that overheats is never locked by the game's own heat, which would ask for a reload */
+            static Item hot; hot = *arm; hot.build_time = 1; hot.build.lock = 1; hot.build.strike.item = NULL; hot.build.burn.item = NULL;
+            Track* t = (Track*)TrackOf(14); const Track before = *t; t->item = &hot; t->heat = t->heat_lock = t->beam_last = t->beam_rose = 0;
+            heat_record.firing_charge = 0.5f; heat_live[14].value = 0; heat_live[14].locked = 0; g_test_key = 1;
+            CHECK(can_reload(NULL, 14, 0, 0) == 0 && can_reload(NULL, 13, 0, 0) == 1);
+            for (int i = 0; i < 90 && t->heat_lock <= 0; i++) { heat_live[14].value += 0.001f; BeamTick(MOD, t, 1.0f / 60); }
+            CHECK(t->heat_lock > 0 && heat_record.firing_charge > 1e8f && !heat_live[14].locked);
+            for (int i = 0; i < 80; i++) BeamTick(MOD, t, 1.0f / 60); /* the shut wind-up stopped it */
+            CHECK(t->heat_lock == 0 && heat_record.firing_charge == 0.5f && !heat_live[14].locked);
+            t->heat = 0;
+            for (int i = 0; i < 90 && t->heat_lock <= 0; i++) { heat_live[14].value += 0.001f; BeamTick(MOD, t, 1.0f / 60); }
+            for (int i = 0; i < 40; i++) { heat_live[14].value += 0.001f; BeamTick(MOD, t, 1.0f / 60); } /* a game that fires on */
+            CHECK(heat_live[14].locked);
+            for (int i = 0; i < 80; i++) BeamTick(MOD, t, 1.0f / 60);
+            CHECK(!heat_live[14].locked && heat_record.firing_charge == 0.5f);
+            *t = before; heat_live[14].value = 0; g_test_key = 0; }
         Press('T'); Run(2); CHECK(TrackOf(13)->dug);
         ShotCast real_cast = GunCast; GunCast = TraceShot;
         int native = left_n, fired = falls;

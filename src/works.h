@@ -130,6 +130,7 @@ typedef struct Item
     uint64_t entity;                    /* a gun's or part's entity resource */
     const char* owned[MAX_EDITS + 3];
     uint64_t payload[8];
+    float gate_was; int gated;      /* beam.c: the wind-up of a mech arm, put out of reach while it cools */
 } Item;
 
 #define MAX_HOLDS 48
@@ -183,7 +184,7 @@ typedef struct Track
     Item* item;
     int mine;                       /* this machine simulates it */
     int picked; float changing;     /* arms.c */
-    int hand_low; uint32_t pitch_unit; int pitch_node, pitch_warn; float pitch_rest[16]; int beam_firing, beam_synced, charge_warned; float beam_last, beam_rose, beam_age, beam_tell; float burn_wait, custom_wait; int custom_state, loading; volatile _Atomic int suppressed; int arc_key, arc_pending, arc_no_host, arc_high; float arc_wait; uint32_t arc_seq; float brace; volatile _Atomic int shots; int rounds;
+    int hand_low; uint32_t pitch_unit; int pitch_node, pitch_warn; float pitch_rest[16]; int beam_firing, beam_synced, charge_warned; float beam_last, beam_rose, beam_age, beam_tell; float burn_wait, custom_wait; int custom_state, loading; volatile _Atomic int suppressed; int arc_key, arc_pending, arc_no_host, arc_high; float arc_wait; uint32_t arc_seq; float brace; volatile _Atomic int shots; int rounds; int gate_stuck; float gate_age; /* beam.c */
     volatile _Atomic int motion_shots;
     Joint joints[MAX_MOTIONS]; uint32_t motion_unit;
     float motion_age, firing_window, refresh, reload_time, unit_retry; int retry;
@@ -228,6 +229,7 @@ void CopiesTick(HfMod* mod);
 void UnitsApply(HfMod* mod);         /* tracks.c: what motions.c, copies.c and seats.c set takes effect */
 const char* FireJoint(const Item* it); /* muzzles.c: the joint of its own that it fires from, or NULL */
 int GunMuzzle(HfMod* mod, const Track* t, float from[3], float dir[3]);
+int ArmSide(const Track* t);
 int BeamCharging(HfMod* mod, Track* t);
 void BeamTick(HfMod* mod, Track* t, float dt);
 void BeamHeard(HfMod* mod, uint32_t network, int firing, float heat);

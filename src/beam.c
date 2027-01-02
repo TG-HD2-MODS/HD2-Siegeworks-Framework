@@ -23,9 +23,33 @@ static Gauge* HeatRow(HfMod* mod, const Track* t, Gauge* value)
     return NULL;
 }
 
+/* The game asks for a reload on a heat weapon it has locked, and a mech arm can't be reloaded. So an arm's wind-up is put out of
+ * reach instead, which ought to stop the beam the ordinary way. If the heat still climbs it did not, and the lock is used. */
+#define OUT_OF_REACH 1e9f
+static void Gate(HfMod* mod, const Track* t, int shut)
+{
+    Item* it = t->item;
+    if (shut == it->gated) return;
+    HfFn_EntityDescriptor describe = hf_fn_EntityDescriptor(mod);
+    HfFn_WeaponHeatRecord record = hf_fn_WeaponHeatRecord(mod);
+    void* desc = describe ? describe(t->entity) : NULL;
+    HfWeaponHeat* r = desc && record ? record(desc) : NULL;
+    if (r == NULL) return;
+    if (shut) { it->gate_was = r->firing_charge; r->firing_charge = OUT_OF_REACH; }
+    else r->firing_charge = it->gate_was;
+    it->gated = shut;
+}
+
+static int Cooling(const Item* it)
+{
+    for (int i = 0; i < MAX_TRACKS; i++) if (g_tracks[i].entity != 0 && g_tracks[i].item == it && g_tracks[i].heat_lock > 0.0f) return 1;
+    return 0;
+}
+
 int BeamCharging(HfMod* mod, Track* t)
 {
-    if (t->arm_off || !KeyDown(1) || t->heat_lock > 0 || MenuOpen(mod)) return 0;
+    /* a mech's right arm fires by the right button */
+    if (t->arm_off || !KeyDown(t->carrier && ArmSide(t) == 1 ? 2 : 1) || t->heat_lock > 0 || MenuOpen(mod)) return 0;
     /* An arm answers to whoever sits in its mech; the game's weapon event may name the mech itself as its holder. */
     if (t->carrier ? !Aboard(mod, t->carrier) : g_held != t->entity) return 0;
     Gauge value;
@@ -35,8 +59,7 @@ int BeamCharging(HfMod* mod, Track* t)
         t->charge_warned = 1;
         return 0;
     }
-    /* With the trigger down, BeamTick counts any positive heat as firing. */
-    return !value.locked && value.heat == 0.0f;
+    return !value.locked;
 }
 
 void BeamHeard(HfMod* mod, uint32_t network, int firing, float heat)
@@ -84,7 +107,12 @@ void BeamTick(HfMod* mod, Track* t, float dt)
     if (t->heat_lock > 0)
     {
         t->heat_lock = fmaxf(0,t->heat_lock-dt);
-        if (row) row->locked = t->heat_lock > 0;
+        if (t->carrier && !t->gate_stuck && (t->gate_age += dt) > 0.4f && t->beam_rose > 0.0f)
+        {
+            t->gate_stuck = 1;
+            hf->log(mod,"%s: the beam fired on through its shut wind-up, so it is locked",it->key);
+        }
+        if (row && (!t->carrier || t->gate_stuck)) row->locked = t->heat_lock > 0;
         if (!t->heat_lock) hf->log(mod,"%s: beam ready",it->key);
     }
     else
@@ -93,7 +121,11 @@ void BeamTick(HfMod* mod, Track* t, float dt)
         if (t->heat >= 1 && row)
         {
             float at[3], dir[3];
-            t->heat = 0; t->heat_lock = it->build.lock; row->locked = 1;
+            t->heat = 0; t->heat_lock = it->build.lock;
+            t->gate_age = 0.0f;
+            if (t->carrier) Gate(mod, t, 1);
+            t->gate_stuck = t->carrier && !t->item->gated;
+            if (!t->carrier || t->gate_stuck) row->locked = 1;
             if (it->build.strike.item == NULL) { FlameCue(mod, t, WHEN_VENT); hf->log(mod,"%s: beam too hot, locked %.1fs",it->key,(double)t->heat_lock); }
             else if (GunMuzzle(mod,t,at,dir))
             {
@@ -105,6 +137,7 @@ void BeamTick(HfMod* mod, Track* t, float dt)
             else hf->log(mod,"%s: burst refused, muzzle missing",it->key);
         }
     }
+    if (t->item->gated && !Cooling(t->item)) Gate(mod, t, 0);
     /* where it rests it sets fire, once it is half built up */
     if (firing && it->build.burn.item != NULL && t->heat >= 0.5f && (t->burn_wait -= dt) <= 0)
     {

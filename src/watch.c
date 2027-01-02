@@ -223,12 +223,13 @@ static int Crewed(HfMod* mod, const Track* t, const float at[3])
     return 0;
 }
 
-/* A gun on a suit can be up while the suit is closed and its wearer stands or crouches on the ground, and not in a vehicle. */
-static int Up(HfMod* mod, const Track* t, const float world[16])
+/* A gun on a suit can be up while the suit is closed and its wearer is on the ground, standing, crouched or prone, and not in a
+ * vehicle. Its own joints say nothing of the wearer's stance: folded away, they are tipped far over. */
+static int Up(HfMod* mod, const Track* t)
 {
     Body b;
     const uint32_t wearer = SuitWearer(t->entity, NULL);
-    if (wearer == 0 || SuitClosed(t->entity) < 1.0f || world[10] < 0.5f) return 0;
+    if (wearer == 0 || SuitClosed(t->entity) < 1.0f) return 0;
     if (BodyOf(mod, wearer, &b) && b.record[0x0D] != 0) return 0;
     if (wearer == g_body) for (int i = 0; i < MAX_TRACKS; i++) if (g_tracks[i].entity != 0 && g_tracks[i].aboard) return 0;
     return 1;
@@ -248,7 +249,7 @@ static void One(HfMod* mod, Track* t, float dt)
     memcpy(world, p, sizeof world);
     const int look = (t->aim.look += dt) >= LOOK_EVERY;
     if (look) t->aim.crewed = !w->driver || Crewed(mod, t, world + 12);
-    const int up = !w->worn || Up(mod, t, world);
+    const int up = !w->worn || Up(mod, t);
     const int folds = w->worn && w->folds_n > 0;
     const float raised = Limit(t->aim.out + dt * RAISE, 0.0f, 1.0f);
     /* Keep searching through an idle fold and the rise that follows a sighting. */

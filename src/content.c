@@ -343,7 +343,7 @@ static void Lasting(HfMod* mod)
     for (int i = 0; i < g_item_count; i++)
     {
         Item* it = g_items[i];
-        if (it->kind != K_BEAM || it->effect_from == 0 || it->lengthened) continue;
+        if (it->kind != K_BEAM || it->id == 0 || it->effect_from == 0 || it->lengthened) continue;
         uint8_t* row = (uint8_t*)hf->beam_row((uint32_t)it->id);
         if (row == NULL) continue;
         const uint64_t to = hf->resource_hash(it->effect_to);

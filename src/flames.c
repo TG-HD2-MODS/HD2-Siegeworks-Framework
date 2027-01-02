@@ -189,7 +189,9 @@ static void Scorch(HfMod* mod, Track* t, float dt)
     t->scorch_wait -= dt;
     if (!t->unit || !Burning(mod, t, WHEN_FIRES) || IsJoiner(mod) || t->scorch_wait > 0.0f) return;
     t->scorch_wait = it->scorch_every;
-    if (!JointPose(mod, t->unit, it->sear_joint, pose) || !Facing(mod, t->unit, base, NULL)) return;
+    uint32_t stands = t->unit; /* the ground is where its walker's feet are, not where the arm hangs on it */
+    if (t->carrier != 0 && TypeOf(mod, t->carrier, &stands) == 0) return;
+    if (!JointPose(mod, t->unit, it->sear_joint, pose) || !Facing(mod, stands, base, NULL)) return;
     const float ahead = hypotf(pose[4], pose[5]);
     if (ahead < 0.1f) return;
     const float* from = pose + 12;
@@ -202,7 +204,7 @@ static void Scorch(HfMod* mod, Track* t, float dt)
     if (length < 4.0f) return;
     for (int k = 0; k < 3; k++) dir[k] /= length;
     const float start[3] = {from[0] + dir[0] * 2.5f, from[1] + dir[1] * 2.5f, from[2] + dir[2] * 2.5f}; /* past the walker itself */
-    if (SightRay(mod, start, dir, length, at) < 0.0f) return; /* nothing there to burn */
+    if (SightRay(mod, start, dir, length - 2.5f, at) < 0.0f) return; /* nothing there to burn */
     at[2] += 0.1f;
     StrikeStart(mod, it->scorch.item, at, x, y);
 }

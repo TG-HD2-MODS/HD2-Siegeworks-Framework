@@ -523,7 +523,7 @@ void ContentEntities(HfMod* mod)
         for (int k = 0; k < it->edits_n; k++)
         {
             Edit* e = &it->edits[k];
-            if (e->joint[0] && e->joint == FireJoint(it)) { if (it->sprays) continue; Muzzles(mod, it, e); }
+            if (e->joint[0] && e->joint == FireJoint(it)) { Muzzles(mod, it, e); if (it->sprays) continue; } /* a sprayer's pilot light and flash hang on its WeaponData joints too */
             if (e->refused && e->op != EDIT_SCALE) continue;
             uint8_t* record = hf->record(mod, it->entity, e->field.component, e->field.layout, (uint32_t)e->record);
             if (record == NULL) { if (!e->refused) hf->log(mod, "%s line %u: no own record for %s: %s", it->name, e->field.line, e->name, hf->last_log(mod)); e->refused = 1; }

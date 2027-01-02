@@ -26,24 +26,36 @@ static Gauge* HeatRow(HfMod* mod, const Track* t, Gauge* value)
 /* The game asks for a reload on a heat weapon it has locked, and a mech arm can't be reloaded. So an arm's wind-up is put out of
  * reach instead, which ought to stop the beam the ordinary way. If the heat still climbs it did not, and the lock is used. */
 #define OUT_OF_REACH 1e9f
-static void Gate(HfMod* mod, const Track* t, int shut)
+static HfWeaponHeat* Record(HfMod* mod, uint32_t entity)
 {
-    Item* it = t->item;
-    if (shut == it->gated) return;
     HfFn_EntityDescriptor describe = hf_fn_EntityDescriptor(mod);
     HfFn_WeaponHeatRecord record = hf_fn_WeaponHeatRecord(mod);
-    void* desc = describe ? describe(t->entity) : NULL;
-    HfWeaponHeat* r = desc && record ? record(desc) : NULL;
-    if (r == NULL) return;
-    if (shut) { it->gate_was = r->firing_charge; r->firing_charge = OUT_OF_REACH; }
-    else r->firing_charge = it->gate_was;
-    it->gated = shut;
+    void* desc = describe ? describe(entity) : NULL;
+    return desc && record ? record(desc) : NULL;
 }
 
-static int Cooling(const Item* it)
+/* The record is the arm's own copy or its type's shared one, so the record itself says whether it is shut. */
+static int Shut(HfMod* mod, const Track* t)
 {
-    for (int i = 0; i < MAX_TRACKS; i++) if (g_tracks[i].entity != 0 && g_tracks[i].item == it && g_tracks[i].heat_lock > 0.0f) return 1;
-    return 0;
+    HfWeaponHeat* r = Record(mod, t->entity);
+    if (r == NULL) return 0;
+    if (r->firing_charge != OUT_OF_REACH) { t->item->gate_was = r->firing_charge; r->firing_charge = OUT_OF_REACH; }
+    t->item->gated = 1; /* gate_was holds what to put back */
+    return 1;
+}
+
+/* Puts back the wind-up of a cool arm, unless another arm that shares the record is still cooling. A record left shut by an
+ * arm that is gone (shot off, or the mission ended) is put back by the next arm that uses it. */
+static void Open(HfMod* mod, const Track* t)
+{
+    HfWeaponHeat* r = Record(mod, t->entity);
+    if (r == NULL || r->firing_charge != OUT_OF_REACH) return;
+    for (int i = 0; i < MAX_TRACKS; i++)
+    {
+        const Track* o = &g_tracks[i];
+        if (o->entity != 0 && o->item == t->item && o->heat_lock > 0.0f && Record(mod, o->entity) == r) return;
+    }
+    r->firing_charge = t->item->gate_was;
 }
 
 int BeamCharging(HfMod* mod, Track* t)
@@ -123,8 +135,7 @@ void BeamTick(HfMod* mod, Track* t, float dt)
             float at[3], dir[3];
             t->heat = 0; t->heat_lock = it->build.lock;
             t->gate_age = 0.0f;
-            if (t->carrier) Gate(mod, t, 1);
-            t->gate_stuck = t->carrier && !t->item->gated;
+            t->gate_stuck = t->carrier && !Shut(mod, t);
             if (!t->carrier || t->gate_stuck) row->locked = 1;
             if (it->build.strike.item == NULL) { FlameCue(mod, t, WHEN_VENT); hf->log(mod,"%s: beam too hot, locked %.1fs",it->key,(double)t->heat_lock); }
             else if (GunMuzzle(mod,t,at,dir))
@@ -137,7 +148,7 @@ void BeamTick(HfMod* mod, Track* t, float dt)
             else hf->log(mod,"%s: burst refused, muzzle missing",it->key);
         }
     }
-    if (t->item->gated && !Cooling(t->item)) Gate(mod, t, 0);
+    if (t->item->gated && t->heat_lock <= 0) Open(mod, t);
     /* where it rests it sets fire, once it is half built up */
     if (firing && it->build.burn.item != NULL && t->heat >= 0.5f && (t->burn_wait -= dt) <= 0)
     {

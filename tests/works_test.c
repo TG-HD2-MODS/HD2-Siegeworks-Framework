@@ -204,7 +204,8 @@ static uint32_t OwnSpare(void* weapons, uint32_t w) { CHECK(weapons == world && 
 /* the gun as the game fires it: asks for the type, then fires; what leaves is counted and the round is spent */
 static HfFn_WeaponProjectileType type_hook; static HfFn_ProjectileFire fire_hook;
 static HfFn_CanReload can_reload; static uint8_t OwnReload(void* r, uint32_t w, uint8_t a, uint8_t b) { (void)r; (void)w; (void)a; (void)b; return 1; }
-static HfWeaponHeat heat_record; static void* HeatRecordOf(void* desc) { (void)desc; return &heat_record; }
+static HfWeaponHeat heat_record, heat_copy; static uint32_t copy_of; /* an arm with a record of its own, not its type's */
+static void* HeatRecordOf(void* desc) { return copy_of && ((uint32_t*)desc)[2] == copy_of ? &heat_copy : &heat_record; }
 static HfFn_ProjectileWeaponRecord proj_rec;
 static HfProjectileWeapon base_proj = {.projectile = 9, .fire_loop_start_audio_event = 12, .fire_loop_stop_audio_event = 13, .fire_single_audio_event = 11, .muzzle_flash = 0x1111, .casing_effect = 0x2222, .casing_audio_event = 14, .casing_impact_type = 15, .shockwave_type = 16, .use_faint_shockwave = 1};
 static void* null_proj_desc;
@@ -806,6 +807,19 @@ static void BeamArm(void)
     CHECK(*(uint32_t*)beam == 31 && beams[0].length == 123 && beams[0].damage == 42);
     ray->own_row = 0; *(uint32_t*)beam = 7; ContentEntities(MOD);
     CHECK(*(uint32_t*)beam == 31 && beams[0].length == game_beam.length && beams[0].damage == game_beam.damage);
+    /* the other arm sprays: its stream and its own weapon record both name its nozzle, not its base's */
+    {
+        char beam_from[sizeof arm->beam_from]; memcpy(beam_from, arm->beam_from, sizeof beam_from);
+        const int edits = arm->edits_n, shots = (int)arm->heat.shots;
+        arm->beam_from[0] = 0; arm->heat.shots = 10;
+        arm->edits[arm->edits_n] = (Edit){.name = "ProjectileWeapon.fire_node"}; strcpy(arm->edits[arm->edits_n++].joint, "muzzle2");
+        const uint32_t base_end = 0x12345678u; memcpy(weapon + 0xCC, &base_end, 4);
+        uint8_t* spray = (uint8_t*)hf_record(MOD, arm->entity, HfSprayWeapon);
+        ContentEntities(MOD);
+        CHECK(arm->sprays && *(uint32_t*)(spray + 0x0C) == (uint32_t)(Hash("muzzle2") >> 32));
+        CHECK(*(uint32_t*)(weapon + 0xCC) == (uint32_t)(Hash("muzzle2") >> 32));
+        memcpy(arm->beam_from, beam_from, sizeof beam_from); arm->edits_n = edits; arm->heat.shots = (float)shots; arm->sprays = 0;
+    }
 
     map_rows[50][0] = map_rows[50][1] = 50;
     Track* t = &g_tracks[0];
@@ -956,6 +970,20 @@ int main(int argc, char** argv)
             CHECK(heat_live[14].locked);
             for (int i = 0; i < 80; i++) BeamTick(MOD, t, 1.0f / 60);
             CHECK(!heat_live[14].locked && heat_record.firing_charge == 0.5f);
+            { /* two mechs, each arm with its own record: each is shut and opened by itself */
+                t->heat = 0;
+                for (int i = 0; i < 90 && t->heat_lock <= 0; i++) { heat_live[14].value += 0.001f; BeamTick(MOD, t, 1.0f / 60); }
+                int free_slot = 0; while (free_slot < MAX_TRACKS - 1 && g_tracks[free_slot].entity != 0) free_slot++;
+                Put(15, arm->entity, 20, 0, 9);
+                g_tracks[free_slot] = *t; g_tracks[free_slot].entity = 15; g_tracks[free_slot].heat_lock = 30;
+                t->heat = t->heat_lock = 0; copy_of = 14; heat_copy.firing_charge = 0.5f;
+                for (int i = 0; i < 90 && t->heat_lock <= 0; i++) { heat_live[14].value += 0.001f; BeamTick(MOD, t, 1.0f / 60); }
+                CHECK(heat_copy.firing_charge > 1e8f && heat_record.firing_charge > 1e8f);
+                for (int i = 0; i < 80; i++) BeamTick(MOD, t, 1.0f / 60);
+                CHECK(heat_copy.firing_charge == 0.5f && heat_record.firing_charge > 1e8f);
+                copy_of = 0; memset(&g_tracks[free_slot], 0, sizeof(Track)); Remove(15);
+                BeamTick(MOD, t, 1.0f / 60); /* the other arm is gone: the shared record opens again */
+                CHECK(heat_record.firing_charge == 0.5f); }
             *t = before; heat_live[14].value = 0; g_test_key = 0; }
         Press('T'); Run(2); CHECK(TrackOf(13)->dug);
         ShotCast real_cast = GunCast; GunCast = TraceShot;

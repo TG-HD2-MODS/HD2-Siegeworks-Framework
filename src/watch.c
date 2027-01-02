@@ -7,6 +7,8 @@
 #define TURN 2.6f        /* the most it turns, radians a second */
 #define TURN_WORN 7.0f   /* light, and its wearer turns under it */
 #define FOLD 1.0f
+#define LEVEL_PITCH 0.8f /* a levelling gun goes no further: past these it cuts into its own arm and fork */
+#define LEVEL_ROLL 0.35f
 #define ON_TARGET 0.055f /* it fires within about 3 degrees */
 #define SEEN 48
 #define TRIES 12
@@ -294,8 +296,8 @@ static void One(HfMod* mod, Track* t, float dt)
     {
         float up_by, roll_by;
         WatchLevel(p, &up_by, &roll_by);
-        want[1] = Limit(t->aim.angle[1] + up_by, -1.2f, 1.4f);
-        roll = Limit(t->aim.roll + roll_by, -1.0f, 1.0f);
+        want[1] = Limit(t->aim.angle[1] + up_by, -LEVEL_PITCH, LEVEL_PITCH);
+        roll = Limit(t->aim.roll + roll_by, -LEVEL_ROLL, LEVEL_ROLL);
     }
     t->aim.roll = Toward(t->aim.roll, roll, TURN * dt);
     const int still = !w->worn && t->aim.target == 0 && t->aim.angle[0] == 0.0f && t->aim.angle[1] == 0.0f;

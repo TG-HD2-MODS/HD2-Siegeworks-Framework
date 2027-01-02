@@ -588,7 +588,7 @@ static void Watches(void)
 
     /* a worn gun with nothing to shoot keeps level: pitched and rolled with its wearer, both come back out */
     {
-        const float straight[15] = {1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 1}, ground[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+        const float straight[16] = {1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 1, 0}, ground[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
         float lean[16], tipped[16], flat[16], out[16], seen[16], up, over;
         WatchTurn(straight, 0, -0.7f, lean); WatchTurn(lean, 1, 0.4f, tipped); Mul(tipped, ground, seen);
         WatchLevel(seen, &up, &over);

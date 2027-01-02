@@ -174,6 +174,18 @@ class PackTest(unittest.TestCase):
         np.testing.assert_array_equal(mra[3,50],[255,150,255])
         self.assertEqual(pics["0xCAED6CD6"][0],"bc5")
 
+    def test_bleed(self):
+        """An island's colour reaches every texel around it, at any size, and the island itself stays."""
+        pixels = np.zeros((7,12,3),np.float32)
+        mask = np.zeros((7,12),bool)
+        pixels[2:4,3:6], mask[2:4,3:6] = (.5,.25,1), True
+        full = pack.bleed(pixels,mask)
+        self.assertEqual(full.shape,pixels.shape)
+        np.testing.assert_allclose(full,np.broadcast_to([.5,.25,1],pixels.shape),atol=1e-6)
+        pixels[0,0], mask[0,0] = (1,1,1), True
+        full = pack.bleed(pixels,mask)
+        np.testing.assert_allclose(full[mask],pixels[mask])
+
     def test_joints(self):
         """Joints of our own, one that copies a joint of the base, and a joint of the base in another place."""
         path = self.weapon/"model.glb"

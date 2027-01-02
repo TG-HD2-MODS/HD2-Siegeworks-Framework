@@ -352,8 +352,8 @@ def lut(kind, color):
     return dict(enumerate(row))
 
 
-def coverage(size, triangles):
-    """Mark texel centres within UV triangles, including repeated tiles."""
+def coverage(size, triangles, grow=5):
+    """Mark texel centres within UV triangles, including repeated tiles, `grow` - 1 over 2 texels wider than they are."""
     w, h = size
     mask = np.zeros((h,w), np.uint8)
     for uv in triangles:
@@ -369,7 +369,26 @@ def coverage(size, triangles):
                 mask[(yy+top)%h,(xx+lo[0])%w] = 1
             # Subpixel islands still contribute to the palette.
             mask[np.rint(pts[:,1]).astype(int)%h,np.rint(pts[:,0]).astype(int)%w] = 1
-    return np.asarray(Image.fromarray(mask).filter(ImageFilter.MaxFilter(5))).astype(bool)
+    return np.asarray(Image.fromarray(mask).filter(ImageFilter.MaxFilter(grow)) if grow>1 else mask).astype(bool)
+
+
+def bleed(pixels, mask):
+    """Fill every texel outside `mask` from the covered ones around it, so a smaller mip never takes in the background."""
+    if mask.all() or not mask.any():
+        return pixels
+    levels = [(pixels*mask[:,:,None], mask.astype(np.float32))]
+    while max(levels[-1][1].shape) > 1: # halve, adding up the covered colour and how much of it there was
+        c,w = levels[-1]
+        pad = (c.shape[0]%2, c.shape[1]%2)
+        c,w = np.pad(c,((0,pad[0]),(0,pad[1]),(0,0))), np.pad(w,((0,pad[0]),(0,pad[1])))
+        levels.append(tuple(sum(a[y::2,x::2] for y in (0,1) for x in (0,1)) for a in (c,w)))
+    c,w = levels.pop()
+    full = c / np.maximum(w,1)[:,:,None]
+    while levels: # and back up: a texel with nothing of its own takes the coarser one's
+        c,w = levels.pop()
+        up = full.repeat(2,0).repeat(2,1)[:w.shape[0],:w.shape[1]]
+        full = np.where(w[:,:,None]>0, c/np.maximum(w,1)[:,:,None], up)
+    return full
 
 
 def nearest(x, centers):
@@ -481,7 +500,10 @@ def bake(doc, blob, mat, idx, triangles, opts, out, prefix):
         return textures, copies, dict(type="material",copy="0xF46F727651D7B80B",name=f"{prefix}/glow_{idx}",replace=replace)
 
     base = picture(pbr.get("baseColorTexture"))
-    size = (opts["size"],)*2 if "size" in opts else base.size if base else (64,64)
+    sized = base
+    if opts.get("textured") and not sized: # the other maps keep their size when a material has no colour picture
+        sized = picture(mat.get("normalTexture")) or picture(pbr.get("metallicRoughnessTexture"))
+    size = (opts["size"],)*2 if "size" in opts else sized.size if sized else (64,64)
     w,h = size = tuple(1 << (min(n,2048).bit_length()-1) for n in size)
 
     def pixels(img, default):
@@ -499,7 +521,9 @@ def bake(doc, blob, mat, idx, triangles, opts, out, prefix):
         ao = pixels(picture(mat.get("occlusionTexture")),[1]*3)[:,:,0]
         normal = pixels(picture(mat.get("normalTexture")),[.5,.5,1])
         maps = [("albedo",color,"bc7"), ("mra",np.dstack((metal,rough,ao)),"bc7"), ("normal",normal,"bc5")]
-        ids = {kind: texture(f"{kind}_{idx}", np.rint(np.clip(a,0,1)*255).astype("u1"), fmt) for kind,a,fmt in maps}
+        triangles = list(triangles)
+        covered = coverage(size,triangles,grow=1) # the islands alone: a texel beside one may already hold the source's background
+        ids = {kind: texture(f"{kind}_{idx}", np.rint(np.clip(bleed(a,covered),0,1)*255).astype("u1"), fmt) for kind,a,fmt in maps}
         return textures, copies, dict(type="material",copy="0xCCCD68522D7E714E",name=f"{prefix}/solid_{idx}",
                                       textures={"0xAC652E43":ids["albedo"],"0x756F6FA6":ids["mra"],"0xCAED6CD6":ids["normal"]})
 

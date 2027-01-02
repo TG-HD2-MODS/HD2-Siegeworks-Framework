@@ -320,6 +320,8 @@ static void One(HfMod* mod, Track* t, float dt)
     /* The world poses still reflect the previous tick's folds. */
     const int ready = !folds || t->aim.out >= 1.0f;
     if (w->worn) t->aim.out = up && !idle && !reloading && !down ? raised : fmaxf(0.0f, t->aim.out - dt * RAISE);
+    /* Put away, it lies straight: what it searches from and rises at is its rest, not where it last looked. */
+    if (folds && t->aim.out <= 0.0f) t->aim.angle[0] = t->aim.angle[1] = t->aim.roll = 0.0f;
     if (t->aim.target != 0) t->aim.age += dt;
     if (ready && t->aim.target != 0)
     {
@@ -335,7 +337,7 @@ static void One(HfMod* mod, Track* t, float dt)
     }
     else while (fabsf(t->aim.angle[0]) > 3.1416f) t->aim.angle[0] -= t->aim.angle[0] > 0.0f ? 6.2832f : -6.2832f;
     /* A worn gun with nothing to do looks about: one side, then the other, slowly. */
-    if (!idle && t->aim.quiet > QUIET) want[0] = fminf(GLANCE, w->arc) * sinf((t->aim.quiet - QUIET) * 0.8f);
+    if (!idle && !down && t->aim.quiet > QUIET) want[0] = fminf(GLANCE, w->arc) * sinf((t->aim.quiet - QUIET) * 0.8f);
     /* A gun on a jointed arm, out and with nothing to shoot, keeps level however its wearer leans, like a stabilised camera. */
     float roll = 0.0f;
     if (folds && t->aim.target == 0 && !idle && t->aim.out >= 1.0f && (p = pose(t->unit, t->aim.node[1])) != NULL)

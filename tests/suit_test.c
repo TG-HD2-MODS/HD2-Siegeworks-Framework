@@ -359,8 +359,8 @@ int main(void)
         aim->spent = aim->loaded = 0; aim->reload = 0;
         for (int i = 0; i < 120; i++) Tick();
         CHECK(aim->out == 1);
-        lying = 1; for (int i = 0; i < 120; i++) Tick();
-        CHECK(aim->out == 0);
+        lying = 1; for (int i = 0; i < 420; i++) Tick();
+        CHECK(aim->out == 0 && aim->angle[0] == 0); /* nor does it look about under there */
         foe_there = 1; const int was = shots; for (int i = 0; i < 180; i++) Tick();
         CHECK(aim->out == 1 && shots > was);
         foe_there = 0; for (int i = 0; i < 180; i++) Tick();

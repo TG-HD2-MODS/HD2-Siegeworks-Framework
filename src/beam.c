@@ -54,7 +54,7 @@ static void Open(HfMod* mod, const Track* t)
     for (int i = 0; i < MAX_TRACKS; i++)
     {
         const Track* o = &g_tracks[i];
-        if (o->entity != 0 && o->item == t->item && (o->heat_lock > 0.0f || o->blink > 0.0f) && Record(mod, o->entity) == r) return;
+        if (o->entity != 0 && !o->arm_off && o->item == t->item && (o->heat_lock > 0.0f || o->blink > 0.0f) && Record(mod, o->entity) == r) return;
     }
     r->firing_charge = t->item->gate_was;
 }

@@ -1037,7 +1037,10 @@ int main(int argc, char** argv)
                 CHECK(heat_copy.firing_charge > 1e8f && heat_record.firing_charge > 1e8f);
                 for (int i = 0; i < 80; i++) BeamTick(MOD, t, 1.0f / 60);
                 CHECK(heat_copy.firing_charge == 0.5f && heat_record.firing_charge > 1e8f);
-                copy_of = 0; memset(&g_tracks[free_slot], 0, sizeof(Track)); Remove(15);
+                copy_of = 0; g_tracks[free_slot].arm_off = 1;
+                BeamTick(MOD, t, 1.0f / 60); /* shot off while shut: it holds nobody back */
+                CHECK(heat_record.firing_charge == 0.5f);
+                memset(&g_tracks[free_slot], 0, sizeof(Track)); Remove(15); heat_record.firing_charge = 1e9f;
                 BeamTick(MOD, t, 1.0f / 60); /* the other arm is gone: the shared record opens again */
                 CHECK(heat_record.firing_charge == 0.5f); }
             { /* a beam whose effect dies before the arm overheats is ended for a moment and starts again, without cooling */

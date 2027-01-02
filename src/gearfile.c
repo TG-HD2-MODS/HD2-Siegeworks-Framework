@@ -596,10 +596,26 @@ static int Property(Line* l, Item* it)
     {
         Piece* a = &it->pieces[it->pieces_n];
         if (WRONG) return 0;
-        if (l->n != 4 || it->suit_on <= 0.0f || it->pieces_n == MAX_PIECES) return Refuse(l, "after a suit line, up to 40 of: suit_piece NAME ORDER BONE, not", w);
+        if (l->n < 4 || it->suit_on <= 0.0f || it->pieces_n == MAX_PIECES) return Refuse(l, "after a suit line, up to 64 of: suit_piece NAME ORDER BONE [at START SECONDS] [on PIECE], not", w);
         if (!Text(l, 1, a->name, sizeof a->name) || !Number(l, 2, 0, 40, &v)) return 0;
         a->order = (int)v;
         if ((a->bone = SuitBone(l->word[3])) < 0) return Refuse(l, "not a bone a piece can move with:", l->word[3]);
+        for (int i = 4; i < l->n;)
+        {
+            if (!strcmp(l->word[i], "at") && i + 2 < l->n)
+            {
+                if (!Floats(l, i + 1, 1, 0, 20, &a->at) || !Floats(l, i + 2, 1, 0.1, 20, &a->lasts)) return 0;
+                if (a->at + a->lasts > it->suit_on + 0.001f) return Refuse(l, "a piece's time runs past the suit's on", a->name);
+                i += 3;
+            }
+            else if (!strcmp(l->word[i], "on") && i + 1 < l->n)
+            {
+                for (int k = 0; k < it->pieces_n; k++) if (!strcmp(it->pieces[k].name, l->word[i + 1])) a->on = k + 1;
+                if (!a->on || it->pieces[a->on - 1].bone != a->bone) return Refuse(l, "a piece hangs on an earlier piece of the same bone, not", l->word[i + 1]);
+                i += 2;
+            }
+            else return Refuse(l, "a piece ends in at START SECONDS or on PIECE, not", l->word[i]);
+        }
         it->pieces_n++;
         return 1;
     }

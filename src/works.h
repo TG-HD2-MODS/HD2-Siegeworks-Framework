@@ -23,7 +23,7 @@
 #define MAX_COPIES 192
 #define MAX_LOOKS 4
 #define MAX_SOLIDS 8
-#define MAX_PIECES 40
+#define MAX_PIECES 64
 #define MAX_FOLDS 3
 #define MUZZLES 7
 #define KEY_SIZE 40
@@ -57,7 +57,7 @@ typedef struct Joint
 typedef struct Copy { char to[64], from[64]; int mirror, warned; float scale, at[3]; } Copy; /* mirror: the axis it is mirrored along, or -1 */
 /* a gun on a vehicle that aims and fires by itself. arc: radians to each side */
 typedef struct Watch { char yaw[64], pitch[64], muzzle[64]; Ref round; float rate, range, arc; int ammo, driver, dug, worn, burst; float pause; struct { char joint[32]; float angle; } folds[MAX_FOLDS]; int folds_n; } Watch; /* worn: on a suit, only while it is closed */
-typedef struct Piece { char name[32]; int order, bone; } Piece; /* a suit's: when it unfolds, and the bone it moves with */
+typedef struct Piece { char name[32]; int order, bone, on; float at, lasts; } Piece; /* a suit's: when it unfolds, the bone it moves with, 1 + the piece it hangs on (0: none), and times of its own (lasts 0: by order) */
 typedef struct Aim { uint32_t unit, target; int ok, node[3], crewed, spent, loading; float rest[2][16], fold_rest[MAX_FOLDS][16]; int fold_node[MAX_FOLDS]; float angle[2], at[3], speed[3], root[3], age, look, wait, out, quiet; } Aim; /* out: a worn gun, 0 put away to 1 up */
 /* Burst numbers from WHEN_JUMP through WHEN_VENT travel between players. */
 typedef enum When { WHEN_JETS, WHEN_FIRES, WHEN_HOT, WHEN_DUG, WHEN_ALWAYS, WHEN_JUMP, WHEN_SLAM, WHEN_DIG, WHEN_VOLLEY, WHEN_VENT, WHEN_CHARGING, WHEN_COUNT } When;
@@ -309,7 +309,7 @@ void SuitsClear(void);
 float SuitClosed(uint32_t pack);    /* 0 to 1 */
 uint32_t SuitWearer(uint32_t pack, uint32_t* unit);
 void SuitWrap(const float fold[12], const float place[12], const float joint[3], const float up[3], const float forward[3], int side, float s, float out[12]);
-int SuitPath(const float fold[12], const float moved[12], const float worn[12], const float* vias, int n, float s, float was[4], float out[12]);
+int SuitPath(const float fold[12], const float moved[12], const float worn[12], const float* vias, int n, float s, float was[4], const float* under, float* own, float out[12]);
 int SuitBlend(const float a[12], const float b[12], const float* past, float s, float was[4], float out[12]);
 
 /* strikes.c */

@@ -232,6 +232,8 @@ static void OwnMove(void* m, uint32_t i, float dt, uint64_t a, uint64_t b, uint6
 static void Walk(uint32_t i, float dt) { move_hook(&motion, i, dt, 1, 2, 3); }
 static HfWeaponData base_hand = {.horizontal_spread=1,.vertical_spread=1,.recoil_multiplier_horizontal=1,.recoil_multiplier_vertical=1};
 static void* HandData(void* d) { return d ? &base_hand : NULL; }
+static void (*animate_hook)(void*, float); static int animated;
+static void OwnAnimate(void* w, float dt) { animated++; }
 static int Hook(HfMod* m, const char* n, void* d, void** o, int32_t p)
 {
     if (!strcmp(n, "WeaponProjectileType")) { type_hook = (HfFn_WeaponProjectileType)d; *o = (void*)OwnType; }
@@ -245,6 +247,7 @@ static int Hook(HfMod* m, const char* n, void* d, void** o, int32_t p)
     else if (!strcmp(n, "UnitTeleportLocalRotation")) { root_jump = (HfFn_UnitTeleportLocalRotation)d; *o = (void*)OwnJump; }
     else if (!strcmp(n, "UnitSetLocalPose")) { root_pose = (HfFn_UnitSetLocalPose)d; *o = (void*)OwnPose; }
     else if (!strcmp(n, "UnitTeleportLocalPose")) { root_jump_pose = (HfFn_UnitTeleportLocalPose)d; *o = (void*)OwnJumpPose; }
+    else if (!strcmp(n, "WorldUpdateAnimations")) { animate_hook = (void (*)(void*, float))d; *o = (void*)OwnAnimate; }
     else CHECK(!strcmp(n, "CameraWorldToScreen"));
     return 0;
 }
@@ -1443,6 +1446,9 @@ int main(int argc, char** argv)
     State(HF_STATE_SHIP); Run(1);
 
     CHECK(complaints <= 1); /* the message that made no sense may be one */
+    /* suits hold their wearer's arms forward right after the game has animated them */
+    CHECK(animate_hook != NULL);
+    if (animate_hook != NULL) { const int before = animated; animate_hook(NULL, 0.016f); CHECK(animated == before + 1); }
     printf("%s: %d items, %u calls, %u rounds, %u blasts, %u kinds of damage, %d fields\n", bad ? "FAILED" : "works ok", g_item_count, n_call, n_shot, n_blast, n_hurt, fields);
     return bad != 0;
 }

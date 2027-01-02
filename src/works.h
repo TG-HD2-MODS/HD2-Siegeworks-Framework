@@ -312,6 +312,8 @@ int SeatsSameVehicle(uint32_t target, uint32_t network); /* both are parts of on
 int SuitBone(const char* name);     /* -1: not one of the bones a piece can move with */
 void SuitsTick(HfMod* mod, float dt);
 void SuitsDraw(HfMod* mod);         /* in the step that draws */
+void SuitsAnimated(HfMod* mod);     /* right after the game has posed its bodies, before it works out where everything is */
+void SuitsAdd(const HfApi* hf, HfMod* mod);
 void SuitsClear(void);
 float SuitClosed(uint32_t pack);    /* 0 to 1 */
 uint32_t SuitWearer(uint32_t pack, uint32_t* unit);

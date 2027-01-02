@@ -35,10 +35,11 @@ static void Work(Unit* u)
 }
 static void Place(uint32_t u, int32_t n, const float* p) { memcpy(Of(u)->local[n], p, 60); }
 static void Update(void* w, void* u) { updates++; Work(u); }
+static void Move(uint32_t u, int32_t n, const float* p) { memcpy(Of(u)->local[n] + 9, p, 12); }
 static void* Main(void) { return &pack; }
 static uintptr_t Function(HfMod* m, const char* n)
 {
-    static const struct { const char* name; void* fn; } all[] = {{"UnitFromHandle", (void*)Find}, {"UnitSetUnitVisibility", (void*)Show}, {"UnitHasNode", (void*)Has}, {"UnitNode", (void*)Node}, {"UnitWorldPose", (void*)World}, {"UnitLocalPose", (void*)Local}, {"UnitSetLocalPose", (void*)Place}, {"UpdateUnit", (void*)Update}, {"MainWorld", (void*)Main}};
+    static const struct { const char* name; void* fn; } all[] = {{"UnitFromHandle", (void*)Find}, {"UnitSetUnitVisibility", (void*)Show}, {"UnitHasNode", (void*)Has}, {"UnitNode", (void*)Node}, {"UnitWorldPose", (void*)World}, {"UnitLocalPose", (void*)Local}, {"UnitSetLocalPose", (void*)Place}, {"UnitSetLocalPosition", (void*)Move}, {"UpdateUnit", (void*)Update}, {"MainWorld", (void*)Main}};
     for (size_t i = 0; i < sizeof all / sizeof all[0]; i++) if (!strcmp(all[i].name, n)) return (uintptr_t)all[i].fn;
     return 0;
 }
@@ -292,6 +293,20 @@ int main(void)
     CHECK(SuitClosed(2) == 1 && SuitWearer(2, NULL) == 1 && sounds == 2 && most < 0.12f);
     CHECK(first[1] < first[0] && first[0] < first[2] && first[2] < first[3] && first[3] < first[4] && first[4] > 2.2f && first[4] < 2.8f);
     for (int k = 0; k < PARTS; k++) { const float* w = pack.world[2 + 2 * k]; CHECK(Off(k, 0, 0) < 0.001f && fabsf(w[0] - 1 / 0.42f) < 0.01f && fabsf(w[5] - 1 / 0.42f) < 0.01f && fabsf(w[10] - 1 / 0.42f) < 0.01f); }
+    { /* suit_reach: the shoulders move only after the game's animation has posed them, or it puts them back */
+        const float stands[2][3] = {{-0.2f, 0, 1.5f}, {0.2f, 0, 1.5f}}; int n[2];
+        for (int i = 0; i < 2; i++) { n[i] = Add(&body, i ? "r_shoulder" : "l_shoulder", 0, 0, stands[i], straight, 1); memcpy(body.world[n[i]], at0, 64); }
+        it.suit_reach = 0.04f;
+        Tick();
+        for (int i = 0; i < 2; i++) CHECK(body.local[n[i]][10] == 0);
+        const int before = updates;
+        SuitsAnimated(MOD);
+        for (int i = 0; i < 2; i++) CHECK(fabsf(body.local[n[i]][10] - 0.04f) < 1e-5f);
+        CHECK(updates == before); /* the world works out its poses right after */
+        SuitsAnimated(MOD); /* a pose the game left alone: not added twice */
+        for (int i = 0; i < 2; i++) CHECK(fabsf(body.local[n[i]][10] - 0.04f) < 1e-5f);
+        it.suit_reach = 0; body.n -= 2;
+    }
     /* the gun was down until the suit was closed. It fires in fours, not past its wearer's head or at a teammate, not in the air, and runs out */
     CHECK(hides == 1 && shows == 0);
     CHECK(shots == 0);

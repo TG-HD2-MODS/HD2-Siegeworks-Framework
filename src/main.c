@@ -116,6 +116,7 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* hf, HfMod* mod)
     ArmsHook(hf, mod);
     PlantHook(mod);
     ViewAdd(hf, mod);
+    SuitsAdd(hf, mod);
     HudAdd(hf, mod);
     hf_on_game_loaded(mod, OnCode, NULL); /* the game's code can't be read or hooked before */
     hf_on_projectiles_ready(mod, OnRows, NULL);

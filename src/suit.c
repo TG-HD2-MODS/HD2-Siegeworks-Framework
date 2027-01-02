@@ -573,7 +573,8 @@ static void Draw(HfMod* mod, Slot* s, Drawn* d)
     d->still = !worn && sum == 0.0f ? d->still + 1 : 0;
     update(all, find(unit));
 }
-void SuitsDraw(HfMod* mod) { for (int i = 0; i < SUITS; i++) Draw(mod, &g_slots[i], &g_drawn[i]); }
+static void Reached(HfMod* mod, Slot* s);
+void SuitsDraw(HfMod* mod) { for (int i = 0; i < SUITS; i++) { Draw(mod, &g_slots[i], &g_drawn[i]); Reached(mod, &g_slots[i]); } }
 
 /* ---- the game's side */
 static Slot* SlotOf(uint32_t pack) { for (int i = 0; i < SUITS && pack != 0; i++) if (g_slots[i].entity == pack) return &g_slots[i]; return NULL; }
@@ -762,7 +763,7 @@ static void Reach(HfMod* mod, Slot* s)
     if (flat < 0.5f || (s->reached && s->reached != body)) Unreach(mod, s); /* off, lying flat, or another body */
     if (flat < 0.5f) return;
     const float way[3] = {root[4] / flat, root[5] / flat, 0.0f};
-    int moved = 0, kept = 1;
+    int moved = 0;
     for (int i = 0; i < 2; i++)
     {
         const uint32_t id = JointId(mod, kShoulders[i]);
@@ -771,14 +772,45 @@ static void Reach(HfMod* mod, Slot* s)
         const float *l = local(body, n), *w = world(body, n);
         if (l == NULL || w == NULL) continue;
         float to[3];
-        kept &= SuitReachStep(&s->reach[i], l, w, way, s->item->suit_reach, to);
+        SuitReachStep(&s->reach[i], l, w, way, s->item->suit_reach, to);
         move(body, n, to);
         moved = 1;
     }
     s->mod = mod;
-    s->reached = body;
-    if (moved && s->reach_ticks < 200) { s->reach_ticks++; s->reach_kept += kept; }
-    if (s->reach_ticks == 200) { s->reach_ticks = 201; HF_API(mod)->log(mod, "%s: arms held forward, the game kept it on %d of 200", s->item->key, s->reach_kept); }
+    if (moved) s->reached = body;
+}
+
+/* The game's animation poses the arms afresh each frame, so they are moved right after it, before the world works out where the
+ * arms, and the gun in the hand, are. */
+void SuitsAnimated(HfMod* mod)
+{
+    for (int i = 0; i < SUITS; i++) { Slot* s = &g_slots[i]; if (s->entity && s->item->suit_reach > 0.0f) Reach(mod, s); }
+}
+
+/* Whether that is still so when the frame is drawn is logged once. */
+static void Reached(HfMod* mod, Slot* s)
+{
+    HfFn_UnitFromHandle find = hf_fn_UnitFromHandle(mod);
+    HfFn_UnitNode node = hf_fn_UnitNode(mod);
+    HfFn_UnitLocalPose local = hf_fn_UnitLocalPose(mod);
+    if (s->entity == 0 || s->reached == 0 || s->reach_ticks > 200 || !find || !node || !local || find(s->reached) == NULL) return;
+    int kept = 1;
+    for (int i = 0; i < 2; i++)
+    {
+        const float* l = local(s->reached, (int)node(s->reached, JointId(mod, kShoulders[i])));
+        kept &= l != NULL && fabsf(l[9] - s->reach[i].wrote[0]) < 1e-5f && fabsf(l[10] - s->reach[i].wrote[1]) < 1e-5f && fabsf(l[11] - s->reach[i].wrote[2]) < 1e-5f;
+    }
+    s->reach_kept += kept;
+    if (++s->reach_ticks == 200) { s->reach_ticks = 201; HF_API(mod)->log(mod, "%s: arms held forward, still so when drawn on %d of 200", s->item->key, s->reach_kept); }
+}
+
+static void (*g_animate)(void* world, float dt);
+static HfMod* g_animating;
+static void Animate(void* world, float dt) { g_animate(world, dt); SuitsAnimated(g_animating); }
+void SuitsAdd(const HfApi* hf, HfMod* mod)
+{
+    g_animating = mod;
+    if (hf_hook_WorldUpdateAnimations(mod, Animate, &g_animate, 0) != 0) hf->log(mod, "suit: arms are NOT held clear of the chest: %s", hf->last_log(mod));
 }
 
 void SuitsTick(HfMod* mod, float dt)
@@ -821,7 +853,6 @@ void SuitsTick(HfMod* mod, float dt)
     {
         Slot* s = &g_slots[i];
         if (s->entity && s->item->suit_hides) BodyVisibility(mod, s, dt);
-        if (s->entity && s->item->suit_reach > 0.0f) Reach(mod, s);
     }
 }
 void SuitsClear(void)

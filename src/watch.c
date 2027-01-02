@@ -28,17 +28,23 @@
 static float Toward(float is, float want, float step) { return want > is + step ? is + step : want < is - step ? is - step : want; }
 static float Limit(float v, float low, float high) { return v < low ? low : v > high ? high : v; }
 
-/* `rest` turned about its own up (axis 2) or right (axis 0), rows of a local pose. */
+/* `rest` turned about its own right (axis 0), forward (1) or up (2), rows of a local pose. */
 void WatchTurn(const float rest[16], int axis, float angle, float out[16])
 {
     const float c = cosf(angle), s = sinf(angle);
-    const int a = axis == 2 ? 0 : 1, b = axis == 2 ? 1 : 2;
+    const int a = axis == 0 ? 1 : 0, b = axis == 2 ? 1 : 2;
     memcpy(out, rest, 15 * sizeof(float));
     for (int k = 0; k < 3; k++)
     {
         out[a * 3 + k] = c * rest[a * 3 + k] + s * rest[b * 3 + k];
         out[b * 3 + k] = -s * rest[a * 3 + k] + c * rest[b * 3 + k];
     }
+}
+
+void WatchLevel(const float world[16], float* up, float* roll)
+{
+    *up = atan2f(-world[6], world[10]);
+    *roll = -asinf(Limit(world[2], -1.0f, 1.0f));
 }
 
 /* How far a joint (its place in the world, 4x4) is from looking at a point: to its left, or up. */
@@ -99,7 +105,7 @@ static int Bind(HfMod* mod, Track* t, const Watch* w)
         memcpy(t->aim.fold_rest[i], p, 15 * sizeof(float)); t->aim.fold_rest[i][15] = 0.0f;
     }
     if (!t->item->watch_logged++) HF_API(mod)->log(mod, "%s: its own gun is on watch", t->item->key);
-    t->aim.angle[0] = t->aim.angle[1] = 0.0f;
+    t->aim.angle[0] = t->aim.angle[1] = t->aim.roll = 0.0f;
     return t->aim.ok = 1;
 }
 
@@ -282,6 +288,16 @@ static void One(HfMod* mod, Track* t, float dt)
     else while (fabsf(t->aim.angle[0]) > 3.1416f) t->aim.angle[0] -= t->aim.angle[0] > 0.0f ? 6.2832f : -6.2832f;
     /* A worn gun with nothing to do looks about: one side, then the other, slowly. */
     if (!idle && t->aim.quiet > QUIET) want[0] = fminf(GLANCE, w->arc) * sinf((t->aim.quiet - QUIET) * 0.8f);
+    /* A gun on a jointed arm, out and with nothing to shoot, keeps level however its wearer leans, like a stabilised camera. */
+    float roll = 0.0f;
+    if (folds && t->aim.target == 0 && !idle && t->aim.out >= 1.0f && (p = pose(t->unit, t->aim.node[1])) != NULL)
+    {
+        float up_by, roll_by;
+        WatchLevel(p, &up_by, &roll_by);
+        want[1] = Limit(t->aim.angle[1] + up_by, -1.2f, 1.4f);
+        roll = Limit(t->aim.roll + roll_by, -1.0f, 1.0f);
+    }
+    t->aim.roll = Toward(t->aim.roll, roll, TURN * dt);
     const int still = !w->worn && t->aim.target == 0 && t->aim.angle[0] == 0.0f && t->aim.angle[1] == 0.0f;
     for (int i = 0; i < 2; i++)
     {
@@ -292,6 +308,11 @@ static void One(HfMod* mod, Track* t, float dt)
         float away = w->worn && i == 1 && w->folds_n == 0 ? -DOWN : 0.0f;
         for (int k = 0; k < w->folds_n; k++) if (i == 1 && !strcmp(w->folds[k].joint, w->pitch)) away = w->folds[k].angle;
         WatchTurn(t->aim.rest[i], i == 0 ? 2 : 0, t->aim.angle[i] + away * (1.0f - t->aim.out), to);
+        if (i == 1 && t->aim.roll != 0.0f)
+        {
+            float rolled[16];
+            WatchTurn(to, 1, t->aim.roll * t->aim.out, rolled); memcpy(to, rolled, 15 * sizeof(float));
+        }
         if (w->worn && w->folds_n == 0 && i == 0) for (int k = 0; k < 3; k++) to[9 + k] -= SUNK * (1.0f - t->aim.out) * t->aim.rest[0][6 + k];
         place(t->unit, t->aim.node[i], to);
         t->moved = 1;

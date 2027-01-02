@@ -58,7 +58,7 @@ typedef struct Copy { char to[64], from[64]; int mirror, warned; float scale, at
 /* a gun on a vehicle that aims and fires by itself. arc: radians to each side */
 typedef struct Watch { char yaw[64], pitch[64], muzzle[64]; Ref round; float rate, range, arc; int ammo, driver, dug, worn, burst; float pause; struct { char joint[32]; float angle; } folds[MAX_FOLDS]; int folds_n; } Watch; /* worn: on a suit, only while it is closed */
 typedef struct Piece { char name[32]; int order, bone, on; float at, lasts; } Piece; /* a suit's: when it unfolds, the bone it moves with, 1 + the piece it hangs on (0: none), and times of its own (lasts 0: by order) */
-typedef struct Aim { uint32_t unit, target; int ok, node[3], crewed, spent, loading; float rest[2][16], fold_rest[MAX_FOLDS][16]; int fold_node[MAX_FOLDS]; float angle[2], at[3], speed[3], root[3], age, look, wait, out, quiet; } Aim; /* out: a worn gun, 0 put away to 1 up */
+typedef struct Aim { uint32_t unit, target; int ok, node[3], crewed, spent, loading; float rest[2][16], fold_rest[MAX_FOLDS][16]; int fold_node[MAX_FOLDS]; float angle[2], roll, at[3], speed[3], root[3], age, look, wait, out, quiet; } Aim; /* out: a worn gun, 0 put away to 1 up */
 /* Burst numbers from WHEN_JUMP through WHEN_VENT travel between players. */
 typedef enum When { WHEN_JETS, WHEN_FIRES, WHEN_HOT, WHEN_DUG, WHEN_ALWAYS, WHEN_JUMP, WHEN_SLAM, WHEN_DIG, WHEN_VOLLEY, WHEN_VENT, WHEN_CHARGING, WHEN_COUNT } When;
 static inline int IsBurst(int when) { return when >= WHEN_JUMP && when <= WHEN_VENT; }
@@ -247,6 +247,7 @@ void MuzzlesTick(HfMod* mod, float dt);
 int WatchBody(HfMod* mod, uint32_t unit, float at[3]);
 void WatchTick(HfMod* mod, float dt);  /* watch.c: guns that aim by themselves */
 void WatchTurn(const float rest[16], int axis, float angle, float out[16]);
+void WatchLevel(const float world[16], float* up, float* roll); /* how far a joint is from level: turn it up, then about its forward */
 float WatchOff(const float world[16], int axis, const float at[3]);
 int WatchRisk(const float from[3], const float dir[3], float length, const float who[3]);
 int SightBlocked(HfMod* mod, const float from[3], const float to[3]); /* sight.c */

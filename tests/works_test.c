@@ -586,6 +586,16 @@ static void Watches(void)
     CHECK(ahead > 0.999f * sqrtf(away));
     CHECK(WatchRisk((float[3]){0, 0, 1}, (float[3]){0, 1, 0}, 30, (float[3]){0.5f, 20, 0}) && !WatchRisk((float[3]){0, 0, 1}, (float[3]){0, 1, 0}, 30, (float[3]){3, 20, 0}) && !WatchRisk((float[3]){0, 0, 1}, (float[3]){0, 1, 0}, 30, (float[3]){0, -5, 0}));
 
+    /* a worn gun with nothing to shoot keeps level: pitched and rolled with its wearer, both come back out */
+    {
+        const float straight[15] = {1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 1}, ground[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+        float lean[16], tipped[16], flat[16], out[16], seen[16], up, over;
+        WatchTurn(straight, 0, -0.7f, lean); WatchTurn(lean, 1, 0.4f, tipped); Mul(tipped, ground, seen);
+        WatchLevel(seen, &up, &over);
+        WatchTurn(tipped, 0, up, flat); WatchTurn(flat, 1, over, out); Mul(out, ground, seen);
+        CHECK(fabsf(seen[6]) < 1e-4f && fabsf(seen[2]) < 1e-4f && seen[10] > 0.99f);
+    }
+
     /* a walker: two legs of 2 m with a cabin on them. It aims at the cabin, over where the legs stand */
     {
         float at[3];

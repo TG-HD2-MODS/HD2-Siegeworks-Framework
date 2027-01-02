@@ -9,6 +9,10 @@
 #define FOLD 1.0f
 #define LEVEL_PITCH 0.8f /* a levelling gun goes no further: past these it cuts into its own arm and fork */
 #define LEVEL_ROLL 0.35f
+#define ARM_LEAN 0.9f    /* a gun arm makes up for this much lean either way */
+#define ARM_TURN 0.8f    /* and neither of its joints turns further than this from where the model has it */
+#define ARM_SPEED 2.5f   /* radians a second: a little behind the body, as a machine is */
+#define ARM_REACH 0.07f  /* metres it leans toward its target */
 #define ON_TARGET 0.055f /* it fires within about 3 degrees */
 #define SEEN 48
 #define TRIES 12
@@ -47,6 +51,23 @@ void WatchLevel(const float world[16], float* up, float* roll)
 {
     *up = atan2f(-world[6], world[10]);
     *roll = -asinf(Limit(world[2], -1.0f, 1.0f));
+}
+
+void WatchArm(const float u[2], const float v[2], float lean, const float more[2], float turn[2])
+{
+    /* the goal, in the leaning frame of the arm */
+    const float y = u[0] + v[0] + more[0], z = u[1] + v[1] + more[1], c = cosf(lean), s = sinf(lean);
+    const float to[2] = {c * y + s * z, -s * y + c * z};
+    const float one = hypotf(u[0], u[1]), two = hypotf(v[0], v[1]);
+    turn[0] = turn[1] = 0.0f;
+    if (!(one > 0.01f) || !(two > 0.01f)) return;
+    const float far = Limit(hypotf(to[0], to[1]), fabsf(one - two) + 0.005f, one + two - 0.005f);
+    const float rest = atan2f(u[0] * v[1] - u[1] * v[0], u[0] * v[0] + u[1] * v[1]); /* the elbow's bend, and which way */
+    const float bend = copysignf(acosf(Limit((far * far - one * one - two * two) / (2.0f * one * two), -1.0f, 1.0f)), rest);
+    turn[1] = bend - rest;
+    const float end[2] = {u[0] + cosf(turn[1]) * v[0] - sinf(turn[1]) * v[1], u[1] + sinf(turn[1]) * v[0] + cosf(turn[1]) * v[1]};
+    turn[0] = atan2f(to[1], to[0]) - atan2f(end[1], end[0]);
+    turn[0] = atan2f(sinf(turn[0]), cosf(turn[0]));
 }
 
 /* How far a joint (its place in the world, 4x4) is from looking at a point: to its left, or up. */
@@ -319,11 +340,27 @@ static void One(HfMod* mod, Track* t, float dt)
         place(t->unit, t->aim.node[i], to);
         t->moved = 1;
     }
+    /* A gun on a two-joint arm (its first two folds but the gun's own): the arm too holds it where it was, upright, however its
+     * wearer leans, and reaches a little toward what it shoots at. */
+    int link[2] = {-1, -1};
+    for (int i = 0, n = 0; i < w->folds_n && n < 2; i++) if (t->aim.fold_node[i] >= 0 && strcmp(w->folds[i].joint, w->pitch)) link[n++] = i;
+    float turn[2] = {0.0f, 0.0f};
+    if (folds && link[1] >= 0 && !idle && t->aim.out >= 1.0f && (p = pose(t->unit, t->aim.fold_node[link[0]])) != NULL)
+    {
+        const float *upper = t->aim.fold_rest[link[1]], *gun = t->aim.rest[0];
+        const float u[2] = {upper[10], upper[11]};
+        const float v[2] = {gun[9] * upper[1] + gun[10] * upper[4] + gun[11] * upper[7], gun[9] * upper[2] + gun[10] * upper[5] + gun[11] * upper[8]};
+        const float lean = Limit(atan2f(p[6], p[10]) - t->aim.arm[0], -ARM_LEAN, ARM_LEAN);
+        const float reach = t->aim.target != 0 ? ARM_REACH : 0.0f, more[2] = {reach * cosf(t->aim.angle[0]), reach * sinf(t->aim.angle[1])};
+        WatchArm(u, v, lean, more, turn);
+    }
+    for (int i = 0; i < 2; i++) t->aim.arm[i] = Toward(t->aim.arm[i], Limit(turn[i], -ARM_TURN, ARM_TURN), ARM_SPEED * dt);
     for (int i = 0; i < w->folds_n; i++)
     {
         if (t->aim.fold_node[i] < 0 || !strcmp(w->folds[i].joint, w->pitch)) continue;
         to[15] = 0.0f;
-        WatchTurn(t->aim.fold_rest[i], 0, w->folds[i].angle * (1.0f - t->aim.out), to);
+        const float arm = i == link[0] ? t->aim.arm[0] : i == link[1] ? t->aim.arm[1] : 0.0f;
+        WatchTurn(t->aim.fold_rest[i], 0, w->folds[i].angle * (1.0f - t->aim.out) + arm * t->aim.out, to);
         place(t->unit, t->aim.fold_node[i], to);
         t->moved = 1;
     }

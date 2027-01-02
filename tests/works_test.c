@@ -596,6 +596,24 @@ static void Watches(void)
         CHECK(fabsf(seen[6]) < 1e-4f && fabsf(seen[2]) < 1e-4f && seen[10] > 0.99f);
     }
 
+    /* a jointed gun arm holds the gun where it was, upright, however its wearer leans: two links, shoulder and elbow */
+    {
+        const float u[2] = {0.03f, 0.22f}, v[2] = {-0.21f, 0.11f}, none[2] = {0, 0}, lift[2] = {0.06f, 0.04f};
+        for (int i = 0; i < 4; i++)
+        {
+            const float lean = i == 0 ? 0.0f : i == 1 ? -0.6f : i == 2 ? 0.5f : -0.2f;
+            const float* more = i == 3 ? lift : none;
+            float a[2];
+            WatchArm(u, v, lean, more, a);
+            /* where the gun ends up, upright: the upper link turned by the shoulder, the lower by both, all by the lean */
+            const float one = lean + a[0], two = lean + a[0] + a[1];
+            const float y = cosf(one) * u[0] - sinf(one) * u[1] + cosf(two) * v[0] - sinf(two) * v[1];
+            const float z = sinf(one) * u[0] + cosf(one) * u[1] + sinf(two) * v[0] + cosf(two) * v[1];
+            CHECK(fabsf(y - (u[0] + v[0] + more[0])) < 1e-3f && fabsf(z - (u[1] + v[1] + more[1])) < 1e-3f);
+            if (i == 0) CHECK(fabsf(a[0]) < 1e-3f && fabsf(a[1]) < 1e-3f);
+        }
+    }
+
     /* a walker: two legs of 2 m with a cabin on them. It aims at the cabin, over where the legs stand */
     {
         float at[3];

@@ -367,6 +367,14 @@ static int Property(Line* l, Item* it)
         it->slam_height = 3.0f;
         return StrikeOf(l, 1, &it->slam) && Floats(l, 2, 1, 1, 100, &it->slam_speed) && (l->n == 3 || Floats(l, 3, 1, 0.5, 100, &it->slam_height));
     }
+    if (IS("sears", ENTITIES))
+    {
+        float degrees;
+        if (WRONG || l->n != 5 || it->sear_reach > 0.0f) return Refuse(l, "expected one line: sears JOINT METRES DEGREES STRENGTH on", it->key);
+        if (!Text(l, 1, it->sear_joint, sizeof it->sear_joint) || !Floats(l, 2, 1, 2, 60, &it->sear_reach) || !Floats(l, 3, 1, 1, 180, &degrees) || !Floats(l, 4, 1, 1, 1000, &it->sear_strength)) return 0;
+        it->sear_cos = cosf(degrees * 0.0174532925f);
+        return 1;
+    }
     if (IS("burns", ENTITIES))
     {
         static const char* const when[WHEN_COUNT] = {"jets", "fires", "hot", "dug", "always", "jump", "slam", "dig", "volley", "vent", "charging"};

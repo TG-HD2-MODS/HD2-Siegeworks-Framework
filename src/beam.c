@@ -92,6 +92,53 @@ void BeamHeard(HfMod* mod, uint32_t network, int firing, float heat)
     }
 }
 
+/* A mech arm lays its own muzzle level with the sight, not on it: from the side of the mech the beam then passes the crosshair.
+ * So the joint the beam starts at is turned, every tick, to what the crosshair is on. */
+#define AIM_REACH 300.0f
+#define AIM_MOST 0.35f /* radians. Further off than this, the arm is still swinging round and is left as it is */
+void BeamAim(HfMod* mod, Track* t)
+{
+    HfFn_UnitFromHandle alive = hf_fn_UnitFromHandle(mod);
+    HfFn_UnitHasNode has = hf_fn_UnitHasNode(mod);
+    HfFn_UnitNode node = hf_fn_UnitNode(mod);
+    HfFn_UnitWorldPose world = hf_fn_UnitWorldPose(mod);
+    HfFn_UnitLocalPose local = hf_fn_UnitLocalPose(mod);
+    HfFn_UnitSetLocalPose place = hf_fn_UnitSetLocalPose(mod);
+    const uint32_t name = JointId(mod, t->item->beam_from);
+    if (!alive || !has || !node || !world || !local || !place || !t->unit || !alive(t->unit) || !has(t->unit, name)) return;
+    const uint32_t n = node(t->unit, name);
+    const float* p = world(t->unit, n);
+    float eye[3], look[3], from[3], at[3], before[16], goal[16], was[16] = {0}, out[16];
+    if (!p || !ViewLook(mod, eye, look)) return;
+    memcpy(before, p, sizeof before);
+    if (!(p = local(t->unit, n))) return;
+    memcpy(was, p, 15 * sizeof(float));
+    if (t->aim_unit != t->unit) { memcpy(t->aim_rest, was, sizeof t->aim_rest); t->aim_unit = t->unit; }
+    /* the ray starts past the muzzle, so the mech itself is not what the crosshair is on */
+    float past = 1.0f;
+    for (int k = 0; k < 3; k++) past += (before[12 + k] - eye[k]) * look[k];
+    for (int k = 0; k < 3; k++) from[k] = eye[k] + look[k] * fmaxf(0.0f, past);
+    if (SightRay(mod, from, look, AIM_REACH, at) < 0.0f) for (int k = 0; k < 3; k++) at[k] = from[k] + look[k] * AIM_REACH;
+    float f[3], d[3], lf = 0.0f, ld = 0.0f;
+    for (int k = 0; k < 3; k++) { f[k] = before[4 + k]; d[k] = at[k] - before[12 + k]; lf += f[k] * f[k]; ld += d[k] * d[k]; }
+    if (!(lf > 0.0001f) || !(ld > 9.0f)) return;
+    for (int k = 0; k < 3; k++) { f[k] /= sqrtf(lf); d[k] /= sqrtf(ld); }
+    float a[3] = {f[1] * d[2] - f[2] * d[1], f[2] * d[0] - f[0] * d[2], f[0] * d[1] - f[1] * d[0]};
+    const float s = sqrtf(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]), c = f[0] * d[0] + f[1] * d[1] + f[2] * d[2];
+    if (atan2f(s, c) >= AIM_MOST) { place(t->unit, n, t->aim_rest); UnitsApply(mod); return; } /* back to how it was built, so an old correction can't keep it off */
+    if (!(s > 0.0005f)) return;
+    for (int k = 0; k < 3; k++) a[k] /= s;
+    memcpy(goal, before, sizeof goal);
+    for (int r = 0; r < 12; r += 4) /* each of the joint's axes, turned about `a` */
+    {
+        const float* v = before + r;
+        const float dot = a[0] * v[0] + a[1] * v[1] + a[2] * v[2];
+        const float cross[3] = {a[1] * v[2] - a[2] * v[1], a[2] * v[0] - a[0] * v[2], a[0] * v[1] - a[1] * v[0]};
+        for (int k = 0; k < 3; k++) goal[r + k] = v[k] * c + cross[k] * s + a[k] * dot * (1.0f - c);
+    }
+    if (MuzzlePose(goal, before, was, out)) { place(t->unit, n, out); UnitsApply(mod); }
+}
+
 void BeamTick(HfMod* mod, Track* t, float dt)
 {
     const HfApi* hf = HF_API(mod);
@@ -106,6 +153,7 @@ void BeamTick(HfMod* mod, Track* t, float dt)
         return;
     }
     if (held) t->beam_synced = 0;
+    if (held && t->carrier && it->beam_from[0]) BeamAim(mod, t);
     Gauge value = {0};
     Gauge* row = held || t->heat_lock > 0 ? HeatRow(mod,t,&value) : NULL;
     t->beam_rose = row && value.heat > t->beam_last ? 0.25f : fmaxf(0.0f, t->beam_rose - dt);

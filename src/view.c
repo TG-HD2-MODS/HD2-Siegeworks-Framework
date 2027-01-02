@@ -207,7 +207,7 @@ int ViewLook(HfMod* mod, float from[3], float dir[3])
     HfFn_MainWorld world = hf_fn_MainWorld(mod);
     const uint8_t* w = world != NULL ? world() : NULL;
     float last[16], length;
-    if (w == NULL || !Read((uintptr_t)w + WORLD_LAST_VIEW, last, sizeof last)) return 0;
+    if (w == NULL || (uintptr_t)w < 0x10000 || HF_API(mod)->read((uintptr_t)w + WORLD_LAST_VIEW, last, sizeof last) != 0) return 0;
     length = sqrtf(last[4] * last[4] + last[5] * last[5] + last[6] * last[6]);
     if (!(length > 0.5f && length < 2.0f)) return 0;
     for (int k = 0; k < 3; k++) { from[k] = last[12 + k]; dir[k] = last[4 + k] / length; }

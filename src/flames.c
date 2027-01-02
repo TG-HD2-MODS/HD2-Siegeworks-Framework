@@ -140,9 +140,42 @@ static int Astray(HfMod* mod, const Track* t, int n, const char* joint)
     return size > 1e-6f && (y[0] * was[0] + y[1] * was[1] + y[2] * was[2]) / size < ASTRAY;
 }
 
+/* A flamethrower on a vehicle hits the ground but, as TG saw in game, not the enemy. So while one with `sears` fires, every enemy in
+ * front of its nozzle is set on fire by the framework itself. Statuses are the host's to give. */
+#define SEAR_EVERY 0.25f
+static void Sear(HfMod* mod, Track* t, float dt)
+{
+    const HfApi* hf = HF_API(mod);
+    const Item* it = t->item;
+    float pose[16];
+    t->sear_wait -= dt;
+    if (!t->unit || !Burning(mod, t, WHEN_FIRES) || IsJoiner(mod) || t->sear_wait > 0.0f) return;
+    t->sear_wait = SEAR_EVERY;
+    if (!JointPose(mod, t->unit, it->sear_joint, pose)) return;
+    const float* from = pose + 12;
+    const float ahead = hypotf(pose[4], pose[5]);
+    if (ahead < 0.1f) return;
+    HfFoundEntity found[48];
+    HfEntityQuery q = {.size = sizeof q, .sides = HF_FIND_HOSTILE, .centre = {from[0], from[1], from[2]}, .radius = it->sear_reach};
+    const uint32_t n = hf->find_entities(mod, &q, found, 48);
+    int burnt = 0;
+    for (uint32_t i = 0; i < n && i < 48; i++)
+    {
+        const float d[3] = {found[i].position[0] - from[0], found[i].position[1] - from[1], found[i].position[2] + 1.0f - from[2]};
+        const float flat = hypotf(d[0], d[1]), far = hypotf(flat, d[2]);
+        if (found[i].health <= 0 || far < 0.5f || fabsf(d[2]) > 6.0f) continue;
+        if (flat > 2.0f && (d[0] * pose[4] + d[1] * pose[5]) / (flat * ahead) < it->sear_cos) continue;
+        const float chest[3] = {from[0] + d[0], from[1] + d[1], from[2] + d[2]};
+        if (SightBlocked(mod, from, chest)) continue; /* something solid is in the way */
+        if (hf->apply_status(mod, found[i].entity, HF_STATUS_FIRE, it->sear_strength) == HF_ACT_REQUESTED) burnt++;
+    }
+    if (burnt && t->sear_told < 5) { t->sear_told++; hf->log(mod, "%s: set %d enemies on fire", it->key, burnt); }
+}
+
 void FlamesTick(HfMod* mod, float dt)
 {
     const HfApi* hf = HF_API(mod);
+    for (int i = 0; i < MAX_TRACKS; i++) if (g_tracks[i].entity != 0 && g_tracks[i].item->sear_reach > 0.0f) Sear(mod, &g_tracks[i], dt);
     for (int i = 0; i < MAX_TRACKS; i++)
     {
         Track* t = &g_tracks[i];

@@ -122,6 +122,7 @@ typedef struct Item
     Solid solids[MAX_SOLIDS]; int solids_n;
     float feeds[4]; int feeds_n;        /* metres, seconds, share of a resupply, how often */
     float armor, slow;                  /* a worn pack: what is left of the damage, and of the sprint */
+    char sear_joint[64]; float sear_reach, sear_cos, sear_strength; /* sears, flames.c */
     Piece pieces[MAX_PIECES]; int pieces_n, suit_hides, suit_wraps, suit_paths; float suit_on, suit_off; uint64_t suit_sound; /* suit.c */
     float steady[2];                    /* a booster: what is left of blast damage, and of recoil */
     float warn; char warning[64];
@@ -185,7 +186,7 @@ typedef struct Track
     Item* item;
     int mine;                       /* this machine simulates it */
     int picked; float changing;     /* arms.c */
-    int hand_low; uint32_t pitch_unit; int pitch_node, pitch_warn; float pitch_rest[16]; int beam_firing, beam_synced, charge_warned; float beam_last, beam_rose, beam_age, beam_tell; float burn_wait, custom_wait; int custom_state, loading; volatile _Atomic int suppressed; int arc_key, arc_pending, arc_no_host, arc_high; float arc_wait; uint32_t arc_seq; float brace; volatile _Atomic int shots; int rounds; int gate_stuck; float gate_age; /* beam.c */
+    int hand_low; uint32_t pitch_unit; int pitch_node, pitch_warn; float pitch_rest[16]; int beam_firing, beam_synced, charge_warned; float beam_last, beam_rose, beam_age, beam_tell; float burn_wait, custom_wait, sear_wait; int sear_told; uint32_t aim_unit; float aim_rest[16]; int custom_state, loading; volatile _Atomic int suppressed; int arc_key, arc_pending, arc_no_host, arc_high; float arc_wait; uint32_t arc_seq; float brace; volatile _Atomic int shots; int rounds; int gate_stuck; float gate_age; /* beam.c */
     volatile _Atomic int motion_shots;
     Joint joints[MAX_MOTIONS]; uint32_t motion_unit;
     float motion_age, firing_window, refresh, reload_time, unit_retry; int retry;
@@ -233,6 +234,7 @@ int GunMuzzle(HfMod* mod, const Track* t, float from[3], float dir[3]);
 int ArmSide(const Track* t);
 int BeamCharging(HfMod* mod, Track* t);
 void BeamTick(HfMod* mod, Track* t, float dt);
+void BeamAim(HfMod* mod, Track* t); /* turns the joint the beam leaves from to what the crosshair is on */
 void BeamHeard(HfMod* mod, uint32_t network, int firing, float heat);
 void ArmsEntities(HfMod* mod);
 void ArmsClear(void);

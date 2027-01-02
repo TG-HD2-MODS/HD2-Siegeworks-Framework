@@ -788,7 +788,7 @@ static void BeamArm(void)
     char why[256];
     int before = g_item_count, names_before = names_n, records_before = records_n;
     if (!GearParse(&gear, H "beam ray 5\nown_row\npart arm 5\nbare\naims_as 0x1FA1F596769225C2\n"
-        "beam_from plume\nburns 0xABC plume charging\nbeams @ray\n", why, sizeof why)) { CHECK(0); puts(why); return; }
+        "beam_from plume\nburns 0xABC plume charging\nsears plume 18 20 40\nbeams @ray\n", why, sizeof why)) { CHECK(0); puts(why); return; }
     Item *ray = g_items[before], *arm = g_items[before+1];
     CHECK(ray->own_row && arm->aims_as.value == 0x1FA1F596769225C2ull && arm->bare_slots == 54);
     CHECK(FireJoint(arm) && !strcmp(FireJoint(arm), "plume"));
@@ -830,6 +830,30 @@ static void BeamArm(void)
     heat_live[50].value = 0; heat_live[50].locked = 1; FlamesTick(MOD, .1f); CHECK(!t->flames[0]);
     heat_live[50].locked = 0; FlamesTick(MOD, .1f); CHECK(t->flames[0]);
     g_test_key = 0; FlamesTick(MOD, .1f); CHECK(!t->flames[0]);
+    /* while a sprayer fires, enemies ahead of its nozzle are set on fire; behind it, not */
+    {
+        CHECK(arm->sear_reach == 18 && arm->sear_strength == 40);
+        const float straight[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+        memcpy(poses[50], straight, 64); memcpy(poses[51], straight, 64); poses[51][12] = 1; poses[51][13] = 8;
+        enemy = 51; t->firing_window = 1; t->motion_age = 0; const int before_burns = burns;
+        FlamesTick(MOD, .1f); CHECK(burns == before_burns + 1);
+        FlamesTick(MOD, .1f); CHECK(burns == before_burns + 1); /* four times a second, not every tick */
+        poses[51][13] = -8; FlamesTick(MOD, .2f); CHECK(burns == before_burns + 1);
+        poses[51][13] = 8; t->firing_window = 0; FlamesTick(MOD, .3f); CHECK(burns == before_burns + 1);
+        enemy = 0;
+    }
+    /* the beam's joint turns to what the crosshair is on, and goes back when that is too far round */
+    {
+        const float level[15] = {1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 1};
+        TestNode* j = &all_nodes[50][3];
+        memcpy(j->pose, level, sizeof level); j->writes = 0;
+        float view[16] = {1, 0, 0, 0, .1f, .995f, 0, 0, 0, 0, 1, 0, 0, -5, 1, 1};
+        memcpy(world + 0x230920, view, sizeof view);
+        BeamAim(MOD, t); CHECK(j->writes == 1 && j->pose[3] > .07f && j->pose[3] < .13f && j->pose[4] > .98f);
+        view[4] = 1; view[5] = 0; memcpy(world + 0x230920, view, sizeof view);
+        BeamAim(MOD, t); CHECK(j->writes == 2 && fabsf(j->pose[3]) < 1e-4f);
+        memset(world + 0x230920, 0, sizeof view);
+    }
     g_held = 0; FlamesOff(MOD, t); *t = (Track){0}; Remove(50);
     beams[0] = (HfBeamSettings){0}; n_beam = n_part = n_head = 0;
     names_n = names_before; records_n = records_before;

@@ -320,6 +320,21 @@ int main(void)
     had = shots; { const float* w = pack.local[Node(10, Hash("gpitch"))]; CHECK(w[5] < -0.95f); } for (int i = 0; i < 60; i++) Tick(); CHECK(shots == had); /* its barrel is down */
     { const float* w = pack.world[Node(10, Hash("garm1"))]; CHECK(w[6] > 0.95f); } /* and its arm folded */
     airborne = 0; for (int i = 0; i < 900; i++) Tick(); CHECK(shots == 24 && cues == 24); foe_there = 0;
+    { /* with a magazine it folds down to the pack after so many shots, holds there without firing, and comes back up with the rest */
+        Aim* aim = &g_tracks[0].aim;
+        it.watch.mag = 4; it.watch.dock = 1.0f; aim->spent = aim->loaded = 0; foe_there = 1;
+        int docked = 0, reloads = 0; const int was = shots;
+        for (int i = 0; i < 1500; i++)
+        {
+            const float before = aim->reload; const int fired = shots;
+            Tick();
+            if (before == 0 && aim->reload > 0) reloads++;
+            if (aim->reload > 0) CHECK(shots == fired);
+            if (aim->reload > 0 && aim->out == 0) docked++;
+        }
+        CHECK(shots - was == 24 && reloads == 5 && docked > 5 * 45 && aim->loaded == 20);
+        it.watch.mag = 0; foe_there = 0;
+    }
     /* it goes where the body goes, also when the pack lags behind, and a piece at the eye is not shown */
     for (int i = 0; i < body.n; i++) { body.world[i][12] += 3; body.world[i][14] += 1; }
     Tick(); CHECK(Off(2, 3, 1) < 0.001f && Off(4, 3, 1) < 0.001f);

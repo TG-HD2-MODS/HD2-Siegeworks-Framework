@@ -13,6 +13,8 @@
 #define ARM_TURN 0.8f    /* and neither of its joints turns further than this from where the model has it */
 #define ARM_SPEED 2.5f   /* radians a second: a little behind the body, as a machine is */
 #define ARM_REACH 0.07f  /* metres it leans toward its target */
+#define RELOAD_STRETCH 0.4f /* seconds it reaches out, gun up, before it folds down to the pack */
+#define ARM_STRETCH 0.08f   /* metres it reaches up then */
 #define ON_TARGET 0.055f /* it fires within about 3 degrees */
 #define SEEN 48
 #define TRIES 12
@@ -283,7 +285,13 @@ static void One(HfMod* mod, Track* t, float dt)
     const float raised = Limit(t->aim.out + dt * RAISE, 0.0f, 1.0f);
     /* Keep searching through an idle fold and the rise that follows a sighting. */
     const int searching = !w->worn || raised >= 1.0f || (folds && (t->aim.quiet >= STOW || t->aim.target != 0));
-    const int awake = up && searching && t->aim.loading < LOAD_TRIES && t->aim.spent < w->ammo && !(w->driver && !t->aim.crewed) && !(w->dug && !t->dug);
+    /* A magazine: after `mag` shots the gun stretches, folds down to its ammo on the pack (the one place it docks), waits there
+     * `dock` seconds and comes back up. */
+    if (t->aim.reload > 0.0f) t->aim.reload += dt;
+    else if (folds && w->mag && t->aim.out >= 1.0f && t->aim.spent - t->aim.loaded >= w->mag && t->aim.spent < w->ammo) t->aim.reload = dt;
+    if (t->aim.reload >= RELOAD_STRETCH + 1.0f / RAISE + w->dock) { t->aim.reload = 0.0f; t->aim.loaded = t->aim.spent; }
+    const int reloading = t->aim.reload > 0.0f, docking = t->aim.reload > RELOAD_STRETCH;
+    const int awake = !reloading && up && searching && t->aim.loading < LOAD_TRIES && t->aim.spent < w->ammo && !(w->driver && !t->aim.crewed) && !(w->dug && !t->dug);
     if (look)
     {
         t->aim.look = 0.0f;
@@ -294,7 +302,7 @@ static void One(HfMod* mod, Track* t, float dt)
     const int idle = folds && t->aim.quiet >= STOW;
     /* The world poses still reflect the previous tick's folds. */
     const int ready = !folds || t->aim.out >= 1.0f;
-    if (w->worn) t->aim.out = up && !idle ? raised : fmaxf(0.0f, t->aim.out - dt * RAISE);
+    if (w->worn) t->aim.out = up && !idle && !docking ? raised : fmaxf(0.0f, t->aim.out - dt * RAISE);
     if (t->aim.target != 0) t->aim.age += dt;
     if (ready && t->aim.target != 0)
     {
@@ -320,6 +328,7 @@ static void One(HfMod* mod, Track* t, float dt)
         want[1] = Limit(t->aim.angle[1] + up_by, -LEVEL_PITCH, LEVEL_PITCH);
         roll = Limit(t->aim.roll + roll_by, -LEVEL_ROLL, LEVEL_ROLL);
     }
+    if (reloading && !docking) want[1] = LEVEL_PITCH;
     t->aim.roll = Toward(t->aim.roll, roll, TURN * dt);
     const int still = !w->worn && t->aim.target == 0 && t->aim.angle[0] == 0.0f && t->aim.angle[1] == 0.0f;
     for (int i = 0; i < 2; i++)
@@ -351,7 +360,7 @@ static void One(HfMod* mod, Track* t, float dt)
         const float u[2] = {upper[10], upper[11]};
         const float v[2] = {gun[9] * upper[1] + gun[10] * upper[4] + gun[11] * upper[7], gun[9] * upper[2] + gun[10] * upper[5] + gun[11] * upper[8]};
         const float lean = Limit(atan2f(p[6], p[10]) - t->aim.arm[0], -ARM_LEAN, ARM_LEAN);
-        const float reach = t->aim.target != 0 ? ARM_REACH : 0.0f, more[2] = {reach * cosf(t->aim.angle[0]), reach * sinf(t->aim.angle[1])};
+        const float reach = t->aim.target != 0 ? ARM_REACH : 0.0f, more[2] = {reach * cosf(t->aim.angle[0]), reach * sinf(t->aim.angle[1]) + (reloading && !docking ? ARM_STRETCH : 0.0f)};
         WatchArm(u, v, lean, more, turn);
     }
     for (int i = 0; i < 2; i++) t->aim.arm[i] = Toward(t->aim.arm[i], Limit(turn[i], -ARM_TURN, ARM_TURN), ARM_SPEED * dt);

@@ -548,6 +548,16 @@ static int Property(Line* l, Item* it)
         }
         return 1;
     }
+    if (IS("reloads", OF(K_PART)))
+    {
+        if (WRONG) return 0;
+        Watch* a = &it->watch;
+        double shots;
+        if (l->n != 3 || !a->worn || !a->folds_n || a->mag) return Refuse(l, "after a worn watch with folds, once: reloads SHOTS SECONDS, not", w);
+        if (!Number(l, 1, 1, 10000, &shots) || !Floats(l, 2, 1, 0.1, 20, &a->dock)) return 0;
+        a->mag = (int)shots;
+        return 1;
+    }
     if (IS("folds", OF(K_PART)))
     {
         if (WRONG) return 0;

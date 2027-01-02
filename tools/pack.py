@@ -562,7 +562,7 @@ def options(folder, kind, own):
     return opts,extra
 
 
-JOINT_WORDS = dict(watch=(1,2,3), burns=(2,), **dict.fromkeys(("folds","spins","steps","turns","kicks","counts","opens","digs","jets"), (1,)))
+JOINT_WORDS = dict(watch=(1,2,3), burns=(2,), **dict.fromkeys(("folds","spins","steps","turns","kicks","counts","opens","digs","jets","sways"), (1,)))
 
 
 def check_joints(block, names):

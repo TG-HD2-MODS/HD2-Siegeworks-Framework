@@ -108,7 +108,8 @@ static void Unfold(HfMod* mod, const Track* t)
     HfFn_UnitAnimationEvent send = hf_fn_UnitAnimationEvent(mod);
     HfFn_UnitAnimationFindVariable find = hf_fn_UnitAnimationFindVariable(mod);
     HfFn_UnitAnimationSetVariable set = hf_fn_UnitAnimationSetVariable(mod);
-    if (has == NULL || send == NULL) { HF_API(mod)->log(mod, "%s: cannot unfold, no animation calls", t->item->key); return; }
+    HfFn_UnitFromHandle alive = hf_fn_UnitFromHandle(mod);
+    if (has == NULL || send == NULL || alive == NULL) { HF_API(mod)->log(mod, "%s: cannot unfold, no animation calls", t->item->key); return; }
     for (int i = 0; i < t->item->looks_n; i++)
     {
         const char* name = t->item->looks[i].event;
@@ -118,7 +119,7 @@ static void Unfold(HfMod* mod, const Track* t)
         const Look* k = &t->item->looks[i];
         for (int u = 0; u < t->looks_up; u++)
         {
-            if (!has(t->units[u], event)) continue;
+            if (alive(t->units[u]) == NULL || !has(t->units[u], event)) continue;
             for (int v = 0; v < k->vars && find != NULL && set != NULL; v++)
             {
                 const int32_t at = find(t->units[u], (uint32_t)(HF_API(mod)->resource_hash(k->var[v]) >> 32));

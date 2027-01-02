@@ -122,7 +122,7 @@ typedef struct Item
     Solid solids[MAX_SOLIDS]; int solids_n;
     float feeds[4]; int feeds_n;        /* metres, seconds, share of a resupply, how often */
     float armor, slow;                  /* a worn pack: what is left of the damage, and of the sprint */
-    Piece pieces[MAX_PIECES]; int pieces_n, suit_hides, suit_wraps; float suit_on, suit_off; uint64_t suit_sound; /* suit.c */
+    Piece pieces[MAX_PIECES]; int pieces_n, suit_hides, suit_wraps, suit_paths; float suit_on, suit_off; uint64_t suit_sound; /* suit.c */
     float steady[2];                    /* a booster: what is left of blast damage, and of recoil */
     float warn; char warning[64];
     Stage stages[MAX_STAGES]; int stages_n; int sticks; Ref after;
@@ -307,6 +307,7 @@ void SuitsClear(void);
 float SuitClosed(uint32_t pack);    /* 0 to 1 */
 uint32_t SuitWearer(uint32_t pack, uint32_t* unit);
 void SuitWrap(const float fold[12], const float place[12], const float joint[3], const float up[3], const float forward[3], int side, float s, float out[12]);
+int SuitPath(const float fold[12], const float moved[12], const float worn[12], const float* vias, int n, float s, float was[4], float out[12]);
 int SuitBlend(const float a[12], const float b[12], const float* past, float s, float was[4], float out[12]);
 
 /* strikes.c */

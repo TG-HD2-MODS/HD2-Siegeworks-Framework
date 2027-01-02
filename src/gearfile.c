@@ -583,6 +583,7 @@ static int Property(Line* l, Item* it)
     }
     if (IS("suit_hides", OF(K_PART))) { if (WRONG) return 0; return l->n == 1 ? (it->suit_hides = 1) : Refuse(l, "no words follow", w); }
     if (IS("suit_wraps", OF(K_PART))) { if (WRONG) return 0; return l->n == 1 ? (it->suit_wraps = 1) : Refuse(l, "no words follow", w); }
+    if (IS("suit_paths", OF(K_PART))) { if (WRONG) return 0; return l->n == 1 ? (it->suit_paths = 1) : Refuse(l, "no words follow", w); }
     if (IS("suit_piece", OF(K_PART)))
     {
         Piece* a = &it->pieces[it->pieces_n];
@@ -704,6 +705,7 @@ static int Complete(Line* l, const Item* it)
 {
     l->at = it->line;
     if (it->suit_wraps && !it->pieces_n) return Refuse(l, "suit_wraps needs suit_piece on", it->key);
+    if (it->suit_paths && (!it->pieces_n || it->suit_wraps)) return Refuse(l, "suit_paths needs suit_piece and no suit_wraps on", it->key);
     if (it->own_look && (it->model.item || it->model.value)) return Refuse(l, "both own_look and model on", it->key);
     for (int i = 0; i < it->motions_n; i++) if (it->motions[i].kind == JETS && it->jump[0] == 0) return Refuse(l, "jets need jump on", it->key);
     for (int i = 0; i < it->motions_n; i++) if (it->motions[i].kind == TURNS && it->swaps_n == 0) return Refuse(l, "turns need swap on", it->key);

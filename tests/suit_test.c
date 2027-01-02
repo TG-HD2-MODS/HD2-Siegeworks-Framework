@@ -130,9 +130,34 @@ static void TestWrap(void)
     for (int i = 0; i < 12; i++) CHECK(fabsf(out[i] - back[i]) < 0.0001f);
 }
 
+/* A stowed piece goes past two places to where it is worn, whatever its bone does. */
+static void TestPath(void)
+{
+    const float moved[12] = {0,1,0, -1,0,0, 0,0,1, 5,6,7}; /* the bone: a quarter turn and a step */
+    const float worn[12] = {1,0,0, 0,1,0, 0,0,1, 0,0,1};
+    const float vias[24] = {1,0,0, 0,1,0, 0,0,1, 0,-1,2,   -1,0,0, 0,-1,0, 0,0,1, 0,1,2};
+    const float fold_bind[12] = {1,0,0, 0,1,0, 0,0,1, 0,-1,1};
+    float fold[12], turn[4] = {0}, out[12], last[3] = {0};
+    for (int r = 0; r < 4; r++) for (int c = 0; c < 3; c++) fold[3*r+c] = fold_bind[3*r]*moved[c] + fold_bind[3*r+1]*moved[3+c] + fold_bind[3*r+2]*moved[6+c] + (r == 3)*moved[9+c];
+    CHECK(SuitPath(fold, moved, worn, vias, 2, 0, turn, out));
+    for (int i = 0; i < 12; i++) CHECK(fabsf(out[i] - fold[i]) < 0.001f);
+    CHECK(SuitPath(fold, moved, worn, vias, 2, 0.42f, turn, out) && fabsf(out[9] - 6) < 0.01f && fabsf(out[10] - 6) < 0.01f && fabsf(out[11] - 9) < 0.01f); /* at the first place */
+    CHECK(SuitPath(fold, moved, worn, vias, 2, 0.72f, turn, out) && fabsf(out[9] - 4) < 0.01f && fabsf(out[10] - 6) < 0.01f); /* at the second */
+    CHECK(SuitPath(fold, moved, worn, vias, 2, 1, turn, out) && fabsf(out[9] - 5) < 0.001f && fabsf(out[10] - 6) < 0.001f && fabsf(out[11] - 8) < 0.001f);
+    for (int i = 0; i <= 200; i++)
+    {
+        turn[0] = turn[1] = turn[2] = turn[3] = 0;
+        CHECK(SuitPath(fold, moved, worn, vias, 2, i / 200.0f, turn, out));
+        if (i) CHECK(hypotf(hypotf(out[9] - last[0], out[10] - last[1]), out[11] - last[2]) < 0.1f); /* no jump between the legs */
+        memcpy(last, out + 9, sizeof last);
+    }
+    CHECK(SuitPath(fold, moved, worn, vias, 0, 0.5f, turn, out) && fabsf(out[10] - 6) < 0.01f);
+}
+
 int main(void)
 {
     TestWrap();
+    TestPath();
     api.version = 23; api.size = sizeof api; api.function = Function; api.log = Log; api.get_live = Live; api.find_entities = Query; api.spawn_projectile = Fire; object.hf = &api;
     static Item it; it.key[0] = 's'; it.suit_on = 2.5f; it.suit_off = 1.2f; it.suit_sound = 9; it.suit_hides = 1;
     const float none[3] = {0, 0, 0}, boss[3] = {0, 0.03f, 0.109f};

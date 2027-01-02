@@ -57,6 +57,7 @@ typedef struct Drawn
     Xf last_bone[BONES]; /* joints relative to the pack while a wrapping suit folds off the body */
     int saved[BONES];
     Xf fold[MAX_PIECES], bind[MAX_PIECES], last[MAX_PIECES];
+    Xf via[MAX_PIECES][2]; int vias[MAX_PIECES]; /* with suit_paths: where a piece passes on its way, in the bind pose like its place */
     float blend[MAX_PIECES], turn[MAX_PIECES][4], since;
 } Drawn;
 static Drawn g_drawn[SUITS];
@@ -178,8 +179,20 @@ static int Bind(HfMod* mod, Drawn* d, const Item* it)
         Mul(&at, &unroot, &d->bind[i]);
         if (!Sound(&d->bind[i])) return 0;
         d->node[i] = a; d->from[i] = b;
+        d->vias[i] = 0;
+        for (int v = 0; it->suit_paths && v < 2; v++)
+        {
+            snprintf(name, sizeof name, "%s_%s", v ? "via2" : "via", it->pieces[i].name);
+            const uint32_t passes = JointId(mod, name);
+            if (!has(d->unit, passes)) break;
+            if ((worn = world(d->unit, (int)node(d->unit, passes))) == NULL) return 0;
+            World(worn, &at);
+            Mul(&at, &unroot, &d->via[i][v]);
+            if (!Sound(&d->via[i][v])) return 0;
+            d->vias[i] = v + 1;
+        }
     }
-    if (it->suit_wraps) return d->bound = 1;
+    if (it->suit_wraps || it->suit_paths) return d->bound = 1;
     /* each piece opens from the nearest one that unfolds before it */
     for (int i = 0; i < it->pieces_n; i++)
     {
@@ -193,6 +206,32 @@ static int Bind(HfMod* mod, Drawn* d, const Item* it)
         }
     }
     return d->bound = 1;
+}
+
+/* A piece's way from where it is stowed, past up to two places, to where it is worn: s from 0 to 1. fold is in the world; the
+ * others are in the bind pose, and moved carries the bind pose onto the piece's bone. What is blended is the change to the piece
+ * as built in its worn place (turned the shortest way, moved straight), and each leg eases in and out. */
+int SuitPath(const float fold[12], const float moved[12], const float worn[12], const float* vias, int n, float s, float was[4], float out[12])
+{
+    static const float share[3][3] = {{1.0f}, {0.5f, 0.5f}, {0.42f, 0.30f, 0.28f}};
+    Xf keys[4], unmoved, unworn, carried, place, a, b, m;
+    float turn[4] = {0};
+    if (n < 0 || n > 2) return 0;
+    memcpy(&carried, moved, sizeof carried); memcpy(&place, worn, sizeof place); memcpy(&a, fold, sizeof a);
+    if (!Inverse(&carried, &unmoved) || !Inverse(&place, &unworn)) return 0;
+    Mul(&a, &unmoved, &keys[0]);
+    for (int i = 0; i < n; i++) memcpy(&keys[i + 1], vias + 12 * i, sizeof(Xf));
+    keys[n + 1] = place;
+    int leg = 0;
+    while (leg < n && s > share[n][leg]) s -= share[n][leg++];
+    const float u = fmaxf(0.0f, fminf(1.0f, s / share[n][leg]));
+    Mul(&unworn, &keys[leg], &a); Mul(&unworn, &keys[leg + 1], &b);
+    if (!SuitBlend((const float*)&a, (const float*)&b, NULL, u * u * (3.0f - 2.0f * u), leg == 0 ? was : turn, (float*)&m)) return 0;
+    Mul(&place, &m, &m);
+    Mul(&m, &carried, &m);
+    if (!Sound(&m)) return 0;
+    memcpy(out, &m, sizeof m);
+    return 1;
 }
 
 /* Turns v about the unit axis k. */
@@ -399,6 +438,10 @@ static void Draw(HfMod* mod, Slot* s, Drawn* d)
         blend = blend * blend * (3.0f - 2.0f * blend);
         const int up = d->up[i];
         if (blend >= 1.0f) out = target;
+        else if (it->suit_paths && known[i] && ok[piece->bone])
+        {
+            if (d->blend[i] <= 0.0f || !SuitPath((const float*)&folded, (const float*)&moved[piece->bone], (const float*)&d->bind[i], (const float*)d->via[i], d->vias[i], d->blend[i], d->turn[i], (float*)&out)) out = folded;
+        }
         else if (it->suit_wraps)
         {
             const char hand = kBones[piece->bone].name[0];

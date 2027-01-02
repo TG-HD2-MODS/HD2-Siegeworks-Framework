@@ -519,7 +519,8 @@ def bake(doc, blob, mat, idx, triangles, opts, out, prefix):
         mr = pixels(picture(pbr.get("metallicRoughnessTexture")),[1]*3)
         rough, metal = mr[:,:,1]*pbr.get("roughnessFactor",1), mr[:,:,2]*pbr.get("metallicFactor",1)
         ao = pixels(picture(mat.get("occlusionTexture")),[1]*3)[:,:,0]
-        normal = pixels(picture(mat.get("normalTexture")),[.5,.5,1])
+        normal = np.array(pixels(picture(mat.get("normalTexture")),[.5,.5,1]))
+        normal[:,:,1] = 1 - normal[:,:,1] # glTF's normal maps have green up, the game's have it down
         maps = [("albedo",color,"bc7"), ("mra",np.dstack((metal,rough,ao)),"bc7"), ("normal",normal,"bc5")]
         triangles = list(triangles)
         covered = coverage(size,triangles,grow=1) # the islands alone: a texel beside one may already hold the source's background

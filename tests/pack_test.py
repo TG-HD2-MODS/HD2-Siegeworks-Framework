@@ -24,7 +24,7 @@ ROWS = [["StingrayEntityRoot",-1,[0]*3,[0,0,0,1],[1]*3,1],
 COLORS = [[128,20,50],[25,150,70],[30,70,180]]
 
 
-def fixture(path, lod=1):
+def fixture(path, lod=1, normal=None):
     doc = dict(asset={"version":"2.0"}, bufferViews=[], accessors=[], images=[])
     blob = bytearray()
 
@@ -51,7 +51,11 @@ def fixture(path, lod=1):
         buf = io.BytesIO()
         Image.fromarray(pixels).save(buf,format="PNG")
         doc["images"].append(dict(bufferView=view(buf.getvalue()),mimeType="image/png"))
-    doc.update(textures=[{"source":0},{"source":1}],
+    if normal: # a normal map of one colour
+        buf = io.BytesIO()
+        Image.fromarray(np.full((16,64,3),normal,"u1")).save(buf,format="PNG")
+        doc["images"].append(dict(bufferView=view(buf.getvalue()),mimeType="image/png"))
+    doc.update(textures=[{"source":0},{"source":1}]+([{"source":2}] if normal else []),
                materials=[dict(name="surface",pbrMetallicRoughness=dict(baseColorTexture={"index":0},metallicRoughnessTexture={"index":1})),
                           dict(name="lamp",emissiveFactor=[.5,.2,0])],
                meshes=[dict(primitives=[dict(attributes=attrs,material=m)]) for m in (0,1)],
@@ -59,6 +63,8 @@ def fixture(path, lod=1):
                       dict(name="plate.001",mesh=0,translation=[0,2,0]),
                       dict(name=f"boss_lod{lod}_shadow.001",mesh=1)],
                scenes=[dict(nodes=[0,2])],buffers=[{"byteLength":len(blob)}])
+    if normal:
+        doc["materials"][0]["normalTexture"] = {"index":2}
     pack.write_glb(path,doc,blob)
 
 
@@ -156,6 +162,7 @@ class PackTest(unittest.TestCase):
     def test_textured(self):
         """`textured` keeps the model's own colours in the buildings' material; lamps stay lamps."""
         (self.weapon/"look.txt").write_text("  spins\ntextured\n")
+        fixture(self.weapon/"model.glb",normal=(100,200,255))
         self.assertEqual(self.run_pack(self.out),(0,""))
         resources = [r for p in json.loads((self.out/"hellforge-data.json").read_text())["patches"] for r in p["resources"]]
         solid = next(r for r in resources if r.get("copy")=="0xCCCD68522D7E714E")
@@ -173,6 +180,7 @@ class PackTest(unittest.TestCase):
         np.testing.assert_array_equal(mra[3,4],[0,150,255]) # metal, roughness, occlusion
         np.testing.assert_array_equal(mra[3,50],[255,150,255])
         self.assertEqual(pics["0xCAED6CD6"][0],"bc5")
+        np.testing.assert_allclose(pics["0xCAED6CD6"][1][3,4,:2],[100,55],atol=1) # green turned over: the game's points down
 
     def test_bleed(self):
         """An island's colour reaches every texel around it, at any size, and the island itself stays."""

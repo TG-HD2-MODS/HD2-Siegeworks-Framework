@@ -242,7 +242,7 @@ Every other line in `look.txt` goes into `gear.txt` under `KEY`.
 
 - A glowing material (`emissiveFactor` above zero) becomes a lamp (`glow` material) with flat 64x64 textures in its emissive colour.
 - Otherwise, `pack.py` reads the base colour, roughness, metal and normal textures (and ambient occlusion, if any). The game's weapon paint has no colour texture, only 8 paints and a mask for each. So `pack.py` groups what the model shows into up to `8` (or `zones`) paints (`paint`, `gloss` or `metal`, largest first) and writes a normal/AO/smoothness texture, half-size zone masks and a material LUT. Small accents in a colour of their own keep their paint. Shades within one paint are lost, so keep a design to about eight colours, or use two materials.
-- With `textured`, each material instead becomes a copy of the material the game's buildings use, with three textures of its own at the base colour texture's size (up to `2048`): colour (`bc7`), metal, roughness and occlusion (`bc7`) and normal (`bc5`). Wear, scratches and painted marks stay as drawn. Glowing materials stay lamps.
+- With `textured`, each material instead becomes a copy of the material the game's buildings use, with three textures of its own at the base colour texture's size (up to `2048`): colour (`bc7`), metal, roughness and occlusion (`bc7`) and normal (`bc5`, with green turned over from glTF's up to the game's down). Wear, scratches and painted marks stay as drawn. Glowing materials stay lamps.
 
 ### Copying a base joint
 

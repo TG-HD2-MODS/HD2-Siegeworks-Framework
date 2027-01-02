@@ -493,7 +493,9 @@ static void Draw(HfMod* mod, Slot* s, Drawn* d)
     if (it->suit_clamp > 0.0f) /* the last of the suit's time on; taken off, the first of it */
     {
         const float takes = it->suit_clamp * (worn ? 1.0f : it->suit_off / it->suit_on);
-        if (!worn || d->since > it->suit_on - it->suit_clamp) d->clamp = fmaxf(0.0f, fminf(1.0f, d->clamp + (worn ? dt : -dt) / takes));
+        int waiting = 1; /* not before every piece with a loose place has come to it, whatever its times */
+        for (int i = 0; i < it->pieces_n; i++) if (d->looses[i] && d->blend[i] < 1.0f) waiting = 0;
+        if (!worn || (d->since > it->suit_on - it->suit_clamp && (waiting || d->clamp > 0.0f))) d->clamp = fmaxf(0.0f, fminf(1.0f, d->clamp + (worn ? dt : -dt) / takes));
     }
     float middle[3] = {root.t[0], root.t[1], root.t[2]}, axis[3] = {0.0f, 0.0f, 1.0f};
     if (ok[CHEST]) for (int k = 0; k < 3; k++) axis[k] = moved[CHEST].r[2][k];
@@ -519,7 +521,7 @@ static void Draw(HfMod* mod, Slot* s, Drawn* d)
             takes = piece->lasts * pace;
         }
         if (d->blend[i] <= 0.0f) memset(d->turn[i], 0, sizeof d->turn[i]);
-        if (d->since > begin) d->blend[i] = fmaxf(0.0f, fminf(1.0f, d->blend[i] + (worn ? dt : -dt) / takes));
+        if (d->since > begin && (worn || !d->looses[i] || d->clamp <= 0.0f)) d->blend[i] = fmaxf(0.0f, fminf(1.0f, d->blend[i] + (worn ? dt : -dt) / takes));
         sum += d->blend[i];
         if (d->node[i] < 0) continue;
         Xf parent, unparent, stands, folded, target, out;

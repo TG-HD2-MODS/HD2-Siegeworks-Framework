@@ -59,6 +59,7 @@ typedef struct Drawn
     Xf fold[MAX_PIECES], bind[MAX_PIECES], last[MAX_PIECES];
     Xf via[MAX_PIECES][2]; int vias[MAX_PIECES]; /* with suit_paths: where a piece passes on its way, in the bind pose like its place */
     float blend[MAX_PIECES], turn[MAX_PIECES][4], since;
+    int drag[4]; Xf drag_rest[4]; /* suit_drags: the joints that go along with a piece, and their places as built */
     Xf own[MAX_PIECES][2]; /* the change to each piece as built, stowed and now: what hangs on it goes along */
 } Drawn;
 static Drawn g_drawn[SUITS];
@@ -192,6 +193,16 @@ static int Bind(HfMod* mod, Drawn* d, const Item* it)
             if (!Sound(&d->via[i][v])) return 0;
             d->vias[i] = v + 1;
         }
+    }
+    for (int k = 0; k < it->drags_n; k++)
+    {
+        const uint32_t id = JointId(mod, it->drags[k].joint);
+        const float* l;
+        d->drag[k] = -1;
+        if (!has(d->unit, id)) { HF_API(mod)->log(mod, "%s: joint %s does NOT go along, the model has none", it->key, it->drags[k].joint); continue; }
+        d->drag[k] = (int)node(d->unit, id);
+        if ((l = local(d->unit, d->drag[k])) == NULL) return 0;
+        Local(l, &d->drag_rest[k]);
     }
     if (it->suit_wraps || it->suit_paths) return d->bound = 1;
     /* each piece opens from the nearest one that unfolds before it */
@@ -346,6 +357,40 @@ void SuitWrap(const float fold[12], const float place[12], const float joint[3],
     }
 }
 
+/* A pose as the game takes it: the axes, the place, and their lengths. */
+static int Pose(const Xf* o, float size, float set[16])
+{
+    if (!Sound(o)) return 0;
+    for (int r = 0; r < 3; r++)
+    {
+        const float n = sqrtf(o->r[r][0] * o->r[r][0] + o->r[r][1] * o->r[r][1] + o->r[r][2] * o->r[r][2]);
+        if (!(n > 1e-6f)) return 0;
+        for (int k = 0; k < 3; k++) set[3 * r + k] = o->r[r][k] / n;
+        set[9 + r] = o->t[r]; set[12 + r] = n * size;
+    }
+    return 1;
+}
+
+/* A joint of the game's that goes along with a piece (a jetpack's nozzles): moved in the world as the piece has moved from stowed. */
+static void Drag(HfFn_UnitWorldPose world, HfFn_UnitLocalPose local, HfFn_UnitSetLocalPose place, uint32_t unit, int node, const Xf* rest, const Xf* from, const Xf* to)
+{
+    const float *l = local(unit, node), *w;
+    Xf now, at, parent, unparent, change, out;
+    float set[16] = {0};
+    if (l == NULL) return;
+    Local(l, &now);
+    if ((w = world(unit, node)) == NULL) return;
+    World(w, &at);
+    if (!Inverse(&now, &now) || !Inverse(from, &change)) return;
+    Mul(&now, &at, &parent);
+    if (!Inverse(&parent, &unparent)) return;
+    Mul(&change, to, &change);
+    Mul(rest, &parent, &out);
+    Mul(&out, &change, &out);
+    Mul(&out, &unparent, &out);
+    if (Pose(&out, 1.0f, set)) place(unit, node, set);
+}
+
 static void Draw(HfMod* mod, Slot* s, Drawn* d)
 {
     const uint32_t entity = s->entity;
@@ -485,17 +530,12 @@ static void Draw(HfMod* mod, Slot* s, Drawn* d)
             else out = folded;
         }
         else if (!SuitBlend((const float*)&folded, (const float*)&target, NULL, blend, d->turn[i], (float*)&out)) out = folded;
-        float set[16] = {0};
         if (looks && hypotf(hypotf(out.t[0] - eye[0], out.t[1] - eye[1]), out.t[2] - eye[2]) < NEAR_EYE) size = GONE;
+        for (int k = 0; k < it->drags_n; k++)
+            if (it->drags[k].piece == i && d->drag[k] >= 0) Drag(world, local, place, unit, d->drag[k], &d->drag_rest[k], &folded, &out);
         Mul(&out, &unparent, &out);
-        int good = Sound(&out);
-        for (int r = 0; r < 3 && good; r++)
-        {
-            const float n = sqrtf(out.r[r][0] * out.r[r][0] + out.r[r][1] * out.r[r][1] + out.r[r][2] * out.r[r][2]);
-            good = n > 1e-6f;
-            for (int k = 0; k < 3 && good; k++) set[3 * r + k] = out.r[r][k] / n;
-            set[9 + r] = out.t[r]; set[12 + r] = n * size;
-        }
+        float set[16] = {0};
+        const int good = Pose(&out, size, set);
         if (good) place(unit, d->node[i], set);
     }
     s->closed = it->pieces_n > 0 ? sum / (float)it->pieces_n : 0.0f;

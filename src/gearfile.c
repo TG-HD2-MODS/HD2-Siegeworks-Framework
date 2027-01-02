@@ -619,6 +619,17 @@ static int Property(Line* l, Item* it)
         it->pieces_n++;
         return 1;
     }
+    if (IS("suit_drags", OF(K_PART)))
+    {
+        if (WRONG) return 0;
+        if (l->n != 3 || it->drags_n == 4) return Refuse(l, "up to 4 of: suit_drags PIECE JOINT, not", w);
+        it->drags[it->drags_n].piece = -1;
+        for (int k = 0; k < it->pieces_n; k++) if (!strcmp(it->pieces[k].name, l->word[1])) it->drags[it->drags_n].piece = k;
+        if (it->drags[it->drags_n].piece < 0) return Refuse(l, "not an earlier suit_piece:", l->word[1]);
+        if (!Text(l, 2, it->drags[it->drags_n].joint, sizeof it->drags[0].joint)) return 0;
+        it->drags_n++;
+        return 1;
+    }
     if (IS("swap_key", ENTITIES))
     {
         if (WRONG || l->n < 2) return Refuse(l, "a key is missing after", w);

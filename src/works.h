@@ -123,7 +123,7 @@ typedef struct Item
     float feeds[4]; int feeds_n;        /* metres, seconds, share of a resupply, how often */
     float armor, slow;                  /* a worn pack: what is left of the damage, and of the sprint */
     char sear_joint[64]; float sear_reach, sear_cos, sear_strength; /* sears, flames.c */
-    Piece pieces[MAX_PIECES]; int pieces_n, suit_hides, suit_wraps, suit_paths; float suit_on, suit_off; uint64_t suit_sound; /* suit.c */
+    Piece pieces[MAX_PIECES]; int pieces_n, suit_hides, suit_wraps, suit_paths; float suit_on, suit_off; uint64_t suit_sound; struct { char joint[32]; int piece; } drags[4]; int drags_n; /* suit.c */
     float steady[2];                    /* a booster: what is left of blast damage, and of recoil */
     float warn; char warning[64];
     Stage stages[MAX_STAGES]; int stages_n; int sticks; Ref after;

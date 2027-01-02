@@ -94,6 +94,7 @@ static int Bind(HfMod* mod, Track* t, const Watch* w)
         if (!has(t->unit, id)) { HF_API(mod)->log(mod, "%s: the model has no joint %s to fold", t->item->key, w->folds[i].joint); continue; }
         if ((p = local(t->unit, (int)node(t->unit, id))) == NULL) { t->aim.unit = 0; return 0; }
         t->aim.fold_node[i] = (int)node(t->unit, id);
+        if (t->aim.fold_node[i] == t->aim.node[0] || (t->aim.fold_node[i] == t->aim.node[1] && strcmp(w->folds[i].joint, w->pitch))) t->aim.fold_node[i] = -1; /* it would undo the aim */
         memcpy(t->aim.fold_rest[i], p, 15 * sizeof(float)); t->aim.fold_rest[i][15] = 0.0f;
     }
     if (!t->item->watch_logged++) HF_API(mod)->log(mod, "%s: its own gun is on watch", t->item->key);

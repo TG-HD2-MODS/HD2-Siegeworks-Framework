@@ -67,6 +67,20 @@ static int Text(Line* l, int i, char* out, size_t size)
     return 1;
 }
 
+/* The NAME=NUMBER words behind a model's event. */
+static int Variables(Line* l, Look* k)
+{
+    for (int i = 9; i < l->n; i++)
+    {
+        char* is = strchr(l->word[i], '='), *end = NULL;
+        const float value = is != NULL ? strtof(is + 1, &end) : 0.0f;
+        if (is == NULL || is == l->word[i] || end == is + 1 || *end || k->vars == 2 || is - l->word[i] >= (int)sizeof k->var[0]) return Refuse(l, "up to two NAME=NUMBER, not", l->word[i]);
+        memcpy(k->var[k->vars], l->word[i], (size_t)(is - l->word[i]));
+        k->value[k->vars++] = value;
+    }
+    return 1;
+}
+
 static int CompareName(const void* key, const void* row) { return strcmp(key, ((const ConstName*)row)->name); }
 static int CompareField(const void* key, const void* row) { return strcmp(key, ((const FieldName*)row)->name); }
 
@@ -326,14 +340,14 @@ static int Property(Line* l, Item* it)
     }
     if (IS("view", OF(K_PART)))
     {
-        if (l->n != 4) return Refuse(l, "a view is: view BACK UP WIDER, not", w);
-        return Floats(l, 1, 2, 0, 30, it->view) && Floats(l, 3, 1, 0.5, 2, it->view + 2);
+        if (l->n != 4 && l->n != 5) return Refuse(l, "a view is: view BACK UP WIDER [RIGHT], not", w);
+        return Floats(l, 1, 2, 0, 30, it->view) && Floats(l, 3, 1, 0.5, 2, it->view + 2) && (l->n < 5 || Floats(l, 4, 1, -10, 10, it->view + 3));
     }
     if (IS("view_dug", OF(K_PART)))
     {
         if (WRONG) return 0;
-        if (l->n != 4) return Refuse(l, "a view is: view_dug BACK UP WIDER, not", w);
-        return Floats(l, 1, 2, 0, 30, it->view_dug) && Floats(l, 3, 1, 0.5, 2, it->view_dug + 2);
+        if (l->n != 4 && l->n != 5) return Refuse(l, "a view is: view_dug BACK UP WIDER [RIGHT], not", w);
+        return Floats(l, 1, 2, 0, 30, it->view_dug) && Floats(l, 3, 1, 0.5, 2, it->view_dug + 2) && (l->n < 5 || Floats(l, 4, 1, -10, 10, it->view_dug + 3));
     }
     if (IS("stance", ENTITIES))
     {
@@ -529,7 +543,7 @@ static int Property(Line* l, Item* it)
         if (WRONG) return 0;
         Watch* a = &it->watch;
         double degrees;
-        if (l->n != 3 || !a->worn || a->folds_n == MAX_FOLDS || strlen(l->word[1]) >= sizeof a->folds[0].joint)
+        if (l->n != 3 || !a->worn || a->folds_n == MAX_FOLDS || !l->word[1][0] || !strcmp(l->word[1], a->yaw) || strlen(l->word[1]) >= sizeof a->folds[0].joint)
             return Refuse(l, "after a worn watch, up to 3 lines of folds JOINT DEGREES, not", w);
         if (!Number(l, 2, -360.0f, 360.0f, &degrees)) return 0;
         snprintf(a->folds[a->folds_n].joint, sizeof a->folds[0].joint, "%s", l->word[1]);
@@ -602,7 +616,7 @@ static int Property(Line* l, Item* it)
         if (WRONG) return 0;
         if (it->looks_n == MAX_LOOKS) return Refuse(l, "too many models on", it->key);
         Look* k = &it->looks[it->looks_n++];
-        return Text(l, 1, k->unit, sizeof k->unit) && Text(l, 2, k->node, sizeof k->node) && Floats(l, 3, 3, -50, 50, k->at) && Floats(l, 6, 1, -360, 360, &k->yaw) && Floats(l, 7, 1, 0.01, 100, &k->scale);
+        return Text(l, 1, k->unit, sizeof k->unit) && Text(l, 2, k->node, sizeof k->node) && Floats(l, 3, 3, -50, 50, k->at) && Floats(l, 6, 1, -360, 360, &k->yaw) && Floats(l, 7, 1, 0.01, 100, &k->scale) && (l->n < 9 || (!strcmp(k->node, "ground") ? Text(l, 8, k->event, sizeof k->event) : Refuse(l, "only a model on the ground takes an event, on", it->key))) && Variables(l, k);
     }
     if (IS("hide_base", ENTITIES)) { if (WRONG) return 0; return l->n == 1 ? (it->hide_base = 1) : Refuse(l, "no words follow", w); }
     if (IS("bare", ENTITIES))

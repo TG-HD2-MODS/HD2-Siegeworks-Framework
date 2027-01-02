@@ -11,7 +11,7 @@
 #include "hellforge_mod.h"
 #include "hellforge_content.h"
 
-#define WORKS_BUILD 16
+#define WORKS_BUILD 20
 #define MAX_ITEMS 1024
 #define MAX_EDITS 28
 #define MAX_MOUNTS 6
@@ -46,7 +46,7 @@ typedef enum What { WHAT_BLAST, WHAT_SHELL, WHAT_BURN, WHAT_COUNT } What;
 typedef struct Stage { float at, a, b, every; int count; Shape shape; What what; Ref ref; } Stage; /* seconds, metres */
 
 typedef struct Swap { char name[32]; Ref round, sound_from; uint32_t sound[2]; int has_sounds, cost; float every, reach; } Swap; /* every: seconds between shots, cost: rounds a shot */
-typedef struct Look { char unit[96], node[64]; float at[3], yaw, scale; } Look;
+typedef struct Look { char unit[96], node[64]; float at[3], yaw, scale; char event[48], var[2][24]; float value[2]; int vars; } Look; /* event: what unfolds it, once it is up, with these variables of its state machine */
 typedef enum MotionKind { SPINS, STEPS, TURNS, OPENS, KICKS, DIGS, COUNTS, JETS } MotionKind;
 typedef struct Motion { MotionKind kind; char joint[64]; int axis, warned, unavailable; float amount, offset[3], out, back; } Motion;
 typedef struct Joint
@@ -109,12 +109,12 @@ typedef struct Item
     Look looks[MAX_LOOKS]; int looks_n, hide_base; /* models of ours it wears */
     Motion motions[MAX_MOTIONS]; int motions_n, own_look, bare_slots, bare_logged, opens, unit_warned, nodes_logged, fire_logged, is_hot, cool[2], sprays; /* sprays: a flamethrower, whose stream is no projectile; cool: what it hurts when it is not hot */
     Ref look;                           /* own_look: the part of the file whose model it wears, or none for its own */
-    float view[3];                      /* the driver's view: metres further back and up, and how much wider. All 0: the game's */
+    float view[4];                      /* the driver's view: metres further back and up, how much wider, metres to the right. All 0: the game's */
     Watch watch; int watch_logged;
     Flame flames[MAX_BURNS]; int flames_n;
     Barrage barrage; Heat heat;
     Ref slam; float slam_speed, slam_height; /* the strike a jumping part lands with */
-    int hand_stance; int stance_key; char stance[32]; float worn_sprint, stance_time, view_dug[3]; /* digging in */
+    int hand_stance; int stance_key; char stance[32]; float worn_sprint, stance_time, view_dug[4]; /* digging in */
     Ref dug_round; char dug_name[32];   /* an arm's round while its vehicle is dug in */
     int spares;                         /* a strike that does its own side no harm where it starts */
     Copy copies[MAX_COPIES]; int copies_n;
@@ -183,7 +183,7 @@ typedef struct Track
     Item* item;
     int mine;                       /* this machine simulates it */
     int picked; float changing;     /* arms.c */
-    int hand_low; uint32_t pitch_unit; int pitch_node, pitch_warn; float pitch_rest[16]; int beam_firing, beam_synced, charge_warned; float beam_last, beam_age, beam_tell; float burn_wait, custom_wait; int custom_state, loading; volatile _Atomic int suppressed; int arc_key, arc_pending, arc_no_host, arc_high; float arc_wait; uint32_t arc_seq; float brace; volatile _Atomic int shots; int rounds;
+    int hand_low; uint32_t pitch_unit; int pitch_node, pitch_warn; float pitch_rest[16]; int beam_firing, beam_synced, charge_warned; float beam_last, beam_rose, beam_age, beam_tell; float burn_wait, custom_wait; int custom_state, loading; volatile _Atomic int suppressed; int arc_key, arc_pending, arc_no_host, arc_high; float arc_wait; uint32_t arc_seq; float brace; volatile _Atomic int shots; int rounds;
     volatile _Atomic int motion_shots;
     Joint joints[MAX_MOTIONS]; uint32_t motion_unit;
     float motion_age, firing_window, refresh, reload_time, unit_retry; int retry;
@@ -193,7 +193,7 @@ typedef struct Track
     int arm_off; /* mounted weapon missing or dead at this tick */
     int seated; /* seats.c: 1 placed, -1 missing joint or ordinary mount */
     float fuel; int flying, held_key; float high, high_clock;  /* moves.c */
-    uint32_t wears_unit, units[MAX_LOOKS + MAX_SOLIDS]; int units_n, looks_up, dressed, walled; float hide_clock, still, last[3]; /* wears.c. dressed: 1 yes, -1 it stays as it is */
+    uint32_t wears_unit, units[MAX_LOOKS + MAX_SOLIDS]; int units_n, looks_up, dressed, walled; float hide_clock, unfold, still, last[3]; /* wears.c. dressed: 1 yes, -1 it stays as it is */
     Aim aim;                        /* watch.c */
     int digs, dug, stance_down, barrage_down; float dig; /* drive.c: digs is what is wanted, dig how far it is (0 to 1), dug: all the way */
     float barrage_wait, barrage_look, barrage_next, barrage_way[2]; int barrage_i, barrage_left, barrage_n, barrage_flip; /* barrage.c: n marks it fires at */ float locks[MAX_LOCKS][3]; int locks_n;
@@ -269,7 +269,7 @@ int Landed(Track* t, int airborne, float z, float vz); /* moves.c */
 void ViewAdd(const HfApi* hf, HfMod* mod); /* view.c: the driver's camera */
 void ViewTick(HfMod* mod, float dt);
 void ViewClear(void);
-int ViewPose(const float game[16], float back, float up, float out[16]);
+int ViewPose(const float game[16], float back, float up, float side, float out[16]);
 void ArmsTick(HfMod* mod, float dt);
 void ArmsTell(HfMod* mod, const Track* t, int picked);
 void ArmsPicked(HfMod* mod, uint32_t network, int picked); /* another machine's */

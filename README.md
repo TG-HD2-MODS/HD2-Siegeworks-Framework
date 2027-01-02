@@ -5,7 +5,7 @@
 
 # Siegeworks Framework
 
-Pre-Release Build 19
+Pre-Release Build 20
 
 Runs heavy gear for Helldivers 2 that is written in plain text files. HellForge can add weapons, vehicles and stratagems. Siegeworks Framework adds what it has no call for: arms that swap weapons, jump jets, legs that brace for a shot, bombs that stick, strikes on a timer, solid walls, worn plates, extra seats on vehicles, and weapons with a model and moving parts of their own.
 

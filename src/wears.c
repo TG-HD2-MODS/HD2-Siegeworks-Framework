@@ -2,12 +2,14 @@
  * machine puts its own copies there. */
 #include "works.h"
 #include "solid.h"
+#include <stdlib.h>
 
 #define UNIT_TYPE 0xE0A48D0BE9A7453Full
 #define PARTS "tg/siegeworks/parts"
 #define COLLIDER "tg/siegeworks/collider"
 #define STANDS 1.0f  /* seconds without moving before its boxes are put up */
 #define HIDE_EVERY 1.0f
+#define UNFOLD_AFTER 0.3f
 
 typedef struct Engine
 {
@@ -99,6 +101,36 @@ static int Dress(HfMod* mod, const Engine* e, Track* t)
     return t->looks_up > 0 ? 1 : -1;
 }
 
+/* What stands folded is sent its event: a name from the unit's own state machine, or its number. */
+static void Unfold(HfMod* mod, const Track* t)
+{
+    HfFn_UnitAnimationHasEvent has = hf_fn_UnitAnimationHasEvent(mod);
+    HfFn_UnitAnimationEvent send = hf_fn_UnitAnimationEvent(mod);
+    HfFn_UnitAnimationFindVariable find = hf_fn_UnitAnimationFindVariable(mod);
+    HfFn_UnitAnimationSetVariable set = hf_fn_UnitAnimationSetVariable(mod);
+    if (has == NULL || send == NULL) { HF_API(mod)->log(mod, "%s: cannot unfold, no animation calls", t->item->key); return; }
+    for (int i = 0; i < t->item->looks_n; i++)
+    {
+        const char* name = t->item->looks[i].event;
+        if (!name[0]) continue;
+        const uint32_t event = !strncmp(name, "0x", 2) ? (uint32_t)strtoul(name, NULL, 16) : (uint32_t)(HF_API(mod)->resource_hash(name) >> 32);
+        int sent = 0;
+        const Look* k = &t->item->looks[i];
+        for (int u = 0; u < t->looks_up; u++)
+        {
+            if (!has(t->units[u], event)) continue;
+            for (int v = 0; v < k->vars && find != NULL && set != NULL; v++)
+            {
+                const int32_t at = find(t->units[u], (uint32_t)(HF_API(mod)->resource_hash(k->var[v]) >> 32));
+                if (at >= 0) set(t->units[u], at, k->value[v]);
+                else HF_API(mod)->log(mod, "%s: %s is NOT a variable of its models", t->item->key, k->var[v]);
+            }
+            send(t->units[u], event); sent++;
+        }
+        HF_API(mod)->log(mod, "%s: %s %s", t->item->key, name, sent ? "sent" : "is NOT an event of its models");
+    }
+}
+
 static int Wall(HfMod* mod, Track* t)
 {
     float at[3], yaw;
@@ -184,7 +216,8 @@ void WearsTick(HfMod* mod, float dt)
             t->still = moved < 0.01f ? t->still + dt : 0.0f;
             memcpy(t->last, at, sizeof t->last);
         }
-        if (it->looks_n > 0 && t->dressed == 0 && t->age > 0.3f) t->dressed = Dress(mod, &e, t);
+        if (it->looks_n > 0 && t->dressed == 0 && t->age > 0.3f) { t->dressed = Dress(mod, &e, t); t->unfold = t->dressed > 0 ? UNFOLD_AFTER : 0.0f; }
+        if (t->unfold > 0.0f && (t->unfold -= dt) <= 0.0f) Unfold(mod, t);
         if (it->hide_base && t->dressed > 0 && (t->hide_clock -= dt) <= 0.0f) { t->hide_clock = HIDE_EVERY; e.show(t->unit, 0, 1); } /* the game may show it again */
         if (it->solids_n > 0 && !t->walled && t->still > STANDS) t->walled = Wall(mod, t);
     }

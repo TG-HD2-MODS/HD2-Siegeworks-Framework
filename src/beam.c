@@ -61,7 +61,8 @@ void BeamTick(HfMod* mod, Track* t, float dt)
 {
     const HfApi* hf = HF_API(mod);
     const Item* it = t->item;
-    const int held = g_body && g_held == t->entity && g_held_type == it->entity;
+    /* An arm answers to whoever sits in its mech, and fires by its own button, so only its rising heat says that it fires. */
+    const int held = t->carrier ? Aboard(mod, t->carrier) : g_body && g_held == t->entity && g_held_type == it->entity;
     if (!held && t->beam_synced)
     {
         t->beam_age += dt;
@@ -72,8 +73,9 @@ void BeamTick(HfMod* mod, Track* t, float dt)
     if (held) t->beam_synced = 0;
     Gauge value = {0};
     Gauge* row = held || t->heat_lock > 0 ? HeatRow(mod,t,&value) : NULL;
+    t->beam_rose = row && value.heat > t->beam_last ? 0.25f : fmaxf(0.0f, t->beam_rose - dt);
     int firing = held && row && !value.locked && t->heat_lock <= 0 && !MenuOpen(mod) &&
-        (value.heat > t->beam_last || (KeyDown(1) && value.heat > 0));
+        (t->carrier ? t->beam_rose > 0.0f : value.heat > t->beam_last || (KeyDown(1) && value.heat > 0));
     if (held && KeyDown(1) && !row && !t->custom_state) { hf->log(mod,"%s: beam refused, no live heat row",it->key); t->custom_state = 1; }
     if (!held || !KeyDown(1)) t->custom_state = 0;
     const int was_firing = t->beam_firing;

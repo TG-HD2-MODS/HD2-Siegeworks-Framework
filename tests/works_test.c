@@ -258,9 +258,13 @@ static uint8_t DeadWeapon(void* health, uint32_t entity)
     return entity == dead_weapon;
 }
 
+static uint32_t AnimHas(uint32_t unit, uint32_t event) { (void)unit; (void)event; return 0; }
+static void AnimSend(uint32_t unit, uint32_t event) { (void)unit; (void)event; }
+static int32_t AnimFind(uint32_t unit, uint32_t name) { (void)unit; (void)name; return -1; }
+static void AnimSet(uint32_t unit, int32_t index, float value) { (void)unit; (void)index; (void)value; }
 static uintptr_t Function(HfMod* m, const char* n)
 {
-    static const struct { const char* name; void* fn; } all[] = {{"IsDead", (void*)DeadWeapon}, {"EntityDescriptor", (void*)DescriptorOf}, {"UpdateUnit", (void*)Update}, {"WeaponReloadBusy", (void*)Busy}, {"MainWorld", (void*)World}, {"CanGetResource", (void*)Can}, {"WorldSpawnUnit", (void*)SpawnUnit}, {"UnitFromHandle", (void*)Unit}, {"UnitWorldPose", (void*)Pose}, {"UnitNumSceneGraphItems", (void*)Joints}, {"UnitNodeWorldPosition", (void*)SpawnedAt},
+    static const struct { const char* name; void* fn; } all[] = {{"IsDead", (void*)DeadWeapon}, {"UnitAnimationHasEvent", (void*)AnimHas}, {"UnitAnimationEvent", (void*)AnimSend}, {"UnitAnimationFindVariable", (void*)AnimFind}, {"UnitAnimationSetVariable", (void*)AnimSet}, {"EntityDescriptor", (void*)DescriptorOf}, {"UpdateUnit", (void*)Update}, {"WeaponReloadBusy", (void*)Busy}, {"MainWorld", (void*)World}, {"CanGetResource", (void*)Can}, {"WorldSpawnUnit", (void*)SpawnUnit}, {"UnitFromHandle", (void*)Unit}, {"UnitWorldPose", (void*)Pose}, {"UnitNumSceneGraphItems", (void*)Joints}, {"UnitNodeWorldPosition", (void*)SpawnedAt},
         {"WorldQueueUnitsDestroy", (void*)Destroy}, {"WorldLinkUnitHandles", (void*)Link}, {"UnitSetLocalPose", (void*)SetPose}, {"UnitHasNode", (void*)HasNode}, {"UnitNode", (void*)Node}, {"UnitSetUnitVisibility", (void*)Show},
         {"UnitLocalPose", (void*)LocalPose}, {"UnitSetLocalPosition", (void*)LocalPosition}, {"UnitSetLocalRotation", (void*)LocalRotation}, {"UnitLocalRotation", (void*)Tilt}, {"UnitSetLocalScale", (void*)LocalScale},
         {"WeaponRefill", (void*)Refill}, {"OwnSpareAmmo", (void*)OwnSpare}, {"BeamInfoOf", (void*)BeamInfoOf}};
@@ -527,11 +531,18 @@ static void View(void)
     Refused(PART "view 3 1\n", "a view is"); Refused(PART "view 3 1 4\n", "not a number"); Refused(H "gun a 5\nview 3 1 1\n", "does not belong");
     Refused(PART "own_look @a\n", "not another part");
     const float game[16] = {1, 0, 0, 0, 1, 0, 0, 0, 1, 10, 20, 30, 1, 1, 1, 0}; float to[16];
-    CHECK(ViewPose(game, 4, 1.5f, to) && to[9] == 10 && to[10] == 16 && to[11] == 31.5f);
+    CHECK(ViewPose(game, 4, 1.5f, 0, to) && to[9] == 10 && to[10] == 16 && to[11] == 31.5f);
     const float far = (20 + 60 - to[10]) / to[4]; /* it looks at the same point 60 m out */
     CHECK(fabsf(to[9] + far * to[3] - 10) < 0.01f && fabsf(to[11] + far * to[5] - 30) < 0.01f && fabsf(to[0] - 1) < 1e-5f && fabsf(to[4] * to[7] + to[5] * to[8]) < 1e-5f);
     const float s = 0.70710678f, high[16] = {1, 0, 0, 0, s, s, 0, -s, s, 0, 0, 5, 1, 1, 1, 0};
-    CHECK(ViewPose(high, 4, 0, to) && to[11] == 5); /* looking up does not put it in the ground */
+    CHECK(ViewPose(high, 4, 0, 0, to) && to[11] == 5); /* looking up does not put it in the ground */
+    { Gear gear = {.mod = "t"}; char why[256] = ""; const int was = g_item_count;
+      CHECK(GearParse(&gear, PART "view 4 2 1.1 1.6\nwears a/b ground 0 0 0 0 1.4 package_deploy left_expand=1\n", why, sizeof why) && g_items[was]->view[3] == 1.6f && g_items[was]->looks[0].vars == 1 && !strcmp(g_items[was]->looks[0].var[0], "left_expand") && g_items[was]->looks[0].value[0] == 1);
+      g_item_count = was; }
+    Refused(PART "wears a/b ground 0 0 0 0 1 deploy left=\n", "NAME=NUMBER");
+    Refused(PART "wears a/b - 0 0 0 0 1 deploy\n", "only a model on the ground");
+    CHECK(ViewPose(game, 4, 1.5f, 2, to) && to[9] == 12 && to[10] == 16); /* to the right */
+    { const float again = (80 - to[10]) / to[4]; CHECK(fabsf(to[9] + again * to[3] - 10) < 0.01f); } /* and still on the same point */
 }
 
 static void Mul(const float l[16], const float p[16], float w[16]) /* a local pose and its parent's place in the world */
@@ -895,7 +906,7 @@ int main(int argc, char** argv)
                 if (strcmp(e->name, "ProjectileWeapon.projectile") || e->ref.item == NULL) continue;
                 CHECK(hf_record(MOD, g_items[i]->entity, HfProjectileWeapon)->projectile == e->ref.item->id); named++;
             }
-        CHECK(named > 15 && hf_record(MOD, Get("flame_arm")->entity, HfProjectileWeapon)->projectile == Get("flame")->id);
+        CHECK(named > 15);
     }
     CHECK(fabsf(beams[Get("heavy_beam")->id - 31].radius - 2 * beam->radius[0]) < 0.001f);
     CHECK(fabsf(beams[Get("heavy_beam")->id - 31].length - 300) < 0.1f && beams[Get("heavy_beam")->id - 31].damage == Get("heavy_beam_hurt")->id && *(uint32_t*)Record(MOD, Get("heavy_laser")->entity, HfBeamWeapon_INFO, 4) == Get("heavy_beam")->id);

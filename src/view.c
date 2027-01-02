@@ -18,7 +18,7 @@
 static HfMod* g_mod;
 static void (*g_step)(void* app);
 static HfFn_CameraWorldToScreen g_project;
-static float g_want[3], g_blend;           /* what the update thread asks for */
+static float g_want[4], g_blend;           /* what the update thread asks for */
 static uint32_t g_camera;                  /* the unit that carries the camera, while the view is changed */
 static int g_wait, g_told;
 static float g_wrote[16], g_game[16];      /* our pose, and the one of the game it was made from */
@@ -72,11 +72,11 @@ static int Unit3(float v[3])
 static void Cross(const float a[3], const float b[3], float out[3]) { for (int i = 0; i < 3; i++) out[i] = a[(i + 1) % 3] * b[(i + 2) % 3] - a[(i + 2) % 3] * b[(i + 1) % 3]; }
 
 /* A local pose: right, forward, up, place, size. Never lower than the game's, which is where the ground is. */
-int ViewPose(const float game[16], float back, float up, float out[16])
+int ViewPose(const float game[16], float back, float up, float side, float out[16])
 {
     float ahead[3], right[3], above[3];
     memcpy(out, game, 16 * sizeof(float));
-    for (int i = 0; i < 3; i++) out[9 + i] = game[9 + i] - game[3 + i] * back;
+    for (int i = 0; i < 3; i++) out[9 + i] = game[9 + i] - game[3 + i] * back + game[i] * side;
     out[11] = fmaxf(out[11], game[11]) + up;
     for (int i = 0; i < 3; i++) ahead[i] = game[9 + i] + game[3 + i] * REACH - out[9 + i];
     if (!Unit3(ahead)) return 0;
@@ -176,7 +176,7 @@ static void Move(void)
     Widen(Lens(game, g_wrote), 1.0f + (g_want[2] - 1.0f) * k);
     if (!memcmp(game, g_wrote, 12 * sizeof(float))) memcpy(game, g_game, sizeof game); /* the game did not touch it: it is ours already */
     memcpy(g_game, game, sizeof game);
-    if (!ViewPose(game, g_want[0] * k, g_want[1] * k, ours)) return;
+    if (!ViewPose(game, g_want[0] * k, g_want[1] * k, g_want[3] * k, ours)) return;
     place(g_camera, 0, ours);
     update(world, find(g_camera));
     memcpy(g_wrote, ours, sizeof ours);
@@ -193,7 +193,7 @@ void ViewTick(HfMod* mod, float dt)
             const Track* t = &g_tracks[i];
             if (t->entity != 0 && t->unit != 0 && t->item->view[2] > 0.0f && t->item->crewed == crewed && Aboard(mod, t->entity)) in = t;
         }
-    for (int k = 0; in != NULL && k < 3; k++)
+    for (int k = 0; in != NULL && k < 4; k++)
     {
         const float to = in->item->view_dug[2] > 0.0f ? in->item->view[k] + (in->item->view_dug[k] - in->item->view[k]) * in->dig : in->item->view[k];
         g_want[k] = g_blend > 0.0f ? g_want[k] + (to - g_want[k]) * fminf(1.0f, dt * 6.0f) : to;

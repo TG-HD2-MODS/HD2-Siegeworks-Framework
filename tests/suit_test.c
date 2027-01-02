@@ -197,7 +197,23 @@ int main(void)
         const int before = shots; foe_there = 0;
         const float* w = pack.world[Node(10, Hash("gyaw"))]; float most_side = 0;
         for (int i = 0; i < 600; i++) { Tick(); most_side = fmaxf(most_side, fabsf(w[4])); }
-        CHECK(most_side > 0.4f && shots <= before + 4); foe_there = 1; for (int i = 0; i < 120; i++) Tick();
+        CHECK(most_side > 0.4f && shots <= before + 4 && g_tracks[0].aim.out == 1);
+    }
+    { /* After twelve seconds it folds away, then raises fully before firing again. */
+        const int before = shots;
+        const Aim* aim = &g_tracks[0].aim;
+        for (int i = 0; i < 180; i++) Tick();
+        CHECK(aim->out == 0 && pack.world[Node(10, Hash("garm1"))][6] > 0.95f);
+        for (int i = 0; i < 60; i++) { Tick(); CHECK(aim->out == 0 && aim->angle[0] == 0); }
+        foe_there = 1;
+        for (int i = 0; i < 120; i++)
+        {
+            const float out = aim->out;
+            Tick();
+            if (out < 1) CHECK(shots == before);
+            if (i == 14) CHECK(aim->out > 0 && aim->out < 1);
+        }
+        CHECK(aim->out == 1 && shots > before);
     }
     int had = shots; mate[0] = 0.5f; mate[1] = 3; for (int i = 0; i < 120; i++) Tick(); CHECK(shots == had); mate[0] = 9; mate[1] = -9;
     { /* its wearer leans into the line of fire: held */

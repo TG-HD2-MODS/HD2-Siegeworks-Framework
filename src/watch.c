@@ -16,6 +16,7 @@
 #define SUNK 0.26f
 #define RAISE 2.0f       /* a second */
 #define QUIET 3.0f       /* seconds with nothing to shoot before a worn gun starts looking about */
+#define STOW 12.0f       /* seconds without a target before a jointed arm folds away */
 #define GLANCE 0.7f      /* how far to each side it then looks, radians */
 #define HEAD 0x8C5570C9u
 #define HEAD_GAP 0.19f   /* its wearer's helmet this close to the line of fire holds it */
@@ -222,7 +223,7 @@ static int Crewed(HfMod* mod, const Track* t, const float at[3])
     return 0;
 }
 
-/* A gun on a suit is up while the suit is closed and its wearer stands or crouches on the ground, and not in a vehicle. */
+/* A gun on a suit can be up while the suit is closed and its wearer stands or crouches on the ground, and not in a vehicle. */
 static int Up(HfMod* mod, const Track* t, const float world[16])
 {
     Body b;
@@ -248,19 +249,26 @@ static void One(HfMod* mod, Track* t, float dt)
     const int look = (t->aim.look += dt) >= LOOK_EVERY;
     if (look) t->aim.crewed = !w->driver || Crewed(mod, t, world + 12);
     const int up = !w->worn || Up(mod, t, world);
-    if (w->worn) t->aim.out = Limit(t->aim.out + (up ? dt : -dt) * RAISE, 0.0f, 1.0f);
-    const int awake = up && (!w->worn || t->aim.out >= 1.0f) && t->aim.loading < LOAD_TRIES && t->aim.spent < w->ammo && !(w->driver && !t->aim.crewed) && !(w->dug && !t->dug);
+    const int folds = w->worn && w->folds_n > 0;
+    const float raised = Limit(t->aim.out + dt * RAISE, 0.0f, 1.0f);
+    /* Keep searching through an idle fold and the rise that follows a sighting. */
+    const int searching = !w->worn || raised >= 1.0f || (folds && (t->aim.quiet >= STOW || t->aim.target != 0));
+    const int awake = up && searching && t->aim.loading < LOAD_TRIES && t->aim.spent < w->ammo && !(w->driver && !t->aim.crewed) && !(w->dug && !t->dug);
     if (look)
     {
         t->aim.look = 0.0f;
         if (awake) Seek(mod, t, w, world);
-        else t->aim.target = 0;
     }
     if (!awake) t->aim.target = 0;
-    if (t->aim.target != 0)
+    t->aim.quiet = awake && t->aim.target == 0 && w->worn ? t->aim.quiet + dt : 0.0f;
+    const int idle = folds && t->aim.quiet >= STOW;
+    /* The world poses still reflect the previous tick's folds. */
+    const int ready = !folds || t->aim.out >= 1.0f;
+    if (w->worn) t->aim.out = up && !idle ? raised : fmaxf(0.0f, t->aim.out - dt * RAISE);
+    if (t->aim.target != 0) t->aim.age += dt;
+    if (ready && t->aim.target != 0)
     {
         const float away = sqrtf((t->aim.at[0] - world[12]) * (t->aim.at[0] - world[12]) + (t->aim.at[1] - world[13]) * (t->aim.at[1] - world[13]));
-        t->aim.age += dt;
         for (int k = 0; k < 3; k++) lead[k] = t->aim.at[k] + t->aim.speed[k] * (t->aim.age + away * LEAD);
         const float side = WatchOff(world, 2, lead);
         want[0] = t->aim.angle[0] + side;
@@ -272,12 +280,11 @@ static void One(HfMod* mod, Track* t, float dt)
     }
     else while (fabsf(t->aim.angle[0]) > 3.1416f) t->aim.angle[0] -= t->aim.angle[0] > 0.0f ? 6.2832f : -6.2832f;
     /* A worn gun with nothing to do looks about: one side, then the other, slowly. */
-    t->aim.quiet = awake && t->aim.target == 0 && w->worn ? t->aim.quiet + dt : 0.0f;
-    if (t->aim.quiet > QUIET) want[0] = fminf(GLANCE, w->arc) * sinf((t->aim.quiet - QUIET) * 0.8f);
+    if (!idle && t->aim.quiet > QUIET) want[0] = fminf(GLANCE, w->arc) * sinf((t->aim.quiet - QUIET) * 0.8f);
     const int still = !w->worn && t->aim.target == 0 && t->aim.angle[0] == 0.0f && t->aim.angle[1] == 0.0f;
     for (int i = 0; i < 2; i++)
     {
-        t->aim.angle[i] = Toward(t->aim.angle[i], want[i], (t->aim.target != 0 ? w->worn ? TURN_WORN : TURN : FOLD) * dt);
+        t->aim.angle[i] = Toward(t->aim.angle[i], want[i], (idle || t->aim.target != 0 ? w->worn ? TURN_WORN : TURN : FOLD) * dt);
         if (still) continue;
         to[15] = 0.0f;
         /* a gun on a jointed arm is put away by its folds, any other by dipping into the pack */
@@ -303,7 +310,7 @@ static void One(HfMod* mod, Track* t, float dt)
         HudKey(1, text, (float)(w->ammo - t->aim.spent) / (float)w->ammo, t->aim.spent < w->ammo);
     }
     t->aim.wait = fmaxf(0.0f, t->aim.wait - dt);
-    if (t->aim.target == 0 || off > ON_TARGET || t->aim.wait > 0.0f || IsJoiner(mod) || (p = pose(t->unit, t->aim.node[2])) == NULL) return;
+    if (!ready || t->aim.target == 0 || off > ON_TARGET || t->aim.wait > 0.0f || IsJoiner(mod) || (p = pose(t->unit, t->aim.node[2])) == NULL) return;
     memcpy(muzzle, p, sizeof muzzle);
     float dir[3], length = 0.0f;
     for (int k = 0; k < 3; k++) { dir[k] = lead[k] - muzzle[12 + k]; length += dir[k] * dir[k]; }

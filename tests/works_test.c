@@ -1332,6 +1332,10 @@ int main(int argc, char** argv)
         /* the game gives its number to other gear before the next look */
         const Item* belt = Get("belt_rifle");
         Remove(40); Put(40, belt->entity, 90, 0, 0); CHECK(gone == 2 && TrackOf(40)->item == belt && TrackOf(40)->units_n == 0);
+        Remove(40); Run(0.5f);
+        /* a joint sunk underground, for an effect that hangs on it */
+        strcpy(it->sinks, "drum"); Put(40, it->entity, 90, 0, 0); Run(1);
+        CHECK(TestJoint(1040, 1)->pose[11] == -1000);
         Remove(40); Run(0.5f); *it = kept; strcpy(gear->package, package);
     }
     /* a friend's jump mech: its jets burn while it rises */

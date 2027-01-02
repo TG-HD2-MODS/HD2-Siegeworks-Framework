@@ -108,6 +108,7 @@ A field is a record and its field, such as `WeaponMagazine.capacity`. The third 
 | `wears MODEL NODE X Y Z TURN SIZE [EVENT [NAME=NUMBER ...]]` | a model that moves with a node of it (`-` for the whole). With `ground` as NODE it is put up where the part stands, once it has stood still for a second, and does not move with it: a unit of the game keeps its own collision there, as big as SIZE makes it. EVENT (a name or its 0x number) is sent to it once it is up, for a model that stands folded, after up to two variables of its state machine are set |
 | `untag TAG` | takes a tag of its base off, such as `NO_KILL_CREDIT` |
 | `bare [magazine muzzle optic underbarrel]` | On guns and parts, remove the named attachments from the base. `bare` alone removes all four. |
+| `sinks JOINT` | send a joint of the base model far underground, to lose the particle effect that hangs on it. Not yet seen to work in game. |
 | `hide_base` | hide the base model when a `wears` model is on. Older gear used `bare` for this. |
 
 The game controls the firing interval, including during a swap. SDK 23 exposes the rate used at spawn but has no writable live interval. Add `as` or `sounds` to a swap to override its sound, flash, casings and shockwave.

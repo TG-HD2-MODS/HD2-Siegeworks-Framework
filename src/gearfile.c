@@ -620,6 +620,7 @@ static int Property(Line* l, Item* it)
         return Text(l, 1, k->unit, sizeof k->unit) && Text(l, 2, k->node, sizeof k->node) && Floats(l, 3, 3, -50, 50, k->at) && Floats(l, 6, 1, -360, 360, &k->yaw) && Floats(l, 7, 1, 0.01, 100, &k->scale) && (l->n < 9 || (!strcmp(k->node, "ground") ? Text(l, 8, k->event, sizeof k->event) : Refuse(l, "only a model on the ground takes an event, on", it->key))) && Variables(l, k);
     }
     if (IS("hide_base", ENTITIES)) { if (WRONG) return 0; return l->n == 1 ? (it->hide_base = 1) : Refuse(l, "no words follow", w); }
+    if (IS("sinks", ENTITIES)) { if (WRONG) return 0; return l->n == 2 ? Text(l, 1, it->sinks, sizeof it->sinks) : Refuse(l, "one joint follows", w); }
     if (IS("bare", ENTITIES))
     {
         if (WRONG) return 0;

@@ -107,6 +107,7 @@ typedef struct Item
     int clip, spare;                    /* the most rounds in its magazine and the most spare ones. -1: as many as the game gives it */
     float brace;                        /* seconds a shot of this arm holds its vehicle still */
     Look looks[MAX_LOOKS]; int looks_n, hide_base; /* models of ours it wears */
+    char sinks[24]; /* a joint of its base sent far underground, with the effect that hangs on it */
     Motion motions[MAX_MOTIONS]; int motions_n, own_look, bare_slots, bare_logged, opens, unit_warned, nodes_logged, fire_logged, is_hot, cool[2], sprays; /* sprays: a flamethrower, whose stream is no projectile; cool: what it hurts when it is not hot */
     Ref look;                           /* own_look: the part of the file whose model it wears, or none for its own */
     float view[4];                      /* the driver's view: metres further back and up, how much wider, metres to the right. All 0: the game's */

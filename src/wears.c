@@ -15,13 +15,13 @@ typedef struct Engine
 {
     void* world;
     HfFn_CanGetResource can; HfFn_WorldSpawnUnit spawn; HfFn_UnitFromHandle unit; HfFn_WorldQueueUnitsDestroy destroy; HfFn_WorldLinkUnitHandles link;
-    HfFn_UnitSetLocalPose place; HfFn_UnitHasNode has; HfFn_UnitNode node; HfFn_UnitSetUnitVisibility show; HfFn_UnitWorldPose pose;
+    HfFn_UnitSetLocalPose place; HfFn_UnitHasNode has; HfFn_UnitNode node; HfFn_UnitSetUnitVisibility show; HfFn_UnitWorldPose pose; HfFn_UnitSetLocalPosition move;
 } Engine;
 static int Calls(HfMod* mod, Engine* e)
 {
     HfFn_MainWorld world = hf_fn_MainWorld(mod);
     *e = (Engine){world != NULL ? world() : NULL, hf_fn_CanGetResource(mod), hf_fn_WorldSpawnUnit(mod), hf_fn_UnitFromHandle(mod), hf_fn_WorldQueueUnitsDestroy(mod), hf_fn_WorldLinkUnitHandles(mod),
-                  hf_fn_UnitSetLocalPose(mod), hf_fn_UnitHasNode(mod), hf_fn_UnitNode(mod), hf_fn_UnitSetUnitVisibility(mod), hf_fn_UnitWorldPose(mod)};
+                  hf_fn_UnitSetLocalPose(mod), hf_fn_UnitHasNode(mod), hf_fn_UnitNode(mod), hf_fn_UnitSetUnitVisibility(mod), hf_fn_UnitWorldPose(mod), hf_fn_UnitSetLocalPosition(mod)};
     return e->world && e->can && e->spawn && e->unit && e->destroy && e->link && e->place && e->has && e->node && e->show && e->pose;
 }
 
@@ -200,7 +200,7 @@ void WearsTick(HfMod* mod, float dt)
         if (t->entity == 0 || t->unit == 0) continue;
         const Item* it = t->item;
         if (it->feeds_n > 0) Feed(mod, t, dt);
-        if (it->looks_n == 0 && it->solids_n == 0) continue;
+        if (it->looks_n == 0 && it->solids_n == 0 && !it->sinks[0]) continue;
         if (calls < 0) calls = Calls(mod, &e);
         if (!calls || e.unit(t->unit) == NULL) continue;
         if (t->wears_unit != t->unit) /* the game gave it another unit: what it wore goes with the old one */
@@ -219,6 +219,12 @@ void WearsTick(HfMod* mod, float dt)
         }
         if (it->looks_n > 0 && t->dressed == 0 && t->age > 0.3f) { t->dressed = Dress(mod, &e, t); t->unfold = t->dressed > 0 ? UNFOLD_AFTER : 0.0f; }
         if (t->unfold > 0.0f && (t->unfold -= dt) <= 0.0f) Unfold(mod, t);
+        if (it->sinks[0] && e.move != NULL && t->age > 0.3f)
+        {
+            const uint32_t name = JointId(mod, it->sinks);
+            static const float down[3] = {0.0f, 0.0f, -1000.0f};
+            if (e.has(t->unit, name)) e.move(t->unit, (int)e.node(t->unit, name), down); /* every frame: its animation may put it back */
+        }
         if (it->hide_base && t->dressed > 0 && (t->hide_clock -= dt) <= 0.0f) { t->hide_clock = HIDE_EVERY; e.show(t->unit, 0, 1); } /* the game may show it again */
         if (it->solids_n > 0 && !t->walled && t->still > STANDS) t->walled = Wall(mod, t);
     }

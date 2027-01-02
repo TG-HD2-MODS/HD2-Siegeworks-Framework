@@ -26,6 +26,7 @@ static Gauge* HeatRow(HfMod* mod, const Track* t, Gauge* value)
 /* The game asks for a reload on a heat weapon it has locked, and a mech arm can't be reloaded. So an arm's wind-up is put out of
  * reach instead, which ought to stop the beam the ordinary way. If the heat still climbs it did not, and the lock is used. */
 #define OUT_OF_REACH 1e9f
+#define BLINK 0.08f /* seconds the wind-up stays shut to start a beam afresh */
 static HfWeaponHeat* Record(HfMod* mod, uint32_t entity)
 {
     HfFn_EntityDescriptor describe = hf_fn_EntityDescriptor(mod);
@@ -53,7 +54,7 @@ static void Open(HfMod* mod, const Track* t)
     for (int i = 0; i < MAX_TRACKS; i++)
     {
         const Track* o = &g_tracks[i];
-        if (o->entity != 0 && o->item == t->item && o->heat_lock > 0.0f && Record(mod, o->entity) == r) return;
+        if (o->entity != 0 && o->item == t->item && (o->heat_lock > 0.0f || o->blink > 0.0f) && Record(mod, o->entity) == r) return;
     }
     r->firing_charge = t->item->gate_was;
 }
@@ -213,7 +214,12 @@ void BeamTick(HfMod* mod, Track* t, float dt)
             else hf->log(mod,"%s: burst refused, muzzle missing",it->key);
         }
     }
-    if (t->item->gated && t->heat_lock <= 0) Open(mod, t);
+    /* A beam's own effect may die before its arm overheats. The wind-up is shut for a moment, which ends the beam, and with the
+     * button still held the game starts a new one. */
+    if (t->blink > 0.0f) { if ((t->blink = fmaxf(0.0f, t->blink - dt)) == 0.0f) t->beam_run = 0.0f; }
+    else if (!firing) t->beam_run = 0.0f;
+    else if (t->carrier && it->beam_lasts > 0.0f && t->heat_lock <= 0 && (t->beam_run += dt) >= it->beam_lasts && Shut(mod, t)) t->blink = BLINK;
+    if (t->item->gated && t->heat_lock <= 0 && t->blink <= 0.0f) Open(mod, t);
     /* where it rests it sets fire, once it is half built up */
     if (firing && it->build.burn.item != NULL && t->heat >= 0.5f && (t->burn_wait -= dt) <= 0)
     {

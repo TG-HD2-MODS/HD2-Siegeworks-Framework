@@ -1040,6 +1040,19 @@ int main(int argc, char** argv)
                 copy_of = 0; memset(&g_tracks[free_slot], 0, sizeof(Track)); Remove(15);
                 BeamTick(MOD, t, 1.0f / 60); /* the other arm is gone: the shared record opens again */
                 CHECK(heat_record.firing_charge == 0.5f); }
+            { /* a beam whose effect dies before the arm overheats is ended for a moment and starts again, without cooling */
+                hot.beam_lasts = 0.5f; hot.build_time = 3; t->heat = t->heat_lock = 0; t->beam_run = t->blink = 0;
+                int blinks = 0, shut = 0, longest = 0;
+                for (int i = 0; i < 90; i++)
+                {
+                    heat_live[14].value += 0.001f; BeamTick(MOD, t, 1.0f / 60);
+                    const int now = heat_record.firing_charge > 1e8f;
+                    if (now && !shut) blinks++;
+                    shut = now ? shut + 1 : 0; if (shut > longest) longest = shut;
+                }
+                CHECK(blinks == 2 && longest > 2 && longest < 10 && t->heat_lock == 0 && t->heat > 0.4f && !heat_live[14].locked);
+                for (int i = 0; i < 40; i++) BeamTick(MOD, t, 1.0f / 60); /* let go */
+                CHECK(t->beam_run == 0 && heat_record.firing_charge == 0.5f); }
             *t = before; heat_live[14].value = 0; g_test_key = 0; }
         Press('T'); Run(2); CHECK(TrackOf(13)->dug);
         ShotCast real_cast = GunCast; GunCast = TraceShot;

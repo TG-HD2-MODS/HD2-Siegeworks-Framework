@@ -321,6 +321,7 @@ static int Property(Line* l, Item* it)
         const Item* donor = it->aims_as.item;
         return !donor || (donor != it && (donor->kind == K_PART || donor->kind == K_GUN)) || Refuse(l, "not another entity:", l->word[1]);
     }
+    if (IS("beam_lasts", OF(K_PART))) return WRONG ? Refuse(l, "beam_lasts SECONDS, not", w) : Floats(l, 1, 1, .5, 60, &it->beam_lasts);
     if (IS("beam_from", OF(K_PART)))
     {
         if (WRONG) return 0;
@@ -788,6 +789,7 @@ static int Complete(Line* l, const Item* it)
     if (it->arc_every && (!it->dug_round.item || it->dug_round.item->kind != K_ROUND)) return Refuse(l, "dug_arc needs a dug_swap round of this file on", it->key);
     if (it->arc_every && (!it->arc_blank.item || it->arc_blank.item->kind != K_ROUND)) return Refuse(l, "dug_arc ends in a round of this file that does nothing, on", it->key);
     if (it->build_time && (!it->beams.item || it->heat.shots)) return Refuse(l,"builds needs beams and its own heat gauge on",it->key);
+    if (it->beam_lasts && !it->build_time) return Refuse(l,"beam_lasts needs builds on",it->key);
     if (!Seats(l, it)) return 0;
     if (it->kind == K_CALL && it->runs.item == NULL && it->drops_n == 0) return Refuse(l, "this call neither drops nor runs anything:", it->key);
     if (it->kind == K_CALL && (it->title[0] == 0 || it->code[0] == 0)) return Refuse(l, "a title or a code is missing on", it->key);

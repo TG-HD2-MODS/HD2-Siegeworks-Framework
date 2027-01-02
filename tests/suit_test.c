@@ -63,8 +63,18 @@ int SightBlocked(HfMod* m, const float a[3], const float b[3]) { return 0; }
 uint64_t RefId(Ref r) { return r.value; }
 static char hud[64]; void HudKey(int row, const char* t, float share, int ready) { snprintf(hud, sizeof hud, "%s", t); }
 static uint8_t record[0x84];
+static int lying;
 int BodyOf(HfMod* m, uint32_t e, Body* b) { record[0x0D] = (uint8_t)airborne; b->record = record; return 1; }
-int JointAt(HfMod* m, uint32_t u, uint32_t n, float at[3]) { CHECK(u == 11 && n == 0x8C5570C9u); const float* w = Of(u)->world[Node(u, n)]; memcpy(at, w + 12, 12); return 1; }
+int JointAt(HfMod* m, uint32_t u, uint32_t n, float at[3])
+{
+    CHECK(u == 11);
+    if (n == 0x8C5570C9u) { const float* w = Of(u)->world[Node(u, n)]; memcpy(at, w + 12, 12); return 1; }
+    /* the hips, and the chest: above them, or level with them when its wearer lies flat */
+    const int chest = n == 0x37EF0820u;
+    CHECK(chest || n == 0x9B115563u);
+    at[0] = 0; at[1] = chest && lying ? 0.5f : 0; at[2] = chest && !lying ? 1.5f : 1.0f;
+    return 1;
+}
 uint32_t WornBy(HfMod* m, uint32_t human) { return human == 1 ? wears : 0; }
 uint64_t TypeOf(HfMod* m, uint32_t e, uint32_t* unit) { if (unit) *unit = 11; return HELLDIVER; }
 int Facing(HfMod* m, uint32_t u, float at[3], float* yaw) { memcpy(at, pack.world[0] + 12, 12); return 1; }
@@ -94,6 +104,7 @@ static void Back(float x, float z) /* the pack on the back of a body at x, z */
 static void Tick(void) { now_is += 1 / 60.0f; SuitsTick(MOD, 1 / 60.0f); WatchTick(MOD, 1 / 60.0f); Work(&pack); SuitsDraw(MOD); }
 static float Off(int i, float x, float z) { const float* w = pack.world[Node(10, Hash(i == 0 ? "suit_chest" : i == 1 ? "suit_back" : i == 2 ? "suit_arm_r" : i == 3 ? "suit_shin_l" : "suit_helmet"))]; return hypotf(hypotf(w[12] - parts[i].at[0] - x, w[13] - parts[i].at[1]), w[14] - parts[i].at[2] - z); }
 
+static float stowed[3][15];
 static void TestWrap(void)
 {
     const float up[3] = {0, 0, 1}, forward[3] = {0, 1, 0}, knee[3] = {-0.2f, 0.1f, 0.5f};
@@ -300,6 +311,10 @@ int main(void)
         for (int i = 0; i < 180; i++) Tick();
         CHECK(aim->out == 0 && pack.world[Node(10, Hash("garm1"))][6] > 0.95f);
         for (int i = 0; i < 60; i++) { Tick(); CHECK(aim->out == 0 && aim->angle[0] == 0); }
+        float folded[3][15];
+        const char* const arm_joints[3] = {"garm1", "gyaw", "gpitch"};
+        for (int k = 0; k < 3; k++) memcpy(folded[k], pack.local[Node(10, Hash(arm_joints[k]))], sizeof folded[k]);
+        memcpy(stowed, folded, sizeof stowed);
         foe_there = 1;
         for (int i = 0; i < 120; i++)
         {
@@ -330,10 +345,33 @@ int main(void)
             Tick();
             if (before == 0 && aim->reload > 0) reloads++;
             if (aim->reload > 0) CHECK(shots == fired);
-            if (aim->reload > 0 && aim->out == 0) docked++;
+            if (aim->reload > 0 && aim->out == 0)
+            { /* folded for a reload it is just as it lies when the suit is put on */
+                docked++;
+                for (int k = 0; k < 3; k++) { const float* w = pack.local[Node(10, Hash(k == 0 ? "garm1" : k == 1 ? "gyaw" : "gpitch"))]; for (int j = 0; j < 9; j++) CHECK(fabsf(w[j] - stowed[k][j]) < 0.001f); }
+            }
         }
         CHECK(shots - was == 24 && reloads == 5 && docked > 5 * 45 && aim->loaded == 20);
         it.watch.mag = 0; foe_there = 0;
+    }
+    { /* lying flat, as in a dive, it folds away until there is something to shoot; after the air it waits a moment */
+        Aim* aim = &g_tracks[0].aim;
+        aim->spent = aim->loaded = 0; aim->reload = 0;
+        for (int i = 0; i < 120; i++) Tick();
+        CHECK(aim->out == 1);
+        lying = 1; for (int i = 0; i < 120; i++) Tick();
+        CHECK(aim->out == 0);
+        foe_there = 1; const int was = shots; for (int i = 0; i < 180; i++) Tick();
+        CHECK(aim->out == 1 && shots > was);
+        foe_there = 0; for (int i = 0; i < 180; i++) Tick();
+        CHECK(aim->out == 0);
+        lying = 0; for (int i = 0; i < 120; i++) Tick();
+        CHECK(aim->out == 1);
+        airborne = 1; for (int i = 0; i < 90; i++) Tick();
+        airborne = 0; for (int i = 0; i < 20; i++) Tick();
+        CHECK(aim->out == 0);
+        for (int i = 0; i < 90; i++) Tick();
+        CHECK(aim->out == 1);
     }
     /* it goes where the body goes, also when the pack lags behind, and a piece at the eye is not shown */
     for (int i = 0; i < body.n; i++) { body.world[i][12] += 3; body.world[i][14] += 1; }

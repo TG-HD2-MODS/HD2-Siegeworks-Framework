@@ -11,7 +11,7 @@
 #include "hellforge_mod.h"
 #include "hellforge_content.h"
 
-#define WORKS_BUILD 20
+#define WORKS_BUILD 26
 #define MAX_ITEMS 1024
 #define MAX_EDITS 28
 #define MAX_MOUNTS 6
@@ -58,7 +58,7 @@ typedef struct Copy { char to[64], from[64]; int mirror, warned; float scale, at
 /* a gun on a vehicle that aims and fires by itself. arc: radians to each side */
 typedef struct Watch { char yaw[64], pitch[64], muzzle[64]; Ref round; float rate, range, arc; int ammo, driver, dug, worn, burst; float pause; struct { char joint[32]; float angle; } folds[MAX_FOLDS]; int folds_n; int mag; float dock; } Watch; /* worn: on a suit, only while it is closed */
 typedef struct Piece { char name[32]; int order, bone, on; float at, lasts; } Piece; /* a suit's: when it unfolds, the bone it moves with, 1 + the piece it hangs on (0: none), and times of its own (lasts 0: by order) */
-typedef struct Aim { uint32_t unit, target; int ok, node[3], crewed, spent, loading; float rest[2][16], fold_rest[MAX_FOLDS][16]; int fold_node[MAX_FOLDS]; float angle[2], roll, arm[2], reload; int loaded; float at[3], speed[3], root[3], age, look, wait, out, quiet; } Aim; /* out: a worn gun, 0 put away to 1 up */
+typedef struct Aim { uint32_t unit, target; int ok, node[3], crewed, spent, loading; float rest[2][16], fold_rest[MAX_FOLDS][16]; int fold_node[MAX_FOLDS]; float angle[2], roll, arm[2], reload; int loaded; float at[3], speed[3], root[3], age, look, wait, out, quiet, settle, hot; } Aim; /* out: a worn gun, 0 put away to 1 up */
 /* Burst numbers from WHEN_JUMP through WHEN_VENT travel between players. */
 typedef enum When { WHEN_JETS, WHEN_FIRES, WHEN_HOT, WHEN_DUG, WHEN_ALWAYS, WHEN_JUMP, WHEN_SLAM, WHEN_DIG, WHEN_VOLLEY, WHEN_VENT, WHEN_CHARGING, WHEN_COUNT } When;
 static inline int IsBurst(int when) { return when >= WHEN_JUMP && when <= WHEN_VENT; }
@@ -101,7 +101,7 @@ typedef struct Item
     Mounted mounts[MAX_MOUNTS]; int mounts_n;
     int crewed;                         /* a part of a vehicle with seats of ours */
     /* what runs here */
-    float build_time, build_most; Heat build; float arc_every, arc_speed; Ref arc_blank; int has_reach; Swap swaps[MAX_SWAPS]; float twin; int twin_turns; /* half the distance between a pair of barrels; 1: they take turns instead of both */
+    float build_time, build_most, beam_lasts; Heat build; float arc_every, arc_speed; Ref arc_blank; int has_reach; Swap swaps[MAX_SWAPS]; float twin; int twin_turns; /* half the distance between a pair of barrels; 1: they take turns instead of both */
     int swaps_n, paced; int swap_key; float swap_time;
     float jump[4];                      /* up and forward speed (m/s), seconds of fuel, seconds to fill it */
     int clip, spare;                    /* the most rounds in its magazine and the most spare ones. -1: as many as the game gives it */
@@ -186,7 +186,7 @@ typedef struct Track
     Item* item;
     int mine;                       /* this machine simulates it */
     int picked; float changing;     /* arms.c */
-    int hand_low; uint32_t pitch_unit; int pitch_node, pitch_warn; float pitch_rest[16]; int beam_firing, beam_synced, charge_warned; float beam_last, beam_rose, beam_age, beam_tell; float burn_wait, custom_wait, sear_wait; int sear_told, shot_told; uint32_t aim_unit; int aim_on; float aim_rest[16]; int custom_state, loading; volatile _Atomic int suppressed; int arc_key, arc_pending, arc_no_host, arc_high; float arc_wait; uint32_t arc_seq; float brace; volatile _Atomic int shots; int rounds; int gate_stuck; float gate_age; /* beam.c */
+    int hand_low; uint32_t pitch_unit; int pitch_node, pitch_warn; float pitch_rest[16]; int beam_firing, beam_synced, charge_warned; float beam_last, beam_rose, beam_age, beam_tell; float burn_wait, custom_wait, sear_wait; int sear_told, shot_told; uint32_t aim_unit; int aim_on; float aim_rest[16]; int custom_state, loading; volatile _Atomic int suppressed; int arc_key, arc_pending, arc_no_host, arc_high; float arc_wait; uint32_t arc_seq; float brace; volatile _Atomic int shots; int rounds; int gate_stuck; float gate_age; float beam_run, blink; /* beam.c */
     volatile _Atomic int motion_shots;
     Joint joints[MAX_MOTIONS]; uint32_t motion_unit;
     float motion_age, firing_window, refresh, reload_time, unit_retry; int retry;

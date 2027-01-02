@@ -27,6 +27,7 @@
 #define DOWN 1.35f       /* a worn gun that is put away: its barrel down, and so far down into the pack */
 #define SUNK 0.26f
 #define RAISE 2.0f       /* a second */
+#define HIDDEN 0.001f    /* as small as this a part is not seen */
 #define QUIET 3.0f       /* seconds with nothing to shoot before a worn gun starts looking about */
 #define STOW 12.0f       /* seconds without a target before a jointed arm folds away */
 #define GLANCE 0.7f      /* how far to each side it then looks, radians */
@@ -106,6 +107,56 @@ int WatchRisk(const float from[3], const float dir[3], float length, const float
     return 0;
 }
 
+/* The joint as built, then the key's move, both in its parent's own space (rows of rotation, position, size). Twelve zeros: hidden. */
+static int Moved(const float rest[15], const float m[12], float out[15])
+{
+    float all = 0.0f;
+    for (int i = 0; i < 12; i++) all += fabsf(m[i]);
+    if (all == 0.0f) return 0;
+    for (int i = 0; i < 4; i++) for (int j = 0; j < 3; j++) out[3 * i + j] = rest[3 * i] * m[4 * j] + rest[3 * i + 1] * m[4 * j + 1] + rest[3 * i + 2] * m[4 * j + 2] + (i == 3 ? m[4 * j + 3] : 0.0f);
+    memcpy(out + 12, rest + 12, 3 * sizeof(float));
+    return 1;
+}
+
+/* A reload's moving parts, `at` seconds into it; 0 outside one, which is every joint's first key. */
+static void Parts(Track* t, float at, HfFn_UnitSetLocalPose place)
+{
+    const Item* it = t->item;
+    for (int i = 0; i < it->reload_joints_n; i++)
+    {
+        if (t->aim.reload_node[i] < 0) continue;
+        const ReloadKey *was = NULL, *next = NULL;
+        for (int k = 0; k < it->reload_keys_n; k++) /* a joint's keys are in the order of their times */
+        {
+            const ReloadKey* key = &it->reload_keys[k];
+            if (key->joint != i) continue;
+            if (was == NULL || key->at <= at) was = key;
+            else { next = key; break; }
+        }
+        if (was == NULL) continue;
+        const float* rest = t->aim.reload_rest[i];
+        float from[15], to[15], out[16] = {0};
+        const int shown = Moved(rest, was->m, from);
+        if (!shown) { memcpy(from, rest, sizeof from); from[12] = from[13] = from[14] = HIDDEN; }
+        memcpy(out, from, sizeof from);
+        if (shown && next != NULL && at > was->at && Moved(rest, next->m, to))
+        {
+            float s = (at - was->at) / (next->at - was->at), a[12], b[12], turn[4] = {0}, mixed[12];
+            s = s * s * (3.0f - 2.0f * s);
+            memcpy(a, from, sizeof a); memcpy(b, to, sizeof b);
+            if (SuitBlend(a, b, NULL, s, turn, mixed)) memcpy(out, mixed, sizeof mixed);
+        }
+        place(t->unit, t->aim.reload_node[i], out);
+    }
+    if (t->aim.reload_node[RELOAD_JOINTS] >= 0)
+    {
+        float out[16] = {0};
+        memcpy(out, t->aim.reload_rest[RELOAD_JOINTS], 15 * sizeof(float));
+        if (at > 0.0f && at >= it->reload_hide_from && at < it->reload_hide_to) out[12] = out[13] = out[14] = HIDDEN;
+        place(t->unit, t->aim.reload_node[RELOAD_JOINTS], out);
+    }
+}
+
 static int Bind(HfMod* mod, Track* t, const Watch* w)
 {
     HfFn_UnitHasNode has = hf_fn_UnitHasNode(mod);
@@ -134,6 +185,18 @@ static int Bind(HfMod* mod, Track* t, const Watch* w)
         t->aim.fold_node[i] = (int)node(t->unit, id);
         if (t->aim.fold_node[i] == t->aim.node[0] || (t->aim.fold_node[i] == t->aim.node[1] && strcmp(w->folds[i].joint, w->pitch))) t->aim.fold_node[i] = -1; /* it would undo the aim */
         memcpy(t->aim.fold_rest[i], p, 15 * sizeof(float)); t->aim.fold_rest[i][15] = 0.0f;
+    }
+    for (int i = 0; i <= RELOAD_JOINTS; i++)
+    {
+        const Item* it = t->item;
+        const char* name = i < it->reload_joints_n ? it->reload_joints[i] : i == RELOAD_JOINTS ? it->reload_hidden : "";
+        const float* p;
+        t->aim.reload_node[i] = -1;
+        if (name[0] == 0) continue;
+        if (!has(t->unit, JointId(mod, name))) { HF_API(mod)->log(mod, "%s: the reload does NOT move %s, the model has no such joint", t->item->key, name); continue; }
+        if ((p = local(t->unit, (int)node(t->unit, JointId(mod, name)))) == NULL) { t->aim.unit = 0; return 0; }
+        t->aim.reload_node[i] = (int)node(t->unit, JointId(mod, name));
+        memcpy(t->aim.reload_rest[i], p, 15 * sizeof(float));
     }
     if (!t->item->watch_logged++) HF_API(mod)->log(mod, "%s: its own gun is on watch", t->item->key);
     t->aim.angle[0] = t->aim.angle[1] = t->aim.roll = 0.0f;
@@ -345,6 +408,7 @@ static void One(HfMod* mod, Track* t, float dt)
     else if (folds && w->mag && t->aim.out >= 1.0f && t->aim.spent - t->aim.loaded >= w->mag && t->aim.spent < w->ammo) t->aim.reload = dt;
     if (t->aim.reload >= 1.0f / RAISE + w->dock) { t->aim.reload = 0.0f; t->aim.loaded = t->aim.spent; }
     const int reloading = t->aim.reload > 0.0f;
+    if (w->worn) Parts(t, t->aim.reload, place);
     const int awake = !reloading && up && searching && t->aim.loading < LOAD_TRIES && t->aim.spent < w->ammo && !(w->driver && !t->aim.crewed) && !(w->dug && !t->dug);
     if (look)
     {

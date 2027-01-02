@@ -370,6 +370,27 @@ int main(void)
         CHECK(shots - was == 24 && reloads == 5 && docked > 5 * 45 && aim->loaded == 20);
         it.watch.mag = 0; foe_there = 0;
     }
+    { /* a reload moves joints on the pack through keys: a move in the parent's own space, applied to the joint as built */
+        Aim* aim = &g_tracks[0].aim;
+        const float at[3] = {1, 0, 0};
+        const int lift = Add(&pack, "rlift", 0, 0, at, straight, 1), full = Add(&pack, "rmag", 0, 0, at, straight, 1), held = Add(&pack, "rgunmag", 0, 0, at, straight, 1);
+        const float same[12] = {1,0,0,0, 0,1,0,0, 0,0,1,0}, up[12] = {1,0,0,0, 0,1,0,0, 0,0,1,0.5f}, turned[12] = {0,-1,0,0, 1,0,0,0, 0,0,1,0}, none[12] = {0};
+        const struct { int joint; float at; const float* m; } keys[] = {{0, 0, same}, {0, 1, up}, {0, 2, turned}, {1, 0, none}, {1, 1, same}, {1, 2, none}};
+        strcpy(it.reload_joints[0], "rlift"); strcpy(it.reload_joints[1], "rmag"); it.reload_joints_n = 2;
+        for (int i = 0; i < 6; i++) { ReloadKey* k = &it.reload_keys[it.reload_keys_n++]; k->joint = keys[i].joint; k->at = keys[i].at; memcpy(k->m, keys[i].m, sizeof k->m); }
+        strcpy(it.reload_hidden, "rgunmag"); it.reload_hide_from = 1.0f; it.reload_hide_to = 2.5f;
+        it.watch.mag = 4; it.watch.dock = 10.0f; aim->spent = aim->loaded = 0; aim->reload = 0; foe_there = 0; aim->unit = 0;
+        const float* l = pack.local[lift]; const float* m = pack.local[full]; const float* g = pack.local[held];
+        Tick();
+        CHECK(fabsf(l[9] - 1) < 1e-4f && fabsf(l[11]) < 1e-4f && m[12] < 0.01f && fabsf(g[12] - 1) < 1e-4f);
+        aim->reload = 0.5f - 1 / 60.0f; Tick(); CHECK(fabsf(l[9] - 1) < 1e-4f && fabsf(l[11] - 0.25f) < 1e-3f && m[12] < 0.01f);
+        aim->reload = 1.5f - 1 / 60.0f; Tick(); CHECK(m[12] > 0.9f && fabsf(m[9] - 1) < 1e-4f && g[12] < 0.01f);
+        aim->reload = 3.0f - 1 / 60.0f; Tick();
+        CHECK(fabsf(l[9]) < 1e-4f && fabsf(l[10] - 1) < 1e-4f && fabsf(l[0]) < 1e-4f && fabsf(l[1] - 1) < 1e-4f && m[12] < 0.01f && fabsf(g[12] - 1) < 1e-4f);
+        aim->reload = 0; Tick(); CHECK(fabsf(l[9] - 1) < 1e-4f && fabsf(l[0] - 1) < 1e-4f && fabsf(g[12] - 1) < 1e-4f); /* over: as outside a reload */
+        it.watch.mag = 0; it.reload_joints_n = it.reload_keys_n = 0; it.reload_hidden[0] = 0; pack.n -= 3; aim->unit = 0;
+        for (int i = 0; i < 90; i++) Tick();
+    }
     { /* level is the helldiver's own: with nothing to shoot the gun leans with their torso, as a jump pack leans them, not with the ground */
         const float* w = pack.world[Node(10, Hash("gpitch"))];
         foe_there = 0; for (int i = 0; i < 150; i++) Tick();

@@ -665,9 +665,24 @@ static void Driving(void)
         {"slam @s 8", "needs jump"}, {"slam @b 8", "not a strike"}, {"burns 0xABC plume jets", "needs jump"}, {"burns 0xABC plume hot", "needs heat"}, {"burns 0xABC plume often", "burns with"},
         {"barrage G \"V\" 40 1 5 spot 3", "not a number"}, {"barrage G \"V\" 4 1 5 spot 3 often", "ends in"}, {"barrage G \"V\" 4 1 5 circle 3", "goes to"}, {"barrage G \"V\" 4 1 5 spot", "barrage is"}, {"barrage G \"V\" 4 1 5 spot 3", "flash and sound"}, {"heat 20 4 \"HOT\" @s", "heat is"}, {"stance G BRACE 1 worn 4", "not a number"}, {"burns 0xABC plume vent", "sound"},
         {"burns 0xABC plume jets picked 1", "burns"}, {"burns flash - volley 5", "needs the joint"}, {"burns flash muzzle hot", "is for a burst"}, {"suit 2", "a suit is"}, {"suit_piece chest 0 chest", "after a suit line"}, {"suit_clamp 1", "after a suit line"}, {"reloads 75 1", "after a worn watch"}, {"suit 2 1\nsuit_clamp 3", "shorter than the suit's on"}, {"suit 2 1\nsuit_piece chest 0 tail", "not a bone"}, {"watch a b c 5 420 35 100 240 worn burst", "a watch ends in"}, {"burns 0xABC plume fires picked 2\nswap A 9 1 1\nswap_key 1 1", "above the number"},
-        {"swap A 9 1 1 sounds 1 2 as 5", "swap"}};
+        {"swap A 9 1 1 sounds 1 2 as 5", "swap"}, {"reload_key j 0 1 0 0 0 0 1 0 0 0 0 1 0", "after a reloads"}, {"reload_hide j 1 2", "after a reloads"}};
     char text[600], why[256] = "";
     for (size_t i = 0; i < sizeof invalid / sizeof invalid[0]; i++) { snprintf(text, sizeof text, STRIKE "  %s\n", invalid[i][0]); Refused(text, invalid[i][1]); }
+    { /* a reload's moving parts, as a worn gun takes them */
+#define RELOADING STRIKE "  watch a b c 5 420 35 100 240 worn\n  folds b 90\n  reloads 75 2.5\n  reload_key lift 0 1 0 0 0 0 1 0 0 0 0 1 0\n"
+        Gear g = {.mod = "t"};
+        const int had = g_item_count;
+        CHECK(GearParse(&g, RELOADING "  reload_key mag 0 0 0 0 0 0 0 0 0 0 0 0 0\n  reload_key lift 1.5 1 0 0 0 0 1 0 0 0 0 1 -0.2\n  reload_hide gunmag 1 3\n", why, sizeof why));
+        if (g_item_count > had)
+        {
+            const Item* a = g_items[g_item_count - 1];
+            CHECK(a->reload_joints_n == 2 && !strcmp(a->reload_joints[0], "lift") && !strcmp(a->reload_joints[1], "mag") && a->reload_keys_n == 3);
+            CHECK(a->reload_keys[2].joint == 0 && a->reload_keys[2].at == 1.5f && a->reload_keys[2].m[11] == -0.2f && !strcmp(a->reload_hidden, "gunmag") && a->reload_hide_to == 3.0f);
+        }
+        Refused(RELOADING "  reload_key lift 0 1 0 0 0 0 1 0 0 0 0 1 0\n", "in the order of their times");
+        Refused(RELOADING "  reload_key lift 1 1 0 0\n", "reload_key JOINT SECONDS");
+        while (g_item_count > had) free(g_items[--g_item_count]);
+    }
 
     Gear gear = {.mod = "t"};
     const int before = g_item_count;

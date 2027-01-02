@@ -2,6 +2,7 @@
 import contextlib
 import io
 import json
+import shutil
 from pathlib import Path
 import sys
 import tempfile
@@ -181,6 +182,22 @@ class PackTest(unittest.TestCase):
         np.testing.assert_array_equal(mra[3,50],[255,150,255])
         self.assertEqual(pics["0xCAED6CD6"][0],"bc5")
         np.testing.assert_allclose(pics["0xCAED6CD6"][1][3,4,:2],[100,55],atol=1) # green turned over: the game's points down
+
+    def test_lods(self):
+        """`lods` says from which share of the screen each LOD is drawn; without it HellForge takes the weapons' own."""
+        model = lambda: next(r for p in json.loads((self.out/"hellforge-data.json").read_text())["patches"]
+                             for r in p["resources"] if "model" in r)
+        self.assertEqual(self.run_pack(self.out),(0,""))
+        self.assertNotIn("lods",model())
+        shutil.rmtree(self.out)
+        (self.weapon/"look.txt").write_text("  spins\nlods 1 0.08 0.04 0.02\n")
+        self.assertEqual(self.run_pack(self.out),(0,""))
+        self.assertEqual(model()["lods"],[1,.08,.04,.02])
+        shutil.rmtree(self.out)
+        (self.weapon/"look.txt").write_text("  spins\nlods 1 0.5 0.5\n")
+        status,why = self.run_pack(self.out)
+        self.assertEqual(status,1)
+        self.assertIn("lods",why)
 
     def test_bleed(self):
         """An island's colour reaches every texel around it, at any size, and the island itself stays."""

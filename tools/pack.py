@@ -592,6 +592,11 @@ def options(folder, kind, own):
         if w[0] in ("skeleton","size","zones","unit"):
             require(len(w)==2, f"expected {w[0]} and a number")
             opts[w[0]] = int(w[1],0)
+        elif w[0] == "lods": # from which share of the screen each LOD is drawn; HellForge takes the weapons' own otherwise
+            shares = [finite_number(x) for x in w[1:]]
+            require(shares and all(a > b for a,b in zip(shares,shares[1:]+[0])),
+                    "lods: expected numbers, each smaller than the one before")
+            opts["lods"] = shares
         elif w == ["still"]:
             opts["still"] = True
         elif w == ["sharp"]:
@@ -649,6 +654,9 @@ def build_model(folder, out, prefix, opts, extra, block, kind, unit, rows):
     require(not (out/path).exists(), f"model path already exists: {path}")
     geometry(out/path,key,nodes,roots,groups,mats)
     model = dict(model=path.as_posix(),name=prefix,materials=links)
+    if "lods" in opts:
+        require(len(opts["lods"]) >= len(counts), f"lods: the model has {len(counts)} LODs")
+        model["lods"] = opts["lods"]
     if unit not in NO_PHYSICS:
         model["physics"] = f"0x{unit:016X}"
     # Not every unit has bones and a state machine under its own name: some play another unit's. HellForge looks for them

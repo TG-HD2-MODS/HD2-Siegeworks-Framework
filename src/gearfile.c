@@ -580,10 +580,11 @@ static int Property(Line* l, Item* it)
         double at;
         int j = 0;
         if (!it->watch.mag) return Refuse(l, "only after a reloads line:", w);
-        if (l->n != 15 || it->reload_keys_n == RELOAD_KEYS) return Refuse(l, "up to 96 lines of reload_key JOINT SECONDS and 12 numbers, not", w);
+        if (l->n != 15 || it->reload_keys_n == RELOAD_KEYS) return Refuse(l, "up to 768 lines of reload_key JOINT SECONDS and 12 numbers, not", w);
         while (j < it->reload_joints_n && strcmp(it->reload_joints[j], l->word[1])) j++;
         if (j == RELOAD_JOINTS) return Refuse(l, "a reload moves at most 8 joints, so not", l->word[1]);
         if (j == it->reload_joints_n && !Text(l, 1, it->reload_joints[it->reload_joints_n++], sizeof it->reload_joints[0])) return 0;
+        if (it->reload_keys == NULL && (it->reload_keys = malloc(RELOAD_KEYS * sizeof *it->reload_keys)) == NULL) return Refuse(l, "no room for the keys of", it->key);
         k = &it->reload_keys[it->reload_keys_n];
         if (!Number(l, 2, 0, 30, &at) || !Floats(l, 3, 12, -100, 100, k->m)) return 0;
         for (int i = 0; i < it->reload_keys_n; i++)

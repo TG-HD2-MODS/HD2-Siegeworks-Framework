@@ -58,7 +58,7 @@ typedef struct Copy { char to[64], from[64]; int mirror, warned; float scale, at
 /* a gun on a vehicle that aims and fires by itself. arc: radians to each side */
 typedef struct Watch { char yaw[64], pitch[64], muzzle[64]; Ref round; float rate, range, arc; int ammo, driver, dug, worn, burst; float pause; struct { char joint[32]; float angle; } folds[MAX_FOLDS]; int folds_n; int mag; float dock; } Watch; /* worn: on a suit, only while it is closed */
 #define RELOAD_JOINTS 8
-#define RELOAD_KEYS 96
+#define RELOAD_KEYS 768
 typedef struct ReloadKey { int joint; float at, m[12]; } ReloadKey; /* m: rows of [R|t], p' = R p + t, all zeros: hidden */
 typedef struct Piece { char name[32]; int order, bone, on; float at, lasts; } Piece; /* a suit's: when it unfolds, the bone it moves with, 1 + the piece it hangs on (0: none), and times of its own (lasts 0: by order) */
 typedef struct Aim { uint32_t unit, target; int ok, node[3], crewed, spent, loading; float rest[2][16], fold_rest[MAX_FOLDS][16]; int fold_node[MAX_FOLDS]; float angle[2], roll, arm[2], reload, body[3]; int loaded; int reload_node[RELOAD_JOINTS + 1]; float reload_rest[RELOAD_JOINTS + 1][15]; float at[3], speed[3], root[3], age, look, wait, out, quiet, settle, hot; } Aim; /* out: a worn gun, 0 put away to 1 up */
@@ -116,7 +116,7 @@ typedef struct Item
     Ref look;                           /* own_look: the part of the file whose model it wears, or none for its own */
     float view[4];                      /* the driver's view: metres further back and up, how much wider, metres to the right. All 0: the game's */
     Watch watch; int watch_logged;
-    char reload_joints[RELOAD_JOINTS][32]; int reload_joints_n; ReloadKey reload_keys[RELOAD_KEYS]; int reload_keys_n; char reload_hidden[32]; float reload_hide_from, reload_hide_to; /* watch.c: a reload's moving parts */
+    char reload_joints[RELOAD_JOINTS][32]; int reload_joints_n; ReloadKey* reload_keys; int reload_keys_n; /* room for RELOAD_KEYS from the first one */ char reload_hidden[32]; float reload_hide_from, reload_hide_to; /* watch.c: a reload's moving parts */
     Flame flames[MAX_BURNS]; int flames_n;
     Barrage barrage; Heat heat;
     Ref slam; float slam_speed, slam_height; /* the strike a jumping part lands with */

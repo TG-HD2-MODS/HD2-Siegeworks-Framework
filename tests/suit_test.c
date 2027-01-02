@@ -377,13 +377,14 @@ int main(void)
         const float same[12] = {1,0,0,0, 0,1,0,0, 0,0,1,0}, up[12] = {1,0,0,0, 0,1,0,0, 0,0,1,0.5f}, turned[12] = {0,-1,0,0, 1,0,0,0, 0,0,1,0}, none[12] = {0};
         const struct { int joint; float at; const float* m; } keys[] = {{0, 0, same}, {0, 1, up}, {0, 2, turned}, {1, 0, none}, {1, 1, same}, {1, 2, none}};
         strcpy(it.reload_joints[0], "rlift"); strcpy(it.reload_joints[1], "rmag"); it.reload_joints_n = 2;
-        for (int i = 0; i < 6; i++) { ReloadKey* k = &it.reload_keys[it.reload_keys_n++]; k->joint = keys[i].joint; k->at = keys[i].at; memcpy(k->m, keys[i].m, sizeof k->m); }
+        for (int i = 0; i < 6; i++) { static ReloadKey room[8]; if (it.reload_keys == NULL) it.reload_keys = room; ReloadKey* k = &it.reload_keys[it.reload_keys_n++]; k->joint = keys[i].joint; k->at = keys[i].at; memcpy(k->m, keys[i].m, sizeof k->m); }
         strcpy(it.reload_hidden, "rgunmag"); it.reload_hide_from = 1.0f; it.reload_hide_to = 2.5f;
         it.watch.mag = 4; it.watch.dock = 10.0f; aim->spent = aim->loaded = 0; aim->reload = 0; foe_there = 0; aim->unit = 0;
         const float* l = pack.local[lift]; const float* m = pack.local[full]; const float* g = pack.local[held];
         Tick();
         CHECK(fabsf(l[9] - 1) < 1e-4f && fabsf(l[11]) < 1e-4f && m[12] < 0.01f && fabsf(g[12] - 1) < 1e-4f);
         aim->reload = 0.5f - 1 / 60.0f; Tick(); CHECK(fabsf(l[9] - 1) < 1e-4f && fabsf(l[11] - 0.25f) < 1e-3f && m[12] < 0.01f);
+        aim->reload = 0.25f - 1 / 60.0f; Tick(); CHECK(fabsf(l[11] - 0.125f) < 1e-3f); /* plainly between keys: any easing is in the keys */
         aim->reload = 1.5f - 1 / 60.0f; Tick(); CHECK(m[12] > 0.9f && fabsf(m[9] - 1) < 1e-4f && g[12] < 0.01f);
         aim->reload = 3.0f - 1 / 60.0f; Tick();
         CHECK(fabsf(l[9]) < 1e-4f && fabsf(l[10] - 1) < 1e-4f && fabsf(l[0]) < 1e-4f && fabsf(l[1] - 1) < 1e-4f && m[12] < 0.01f && fabsf(g[12] - 1) < 1e-4f);

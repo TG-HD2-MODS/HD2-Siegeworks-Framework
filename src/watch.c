@@ -142,7 +142,6 @@ static void Parts(Track* t, float at, HfFn_UnitSetLocalPose place)
         if (shown && next != NULL && at > was->at && Moved(rest, next->m, to))
         {
             float s = (at - was->at) / (next->at - was->at), a[12], b[12], turn[4] = {0}, mixed[12];
-            s = s * s * (3.0f - 2.0f * s);
             memcpy(a, from, sizeof a); memcpy(b, to, sizeof b);
             if (SuitBlend(a, b, NULL, s, turn, mixed)) memcpy(out, mixed, sizeof mixed);
         }

@@ -679,6 +679,12 @@ static void Driving(void)
             CHECK(a->reload_joints_n == 2 && !strcmp(a->reload_joints[0], "lift") && !strcmp(a->reload_joints[1], "mag") && a->reload_keys_n == 3);
             CHECK(a->reload_keys[2].joint == 0 && a->reload_keys[2].at == 1.5f && a->reload_keys[2].m[11] == -0.2f && !strcmp(a->reload_hidden, "gunmag") && a->reload_hide_to == 3.0f);
         }
+        { /* room for eight joints sampled thirty times a second */
+            static char big[40000];
+            int n = snprintf(big, sizeof big, "%s", RELOADING);
+            for (int i = 1; i < 500; i++) n += snprintf(big + n, sizeof big - n, "  reload_key lift %d.%03d 1 0 0 0 0 1 0 0 0 0 1 0\n", i / 1000, i % 1000);
+            CHECK(GearParse(&g, big, why, sizeof why) && g_items[g_item_count - 1]->reload_keys_n == 500);
+        }
         Refused(RELOADING "  reload_key lift 0 1 0 0 0 0 1 0 0 0 0 1 0\n", "in the order of their times");
         Refused(RELOADING "  reload_key lift 1 1 0 0\n", "reload_key JOINT SECONDS");
         while (g_item_count > had) free(g_items[--g_item_count]);

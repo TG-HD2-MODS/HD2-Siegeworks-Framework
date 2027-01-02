@@ -591,7 +591,7 @@ static void Watches(void)
         const float straight[16] = {1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 1, 0}, ground[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
         float lean[16], tipped[16], flat[16], out[16], seen[16], up, over;
         WatchTurn(straight, 0, -0.7f, lean); WatchTurn(lean, 1, 0.4f, tipped); Mul(tipped, ground, seen);
-        WatchLevel(seen, &up, &over);
+        WatchLevel(seen, (const float[3]){0, 0, 1}, &up, &over);
         WatchTurn(tipped, 0, up, flat); WatchTurn(flat, 1, over, out); Mul(out, ground, seen);
         CHECK(fabsf(seen[6]) < 1e-4f && fabsf(seen[2]) < 1e-4f && seen[10] > 0.99f);
     }
@@ -1388,7 +1388,7 @@ int main(int argc, char** argv)
     /* the plates: less damage, slower; a hit that kills still does, and the others get theirs whole */
     CHECK(Hit(1, 100, 1) == 100);
     Put(18, Get("siege_plates")->entity, 0, 0, 6); { uint32_t e = 18; memcpy(bags[1] + 0x0C, &e, 4); } Run(0.5f);
-    { Item* plates = (Item*)Get("siege_plates"); const int pieces = plates->pieces_n; CHECK(pieces == 35 && Hit(1, 100, 1) == 100); plates->pieces_n = 0; /* folded it protects nothing. As a plain pack: */
+    { Item* plates = (Item*)Get("siege_plates"); const int pieces = plates->pieces_n; CHECK(pieces == 46 && Hit(1, 100, 1) == 100); plates->pieces_n = 0; /* folded it protects nothing. As a plain pack: */
     Run(0.5f); CHECK(Hit(1, 100, 1) == 67 && Hit(1, -1, 1) == -1 && Hit(2, 100, 1) == 100 && fabs(sprint - 0.88) < 0.01);
     booster_on = (uint32_t)Get("heavy_crew")->id; Run(0.5f); CHECK(Hit(1, 100, 4) >= 33 && Hit(1, 100, 4) <= 34 && fabs(recoil - 0.65) < 0.01); plates->pieces_n = pieces; }
     memset(bags[1], 0xFF, 0x30); booster_on = 0; Run(0.5f); CHECK(Hit(1, 100, 4) == 100 && sprint == 1.0);

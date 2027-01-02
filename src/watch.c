@@ -16,6 +16,7 @@
 #define FLAT 0.54f       /* its wearer's chest this level with their hips: they dive or lie (the cosine of the torso's lean) */
 #define SETTLE 0.6f      /* seconds it stays folded after its wearer comes down */
 #define HOT 1.0f         /* and, on a wearer lying flat, out after it last had something to shoot */
+#define BEHIND 0.2f     /* radians: what it holds level to is never further than this from its wearer's torso */
 #define HIPS 0x9B115563u
 #define CHEST 0x37EF0820u
 #define ON_TARGET 0.055f /* it fires within about 3 degrees */
@@ -52,10 +53,12 @@ void WatchTurn(const float rest[16], int axis, float angle, float out[16])
     }
 }
 
-void WatchLevel(const float world[16], float* up, float* roll)
+static float Along(const float row[3], const float to[3]) { return row[0] * to[0] + row[1] * to[1] + row[2] * to[2]; }
+
+void WatchLevel(const float world[16], const float top[3], float* up, float* roll)
 {
-    *up = atan2f(-world[6], world[10]);
-    *roll = -asinf(Limit(world[2], -1.0f, 1.0f));
+    *up = atan2f(-Along(world + 4, top), Along(world + 8, top));
+    *roll = -asinf(Limit(Along(world, top), -1.0f, 1.0f));
 }
 
 void WatchArm(const float u[2], const float v[2], float lean, const float more[2], float turn[2])
@@ -269,13 +272,46 @@ static int Up(HfMod* mod, const Track* t)
     return 1;
 }
 
-static int Flat(HfMod* mod, const Track* t)
+/* Which way its wearer's torso points, from hips to chest. 0 without one. */
+static int Torso(HfMod* mod, const Track* t, float way[3])
 {
     uint32_t unit = 0;
-    float hips[3], chest[3];
+    float hips[3], chest[3], length;
     if (SuitWearer(t->entity, &unit) == 0 || !JointAt(mod, unit, HIPS, hips) || !JointAt(mod, unit, CHEST, chest)) return 0;
-    const float x = chest[0] - hips[0], y = chest[1] - hips[1], z = chest[2] - hips[2];
-    return z < FLAT * sqrtf(x * x + y * y + z * z);
+    for (int k = 0; k < 3; k++) way[k] = chest[k] - hips[k];
+    length = sqrtf(way[0] * way[0] + way[1] * way[1] + way[2] * way[2]);
+    if (!(length > 0.05f)) return 0;
+    for (int k = 0; k < 3; k++) way[k] /= length;
+    return 1;
+}
+
+static int Flat(HfMod* mod, const Track* t)
+{
+    float way[3];
+    return Torso(mod, t, way) && way[2] < FLAT;
+}
+
+/* What a worn gun holds level to: its wearer's torso, smoothed so that steps don't shake it, and never far behind it, or a
+ * leap would swing the gun into their body. */
+static void Steady(HfMod* mod, Track* t, float dt)
+{
+    float way[3] = {0.0f, 0.0f, 1.0f}, gap = 0.0f, length = 0.0f;
+    if (t->item->watch.worn) Torso(mod, t, way);
+    const int fresh = !(Along(t->aim.body, t->aim.body) > 0.25f);
+    for (int k = 0; k < 3; k++)
+    {
+        if (!fresh) t->aim.body[k] += (way[k] - t->aim.body[k]) * fminf(1.0f, 6.0f * dt);
+        else t->aim.body[k] = way[k];
+        gap += (t->aim.body[k] - way[k]) * (t->aim.body[k] - way[k]);
+    }
+    gap = sqrtf(gap);
+    for (int k = 0; k < 3; k++)
+    {
+        if (gap > BEHIND) t->aim.body[k] = way[k] + (t->aim.body[k] - way[k]) * (BEHIND / gap);
+        length += t->aim.body[k] * t->aim.body[k];
+    }
+    length = sqrtf(length);
+    for (int k = 0; k < 3; k++) t->aim.body[k] /= fmaxf(length, 0.01f);
 }
 
 static void One(HfMod* mod, Track* t, float dt)
@@ -295,6 +331,7 @@ static void One(HfMod* mod, Track* t, float dt)
     const int up = !w->worn || Up(mod, t);
     const int folds = w->worn && w->folds_n > 0;
     const float raised = Limit(t->aim.out + dt * RAISE, 0.0f, 1.0f);
+    Steady(mod, t, dt);
     /* A diving or prone wearer has it folded away until there is something to shoot, and a landing one until they have settled. */
     const int flat = folds && up && Flat(mod, t);
     t->aim.settle = !up ? SETTLE : fmaxf(0.0f, t->aim.settle - dt);
@@ -338,12 +375,12 @@ static void One(HfMod* mod, Track* t, float dt)
     else while (fabsf(t->aim.angle[0]) > 3.1416f) t->aim.angle[0] -= t->aim.angle[0] > 0.0f ? 6.2832f : -6.2832f;
     /* A worn gun with nothing to do looks about: one side, then the other, slowly. */
     if (!idle && !down && t->aim.quiet > QUIET) want[0] = fminf(GLANCE, w->arc) * sinf((t->aim.quiet - QUIET) * 0.8f);
-    /* A gun on a jointed arm, out and with nothing to shoot, keeps level however its wearer leans, like a stabilised camera. */
+    /* A gun on a jointed arm, out and with nothing to shoot, keeps level with its wearer's own body, like a stabilised camera. */
     float roll = 0.0f;
     if (folds && t->aim.target == 0 && !idle && t->aim.out >= 1.0f && (p = pose(t->unit, t->aim.node[1])) != NULL)
     {
         float up_by, roll_by;
-        WatchLevel(p, &up_by, &roll_by);
+        WatchLevel(p, t->aim.body, &up_by, &roll_by);
         want[1] = Limit(t->aim.angle[1] + up_by, -LEVEL_PITCH, LEVEL_PITCH);
         roll = Limit(t->aim.roll + roll_by, -LEVEL_ROLL, LEVEL_ROLL);
     }
@@ -379,7 +416,7 @@ static void One(HfMod* mod, Track* t, float dt)
         const float *upper = t->aim.fold_rest[link[1]], *gun = t->aim.rest[0];
         const float u[2] = {upper[10], upper[11]};
         const float v[2] = {gun[9] * upper[1] + gun[10] * upper[4] + gun[11] * upper[7], gun[9] * upper[2] + gun[10] * upper[5] + gun[11] * upper[8]};
-        const float lean = Limit(atan2f(p[6], p[10]) - t->aim.arm[0], -ARM_LEAN, ARM_LEAN);
+        const float lean = Limit(atan2f(Along(p + 4, t->aim.body), Along(p + 8, t->aim.body)) - t->aim.arm[0], -ARM_LEAN, ARM_LEAN);
         const float reach = t->aim.target != 0 ? ARM_REACH : 0.0f, more[2] = {reach * cosf(t->aim.angle[0]), reach * sinf(t->aim.angle[1])};
         WatchArm(u, v, lean, more, turn);
     }

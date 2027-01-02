@@ -64,6 +64,7 @@ uint64_t RefId(Ref r) { return r.value; }
 static char hud[64]; void HudKey(int row, const char* t, float share, int ready) { snprintf(hud, sizeof hud, "%s", t); }
 static uint8_t record[0x84];
 static int lying;
+static float leaning; /* radians the torso leans forward */
 int BodyOf(HfMod* m, uint32_t e, Body* b) { record[0x0D] = (uint8_t)airborne; b->record = record; return 1; }
 int JointAt(HfMod* m, uint32_t u, uint32_t n, float at[3])
 {
@@ -72,7 +73,7 @@ int JointAt(HfMod* m, uint32_t u, uint32_t n, float at[3])
     /* the hips, and the chest: above them, or level with them when its wearer lies flat */
     const int chest = n == 0x37EF0820u;
     CHECK(chest || n == 0x9B115563u);
-    at[0] = 0; at[1] = chest && lying ? 0.5f : 0; at[2] = chest && !lying ? 1.5f : 1.0f;
+    at[0] = 0; at[1] = chest && lying ? 0.5f : chest ? 0.5f * tanf(leaning) : 0; at[2] = chest && !lying ? 1.5f : 1.0f;
     return 1;
 }
 uint32_t WornBy(HfMod* m, uint32_t human) { return human == 1 ? wears : 0; }
@@ -353,6 +354,16 @@ int main(void)
         }
         CHECK(shots - was == 24 && reloads == 5 && docked > 5 * 45 && aim->loaded == 20);
         it.watch.mag = 0; foe_there = 0;
+    }
+    { /* level is the helldiver's own: with nothing to shoot the gun leans with their torso, as a jump pack leans them, not with the ground */
+        const float* w = pack.world[Node(10, Hash("gpitch"))];
+        foe_there = 0; for (int i = 0; i < 150; i++) Tick();
+        CHECK(g_tracks[0].aim.out == 1 && fabsf(w[9]) < 0.03f);
+        leaning = 0.3f; for (int i = 0; i < 150; i++) Tick();
+        CHECK(g_tracks[0].aim.out == 1 && fabsf(w[9] - sinf(0.3f)) < 0.05f);
+        leaning = 0; for (int i = 0; i < 150; i++) Tick();
+        CHECK(fabsf(w[9]) < 0.03f);
+        foe_there = 1; for (int i = 0; i < 120; i++) Tick(); foe_there = 0;
     }
     { /* lying flat, as in a dive, it folds away until there is something to shoot; after the air it waits a moment */
         Aim* aim = &g_tracks[0].aim;

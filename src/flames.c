@@ -205,7 +205,13 @@ void FlamesTick(HfMod* mod, float dt)
                     FlashAge(t, n, dt);
                     if (!start) continue;
                     const int shown = MuzzleIn(mod, t, f->joint, muzzle) && (FlashShot(mod, t, n, f->sound_from, muzzle) || FlashShot(mod, t, n, t->item->entity, muzzle)); /* the donor's, else its own */
-                    if (f->warned++ < 5) hf->log(mod, "%s: flash on %s %s, sound %u", t->item->key, f->joint, shown ? "shown" : "NOT shown", playing);
+                    if (f->warned++ < 5)
+                    { /* midi 1: the donor's shot plays through the game's MIDI system, and posting its event alone is silent */
+                        HfField field = HF_FIELD(ProjectileWeapon, use_midi_event_system);
+                        HfLiveValue midi;
+                        const int through = hf->get_live(mod, f->sound_from, &field, &midi) ? (int)midi.now.number : -1;
+                        hf->log(mod, "%s: flash on %s %s, sound %u, midi %d", t->item->key, f->joint, shown ? "shown" : "NOT shown", playing, through);
+                    }
                     continue;
                 }
                 if (t->flames[n] && (start || t->flame_wait[n] <= 0.0f))

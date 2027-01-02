@@ -25,7 +25,7 @@ static Gauge* HeatRow(HfMod* mod, const Track* t, Gauge* value)
 
 int BeamCharging(HfMod* mod, Track* t)
 {
-    if (!KeyDown(1) || t->heat_lock > 0 || MenuOpen(mod)) return 0;
+    if (t->arm_off || !KeyDown(1) || t->heat_lock > 0 || MenuOpen(mod)) return 0;
     /* An arm answers to whoever sits in its mech; the game's weapon event may name the mech itself as its holder. */
     if (t->carrier ? !Aboard(mod, t->carrier) : g_held != t->entity) return 0;
     Gauge value;

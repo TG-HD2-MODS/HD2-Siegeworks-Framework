@@ -250,9 +250,17 @@ static int reloading;
 static uint8_t Busy(uint64_t unused, uint32_t weapon) { return weapon == 50 && reloading; }
 /* Every unit stands on a slope. */
 static float* Tilt(float* out, uint32_t unit, int32_t node) { memcpy(out, (float[4]){.1f, 0, 0, .995f}, 16); return out; }
+static HfHealthManager health_manager;
+static uint32_t dead_weapon;
+static uint8_t DeadWeapon(void* health, uint32_t entity)
+{
+    CHECK(health == &health_manager);
+    return entity == dead_weapon;
+}
+
 static uintptr_t Function(HfMod* m, const char* n)
 {
-    static const struct { const char* name; void* fn; } all[] = {{"EntityDescriptor", (void*)DescriptorOf}, {"UpdateUnit", (void*)Update}, {"WeaponReloadBusy", (void*)Busy}, {"MainWorld", (void*)World}, {"CanGetResource", (void*)Can}, {"WorldSpawnUnit", (void*)SpawnUnit}, {"UnitFromHandle", (void*)Unit}, {"UnitWorldPose", (void*)Pose}, {"UnitNumSceneGraphItems", (void*)Joints}, {"UnitNodeWorldPosition", (void*)SpawnedAt},
+    static const struct { const char* name; void* fn; } all[] = {{"IsDead", (void*)DeadWeapon}, {"EntityDescriptor", (void*)DescriptorOf}, {"UpdateUnit", (void*)Update}, {"WeaponReloadBusy", (void*)Busy}, {"MainWorld", (void*)World}, {"CanGetResource", (void*)Can}, {"WorldSpawnUnit", (void*)SpawnUnit}, {"UnitFromHandle", (void*)Unit}, {"UnitWorldPose", (void*)Pose}, {"UnitNumSceneGraphItems", (void*)Joints}, {"UnitNodeWorldPosition", (void*)SpawnedAt},
         {"WorldQueueUnitsDestroy", (void*)Destroy}, {"WorldLinkUnitHandles", (void*)Link}, {"UnitSetLocalPose", (void*)SetPose}, {"UnitHasNode", (void*)HasNode}, {"UnitNode", (void*)Node}, {"UnitSetUnitVisibility", (void*)Show},
         {"UnitLocalPose", (void*)LocalPose}, {"UnitSetLocalPosition", (void*)LocalPosition}, {"UnitSetLocalRotation", (void*)LocalRotation}, {"UnitLocalRotation", (void*)Tilt}, {"UnitSetLocalScale", (void*)LocalScale},
         {"WeaponRefill", (void*)Refill}, {"OwnSpareAmmo", (void*)OwnSpare}, {"BeamInfoOf", (void*)BeamInfoOf}};
@@ -277,9 +285,9 @@ static struct { HfWeaponHeats m; char pad[16]; void* rows; } heat_manager;
 static struct { uint32_t spare; float value; uint32_t locked; } heat_live[ROOM];
 static uintptr_t Global(HfMod* m, const char* n)
 {
-    static HfCombatQueues queues; static void* cell[13];
-    const struct { const char* name; void* object; } all[13] = {{"DepositManager", &deposits}, {"CombatQueues",&queues},{"WeaponHeats", &heat_manager},{"Game", &sound_game}, {"WwiseApi", &sound_api}, {"EntityManager", manager}, {"MotionManager", &motion}, {"MountManager", mounts_blob}, {"InventoryManager", bags_blob}, {"WeaponMagazines", &magazines}, {"MenuStates", &menu}, {"LocalUser", &me}, {"WeaponManager", world}};
-    for (int i = 0; i < 13; i++) if (!strcmp(all[i].name, n)) { cell[i] = all[i].object; return (uintptr_t)&cell[i]; }
+    static HfCombatQueues queues; static void* cell[14];
+    const struct { const char* name; void* object; } all[14] = {{"HealthManager", &health_manager}, {"DepositManager", &deposits}, {"CombatQueues",&queues},{"WeaponHeats", &heat_manager},{"Game", &sound_game}, {"WwiseApi", &sound_api}, {"EntityManager", manager}, {"MotionManager", &motion}, {"MountManager", mounts_blob}, {"InventoryManager", bags_blob}, {"WeaponMagazines", &magazines}, {"MenuStates", &menu}, {"LocalUser", &me}, {"WeaponManager", world}};
+    for (int i = 0; i < 14; i++) if (!strcmp(all[i].name, n)) { cell[i] = all[i].object; return (uintptr_t)&cell[i]; }
     printf("no global %s\n", n); bad++;
     return 0;
 }
@@ -340,9 +348,10 @@ static HfScreen screen; static int shown;
 static int AddScreen(HfMod* m, const HfScreen* s) { CHECK(s->size == sizeof *s); screen = *s; return 1; }
 static void ScreenShow(HfMod* m, int id, int open) { CHECK(id == 1); shown = open; }
 static char seen[2000];
-static void Rect(float a, float b, float c, float d, HfColour f, HfColour o, float t) { CHECK(a <= c + 0.01f && b <= d); }
+static int check_panel;
+static void Rect(float a, float b, float c, float d, HfColour f, HfColour o, float t) { CHECK(a <= c + 0.01f && b <= d); if (check_panel) CHECK(a >= 0 && c < 480 && d < 720); }
 static float Wide(const char* t, float size, uint32_t face) { return (float)strlen(t) * size * 0.6f; }
-static float Text(float x, float y, const char* t, float size, uint32_t face, uint32_t align, HfColour c) { CHECK(x > 0 && x < 1920 && y > 0 && y < 1080); strncat(seen, t, sizeof seen - strlen(seen) - 2); strcat(seen, "|"); return Wide(t, size, face); }
+static float Text(float x, float y, const char* t, float size, uint32_t face, uint32_t align, HfColour c) { CHECK(x > 0 && x < 1920 && y > 0 && y < 1080); if (check_panel) CHECK(x - Wide(t, size, face) / 2 >= 0 && x + Wide(t, size, face) / 2 < 480 && y < 720); strncat(seen, t, sizeof seen - strlen(seen) - 2); strcat(seen, "|"); return Wide(t, size, face); }
 static HfDraw draw = {.size = sizeof draw, .width = 1920, .height = 1080, .pixels = 1, .rect = Rect, .text = Text, .text_width = Wide};
 static int Sees(const char* t) { HfInput in = {.size = sizeof in}; seen[0] = 0; if (shown) screen.draw(MOD, &draw, &in, 0.016f); return strstr(seen, t) != NULL; }
 
@@ -645,6 +654,9 @@ static void Driving(void)
     CHECK(!Landed(t, 1, 1, -9) && Landed(t, 0, 0.5f, 0));                                              /* fast */
 
     /* ten shots, and it bursts and waits */
+    mounted[50][0] = 51;
+    memcpy(descriptor[51], &arm->entity, 8);
+    memcpy(descriptor[51] + 8, (uint32_t[]){51, 1051}, 8);
     *g = (Track){.entity = 51, .unit = 1051, .item = arm, .mine = 1, .carrier = 50, .rounds = -1};
     booms_n = 0;
     g->heat_shots = 9; ArmsTick(MOD, 0.1f); CHECK(fabsf(g->heat - 0.9f) < 1e-3f && g->heat_lock == 0);
@@ -672,6 +684,8 @@ static void Driving(void)
     for (int i = 0; i < 20; i++) ArmsTick(MOD, 0.1f);
     CHECK(g->heat_lock <= 0 && live[51][1] == 90 && flame->standard_damage == 40 && flame->durable_damage == 15);
     live[51][1] = 500; ArmsTick(MOD, 0.1f); CHECK(g->heat < 0.1f); /* refilled */
+    mounted[50][0] = 0xFFFFFFFF;
+    memset(descriptor[51], 0, 16);
     g_items[0] = first; StrikesClear(); booms_n = 0;
     GuardTick(MOD, 60); hit.cancel = 0; GuardDamage(MOD, &hit); CHECK(hit.cancel == 0);
 
@@ -977,6 +991,12 @@ int main(int argc, char** argv)
         g_test_key = 0; role = HF_SESSION_SOLO; Run(0.1f);
         /* H: four shells out of the muzzle, one after the other, high up, each paid from the magazine and with a flash and a sound */
         fired = falls; int noise = sounds_played, box = live[14][1];
+        CHECK(Sees("[H]"));
+        dead_weapon = 14; Run(.01f);
+        CHECK(!Sees("[H]") && Aboard(MOD, 13));
+        g_test_key = 1; CHECK(!BeamCharging(MOD, TrackOf(14))); g_test_key = 0;
+        Press('H'); CHECK(!TrackOf(14)->barrage_left && live[14][1] == box && falls == fired);
+        dead_weapon = 0; Run(.05f); CHECK(Sees("[H]"));
         Press('H'); Run(.5f); CHECK(falls == fired + 1 && live[14][1] == box - 1 && sounds_played == noise + 1);
         Run(3); CHECK(falls == fired + 4 && live[14][1] == box - 4 && TrackOf(14)->barrage_left == 0 && sounds_played == noise + 4 && velocity_dir[2] > .7f);
         { float at[3], way[3]; CHECK(GunMuzzle(MOD, TrackOf(14), at, way) && hypotf(hypotf(launch[0] - at[0], launch[1] - at[1]), launch[2] - at[2]) < 1); }
@@ -1022,6 +1042,21 @@ int main(int argc, char** argv)
     Press('1'); Press(0x20); CHECK(TrackOf(11)->picked == 0 && Speed(10)[2] == 0 && !Sees("AUTOCANNON"));
     poses[1][12] = 3; poses[1][14] = 6; /* seated: the body is at the seat, and the record stays empty */
     Run(0.1f); CHECK(Sees("[1] AUTOCANNON") && Sees("[2] ROTARY CANNON") && Sees("JUMP JETS"));
+    check_panel = 1;
+    CHECK(Sees("[1]") && Sees("[2]") && Sees("JUMP JETS"));
+    check_panel = 0;
+    dead_weapon = 11; Run(.01f); /* still in the mount, with a valid unit */
+    CHECK(!Sees("[1]") && Sees("[2]") && Sees("JUMP JETS"));
+    Press('1'); CHECK(TrackOf(11)->picked == 0);
+    dead_weapon = 0; mounted[10][1] = 0xFFFFFFFF; Run(.01f);
+    CHECK(Sees("[1]") && !Sees("[2]"));
+    Press('2'); CHECK(TrackOf(12)->picked == 0);
+    mounted[10][1] = 12; Run(.05f);
+    CHECK(Sees("[2]"));
+    memset(descriptor[12] + 12, 0, 4); Run(.01f); /* mount and entity remain, unit gone */
+    CHECK(Sees("[1]") && !Sees("[2]"));
+    memcpy(descriptor[12] + 12, &(uint32_t){1012}, 4); Run(.3f);
+    CHECK(Sees("[1]") && Sees("[2]"));
     CHECK(proj_rec(descriptor[11]) == &base_proj && proj_rec(descriptor[12]) == &base_proj && proj_rec(NULL) == NULL);
     int effects = flames_seen;
     Shoot(11); Run(0.1f); CHECK(flames_seen == effects && flames_on == 0 && live[11][1] == 0 && TrackOf(11)->parked == 890); /* picked 2 effects stay off on swap 1; paced parks rounds for 0.4 s */

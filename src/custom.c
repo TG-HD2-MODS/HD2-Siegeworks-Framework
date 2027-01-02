@@ -216,6 +216,11 @@ void ArcReceive(HfMod* mod, const HfMessageEvent* e)
     if (v == NULL)
         for (int i = 0; i < MAX_TRACKS; i++)
             if (g_tracks[i].entity != 0 && g_tracks[i].item->mounts_n > 0 && Carries(mod, g_tracks[i].entity, t->entity)) { v = &g_tracks[i]; break; }
+    if (v != NULL)
+    {
+        const char* loss = ArmLoss(mod, t, v->entity);
+        if (loss) { hf->log(mod, "arc: %s weapon %u ignored, %s", t->item->key, t->entity, loss); return; }
+    }
     float vpos[3];
     Body vb;
     int have = v != NULL && BodyOf(mod, v->entity, &vb);

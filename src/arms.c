@@ -269,7 +269,7 @@ void ArmsPicked(HfMod* mod, uint32_t network, int picked)
     for (int i = 0; i < MAX_TRACKS; i++)
     {
         Track* t = &g_tracks[i];
-        if (t->entity == 0 || t->network != network || picked < 0) continue;
+        if (t->entity == 0 || t->arm_off || t->network != network || picked < 0) continue;
         if (Emplacement(t) ? Aboard(mod, t->entity) : t->mine) continue;
         if (picked < t->item->swaps_n && picked != t->picked)
         {
@@ -353,7 +353,7 @@ void ArmsTick(HfMod* mod, float dt)
         Item* it = g_items[i];
         if (it->heat.harder == 0.0f || !it->sprays) continue;
         int hot = 0;
-        for (int k = 0; k < MAX_TRACKS; k++) hot |= g_tracks[k].entity != 0 && g_tracks[k].item == it && g_tracks[k].mine && g_tracks[k].heat >= it->heat.from;
+        for (int k = 0; k < MAX_TRACKS; k++) hot |= g_tracks[k].entity != 0 && g_tracks[k].item == it && g_tracks[k].mine && !g_tracks[k].arm_off && g_tracks[k].heat >= it->heat.from;
         if (hot != it->is_hot) { ContentHot(mod, it, hot); it->is_hot = hot; }
     }
     if (late) again = 0.0f;
@@ -361,6 +361,19 @@ void ArmsTick(HfMod* mod, float dt)
     {
         Track* t = &g_tracks[i];
         if (t->entity == 0) continue;
+        if (t->carrier)
+        {
+            const char* loss = ArmLoss(mod, t, t->carrier);
+            if (t->arm_off != (loss != NULL))
+                HF_API(mod)->log(mod, "%s: weapon %u on %u: %s", t->item->key, t->entity, t->carrier, loss ? loss : "available again");
+            t->arm_off = loss != NULL;
+        }
+        if (t->arm_off)
+        {
+            t->held_key = 1;
+            t->arc_key = t->arc_pending = t->beam_firing = 0;
+            continue;
+        }
         if (t->item->brace > 0.0f && t->brace > 0.0f) /* handed to what carries it, which keeps it in moves.c */
         {
             Track* v = TrackOf(t->carrier);

@@ -65,7 +65,7 @@ void TracksTick(HfMod* mod, float dt)
         int mine = hf->is_authority(mod, t->entity);
         if (mine >= 0) t->mine = mine; /* -1 is that HellForge cannot tell: then what it said when the thing came stays */
         if (t->carrier != 0 && TrackOf(t->carrier) == NULL) t->carrier = 0;
-        for (int k = 0; k < MAX_TRACKS && t->carrier == 0 && (t->item->swaps_n > 0 || t->item->brace > 0.0f || t->item->crewed || t->item->barrage.key != 0 || t->item->heat.shots > 0.0f || t->item->dug_name[0] != 0 || t->item->arc_every > 0.0f); k++)
+        for (int k = 0; k < MAX_TRACKS && t->carrier == 0 && (t->item->swaps_n > 0 || t->item->build_time || t->item->beam_from[0] || t->item->beams.item || t->item->brace > 0.0f || t->item->crewed || t->item->barrage.key != 0 || t->item->heat.shots > 0.0f || t->item->dug_name[0] != 0 || t->item->arc_every > 0.0f); k++)
         {
             const Track* v = &g_tracks[k];
             if (v->entity == 0 || v->item->mounts_n == 0 || !Carries(mod, v->entity, t->entity)) continue;

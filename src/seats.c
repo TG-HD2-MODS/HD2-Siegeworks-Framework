@@ -25,6 +25,20 @@ static const Mounted* SeatOf(const Track* t)
     return NULL;
 }
 
+/* A dead weapon can still have a descriptor and a mount. A detached one can still have health. */
+const char* ArmLoss(HfMod* mod, const Track* t, uint32_t carrier)
+{
+    uint32_t unit = 0;
+    if (!Carries(mod, carrier, t->entity)) return "mount empty";
+    if (TypeOf(mod, t->entity, &unit) != t->item->entity) return "entity gone";
+    HfFn_UnitFromHandle find = hf_fn_UnitFromHandle(mod);
+    if (!unit || !find || !find(unit)) return "unit missing";
+    HfFn_IsDead dead = hf_fn_IsDead(mod);
+    HfHealthManager* health = hf_global_HealthManager(mod);
+    if (!dead || !health) return "health lookup unavailable";
+    return dead(health, t->entity) ? "destroyed" : NULL;
+}
+
 /* Mount.slotN_attach_node makes the vehicle joint the parent. Reapply the local offset after the game updates the mount. */
 static void Seat(HfMod* mod, Track* t, const Mounted* m)
 {

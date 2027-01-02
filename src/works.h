@@ -189,6 +189,7 @@ typedef struct Track
     int16_t copy_to[MAX_COPIES], copy_from[MAX_COPIES]; uint32_t copy_unit; float copy_retry; /* copies.c */
     int16_t fire, ends[MUZZLES]; uint32_t fire_unit; /* muzzles.c */
     uint32_t carrier;
+    int arm_off; /* mounted weapon missing or dead at this tick */
     int seated; /* seats.c: 1 placed, -1 missing joint or ordinary mount */
     float fuel; int flying, held_key; float high, high_clock;  /* moves.c */
     uint32_t wears_unit, units[MAX_LOOKS + MAX_SOLIDS]; int units_n, looks_up, dressed, walled; float hide_clock, still, last[3]; /* wears.c. dressed: 1 yes, -1 it stays as it is */
@@ -290,6 +291,7 @@ void GuardSpare(const float at[3], float seconds); /* blasts there do our own si
 
 /* seats.c: guns with a seat of their own on a vehicle */
 void SeatsAdd(const HfApi* hf, HfMod* mod, const Item* vehicle);
+const char* ArmLoss(HfMod* mod, const Track* t, uint32_t carrier);
 void SeatsTick(HfMod* mod, float dt);
 int SeatsSameVehicle(uint32_t target, uint32_t network); /* both are parts of one vehicle with seats of ours */
 

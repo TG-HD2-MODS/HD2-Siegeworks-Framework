@@ -183,6 +183,13 @@ static void One(HfMod* mod, Track* t, float dt)
     float from[3], dir[3];
     char text[96];
     t->barrage_wait = fmaxf(0.0f, t->barrage_wait - dt);
+    if (t->arm_off)
+    {
+        t->barrage_down = 1;
+        t->locks_n = 0;
+        if (t->barrage_left > 0) End(mod, t, "weapon lost");
+        return;
+    }
     if (y->key < 0) /* a sentry: the host has it fire */
     {
         if (IsJoiner(mod)) return;
